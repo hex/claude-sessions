@@ -325,7 +325,7 @@ test_card_shows_the_reading_of_a_relocated_conversation() {
     (cd "$repo" && "$CS_BIN" -adopt --worktrees >/dev/null 2>&1) || { echo "  FAIL: adopt should succeed"; return 1; }
     printf '70\n' > "$wt/.cs/local/context-pct"
     _launch_recording_stub
-    out=$( (unset CLAUDE_CONFIG_DIR; CS_NERD_FONTS=0 CS_STATUSLINE_CTX_WARN='' CS_STATUSLINE_CTX_CRIT='' \
+    out=$( (unset CLAUDE_CONFIG_DIR; CS_NERD_FONTS=0 \
         "$CS_BIN" repo.moved-wt <<< "y") 2>&1) || true
     assert_eq "◱ 70% context used" "$(grep -F 'context used' <<< "$out" | sed 's/.*▌ //')" \
         "the card shows the relocated conversation's reading" || return 1

@@ -251,8 +251,8 @@ test_rotate_skill_prunes_only_tracked_handoffs() {
 # drives itself and must not stop to ask: the skill reads that from plan's
 # forced: line (cs compares .cs/local/cs.forced and .cs/local/cs.pressed with
 # the conversation's id; test_task_archive.sh pins that), never from
-# CS_ROTATE_FORCE_CTX, a threshold that is unset by default while forcing is on
-# and that a person who rotates by hand may have set. All of it happens before
+# CS_ROTATE_DISABLE, which cannot tell whether this rotation was forced.
+# All of it happens before
 # step 9 arms the handoff, which stays the last step.
 test_rotate_skill_archives_completed_task_rows_before_arming() {
     local skill="$SCRIPT_DIR/../skills/rotate/SKILL.md" step8
@@ -269,7 +269,7 @@ test_rotate_skill_archives_completed_task_rows_before_arming() {
     assert_output_contains "$step8" 'With `forced: yes`, do not ask: skip the archive this time.' \
         "and does not stop to ask" || return 1
     assert_output_contains "$step8" 'With `forced: no`, ask' "any other /rotate asks" || return 1
-    assert_output_not_contains "$step8" 'CS_ROTATE_FORCE_CTX' "the threshold setting decides nothing here" || return 1
+    assert_output_not_contains "$step8" 'CS_ROTATE_DISABLE' "the rotation switch decides nothing here" || return 1
 }
 
 test_rotate_skill_requires_provenance_on_claims() {
@@ -785,7 +785,7 @@ test_esc_at_continue_prompt_cancels_launch() {
 # A launch at the status line's default context thresholds, with the plain
 # glyphs, whatever the shell running the suite exports.
 _launch_at_default_thresholds() {  # session, answer
-    CS_NERD_FONTS=0 CS_STATUSLINE_CTX_WARN='' CS_STATUSLINE_CTX_CRIT='' "$CS_BIN" "$1" <<< "$2" 2>&1
+    CS_NERD_FONTS=0 "$CS_BIN" "$1" <<< "$2" 2>&1
 }
 
 _crit_warning() {  # reading, [the conversation Enter starts]
@@ -858,7 +858,7 @@ test_resume_marks_off() {
     assert_output_contains "$output" "--resume $bound" "Enter resumes at 70%" || return 1
 }
 
-# From the status line's warn threshold (CS_STATUSLINE_CTX_WARN, default 40)
+# From the status line's warn threshold (40)
 # up to crit, one line directly above the ask gives the reading and points at
 # n, and the ask keeps its resume default: [Y/n], with Enter, y, and every key
 # the ask does not offer resuming, r and d included, and n starting fresh. The
@@ -921,7 +921,7 @@ test_handoff_menu_at_warn_context_keeps_resume_as_the_default() {
     assert_file_contains "$dir/.cs/handoffs/2026-07-16-test.md" "^status: unconsumed$" "Enter at 47% leaves the handoff pending" || return 1
 }
 
-# From the status line's crit threshold (CS_STATUSLINE_CTX_CRIT, default 60)
+# From the status line's crit threshold (60)
 # the ask's default is a fresh conversation: one line directly above the ask
 # says so, the suffix reads [y/N], and Enter, like a key the ask does not
 # offer, starts fresh; r and d are not offered without a handoff. The figure is
@@ -988,26 +988,6 @@ test_crit_context_starts_at_the_status_lines_default_threshold() {
     assert_eq "1" "$(grep -cxF 'Continue previous conversation? [Y/n] ' <<< "$output")" "59 keeps [Y/n]" || return 1
     assert_eq "$(_warn_warning 59)" "$(grep -F 'last context reading' <<< "$output")" "59 prints the warn line" || return 1
     assert_output_contains "$output" "--resume " "Enter at 59 resumes" || return 1
-}
-
-# The threshold is the status line's knob, parsed as the bar parses it: moved
-# to 80, a 70% reading is a warn reading and keeps the resume default; 101 is
-# out of reach of any reading; a word falls back to the default 60.
-test_crit_context_follows_the_status_line_knob() {
-    _rot_session "rot-crit-knob"
-    local output
-    _stamp_context rot-crit-knob 70
-    output=$(CS_NERD_FONTS=0 CS_STATUSLINE_CTX_WARN='' CS_STATUSLINE_CTX_CRIT=80 "$CS_BIN" rot-crit-knob <<< "" 2>&1) || true
-    assert_eq "1" "$(grep -cxF 'Continue previous conversation? [Y/n] ' <<< "$output")" "a crit of 80 keeps [Y/n] at 70" || return 1
-    assert_eq "$(_warn_warning 70)" "$(grep -F 'last context reading' <<< "$output")" "a crit of 80 prints the warn line at 70" || return 1
-    assert_output_contains "$output" "--resume " "Enter under a crit of 80 resumes at 70" || return 1
-    _stamp_context rot-crit-knob 100
-    output=$(CS_NERD_FONTS=0 CS_STATUSLINE_CTX_WARN='' CS_STATUSLINE_CTX_CRIT=101 "$CS_BIN" rot-crit-knob <<< "" 2>&1) || true
-    assert_eq "1" "$(grep -cxF 'Continue previous conversation? [Y/n] ' <<< "$output")" "a crit of 101 never fires, even at 100" || return 1
-    assert_eq "$(_warn_warning 100)" "$(grep -F 'last context reading' <<< "$output")" "a crit of 101 leaves 100 a warn reading" || return 1
-    _stamp_context rot-crit-knob 70
-    output=$(CS_NERD_FONTS=0 CS_STATUSLINE_CTX_CRIT=hot "$CS_BIN" rot-crit-knob <<< "" 2>&1) || true
-    assert_eq "1" "$(grep -cxF 'Continue previous conversation? [y/N] ' <<< "$output")" "a word falls back to the default 60" || return 1
 }
 
 # With a handoff pending at crit, the fresh conversation the default starts is
@@ -1121,7 +1101,7 @@ test_spawned_launch_at_crit_context_still_resumes() {
     id=$(awk '/^claude_session_id:/ { print $2; exit }' "$dir/.cs/local/state")
     mkdir -p "$CS_SESSIONS_ROOT/.spawn"
     printf 'feedfacefeedfacefeedfacefeedface\nspawner\ndo the thing\n' > "$CS_SESSIONS_ROOT/.spawn/rot-crit-spawn.seed"
-    output=$(CS_SPAWN_TOKEN=feedfacefeedfacefeedfacefeedface CS_STATUSLINE_CTX_CRIT='' \
+    output=$(CS_SPAWN_TOKEN=feedfacefeedfacefeedfacefeedface \
         "$CS_BIN" rot-crit-spawn </dev/null 2>&1) || true
     assert_output_not_contains "$output" "last context reading" "an unattended launch warns nothing" || return 1
     assert_output_contains "$output" "--resume $id" "a spawned launch at 70% resumes" || return 1
@@ -1148,7 +1128,7 @@ test_resume_flag_at_crit_context_resumes_without_asking() {
     _pin_session_color "$dir" blue
     _stamp_context rot-resume-crit 70
     id=$(awk '/^claude_session_id:/ { print $2; exit }' "$dir/.cs/local/state")
-    output=$(CS_STATUSLINE_CTX_CRIT='' "$CS_BIN" rot-resume-crit --resume </dev/null 2>&1) || true
+    output=$("$CS_BIN" rot-resume-crit --resume </dev/null 2>&1) || true
     _assert_unattended_resume_launch "$output" "--name rot-resume-crit --resume $id /color blue"
 }
 
@@ -1158,12 +1138,12 @@ test_resume_flag_below_warn_keeps_color_and_finish() {
     _pin_session_color "$dir" blue
     _stamp_context rot-resume-low 20
     id=$(awk '/^claude_session_id:/ { print $2; exit }' "$dir/.cs/local/state")
-    output=$(CS_STATUSLINE_CTX_WARN='' "$CS_BIN" rot-resume-low --resume </dev/null 2>&1) || true
+    output=$("$CS_BIN" rot-resume-low --resume </dev/null 2>&1) || true
     _assert_unattended_resume_launch "$output" "--name rot-resume-low --resume $id /color blue" || return 1
     "$CS_BIN" rot-resume-low@fix-auth </dev/null >/dev/null 2>&1 \
         || { echo "  FAIL: could not create the feature for -finish"; return 1; }
     _stamp_context rot-resume-low 70
-    output=$(CS_STATUSLINE_CTX_CRIT='' "$CS_BIN" rot-resume-low -finish fix-auth --resume </dev/null 2>&1) || true
+    output=$("$CS_BIN" rot-resume-low -finish fix-auth --resume </dev/null 2>&1) || true
     _assert_unattended_resume_launch "$output" "--name rot-resume-low --resume $id /finish fix-auth"
 }
 
@@ -1185,7 +1165,7 @@ test_resume_flag_leaves_own_handoff_pending_and_disarms_marker() {
     id=$(awk '/^claude_session_id:/ { print $2; exit }' "$dir/.cs/local/state")
     _seed_handoff "$dir" "2026-07-16-test.md" "unconsumed" "$id"
     printf '2026-07-16-test.md\n' > "$dir/.cs/local/pending-handoff"
-    output=$(CS_STATUSLINE_CTX_CRIT='' "$CS_BIN" rot-resume-handoff --resume </dev/null 2>&1) || true
+    output=$("$CS_BIN" rot-resume-handoff --resume </dev/null 2>&1) || true
     _assert_unattended_resume_launch "$output" "--name rot-resume-handoff --resume $id /color blue" || return 1
     assert_eq "status: unconsumed" "$(grep '^status:' "$dir/.cs/handoffs/2026-07-16-test.md")" \
         "--resume leaves the handoff unconsumed" || return 1
@@ -1209,7 +1189,7 @@ test_resume_flag_from_session_directory_resumes() {
     _pin_session_color "$dir" blue
     _stamp_context rot-resume-dot 70
     id=$(awk '/^claude_session_id:/ { print $2; exit }' "$dir/.cs/local/state")
-    output=$(cd "$dir" && CS_STATUSLINE_CTX_CRIT='' "$CS_BIN" . --resume </dev/null 2>&1) || true
+    output=$(cd "$dir" && "$CS_BIN" . --resume </dev/null 2>&1) || true
     _assert_unattended_resume_launch "$output" "--name rot-resume-dot --resume $id /color blue"
 }
 
@@ -1338,7 +1318,7 @@ SCRIPT
 # and either takes the default, so each launch runs on past the card.
 _pty_launch() {  # theme, session
     ( export CS_TERM_THEME="$1" CS_NERD_FONTS=0
-      unset NO_COLOR CS_STATUSLINE_CTX_WARN CS_STATUSLINE_CTX_CRIT
+      unset NO_COLOR
       _pty_run "$CS_BIN" "$2" 2>&1 ) | tr -d '\r'
 }
 
@@ -1860,7 +1840,6 @@ run_test test_warn_context_keeps_resume_as_the_default
 run_test test_handoff_menu_at_warn_context_keeps_resume_as_the_default
 run_test test_enter_at_crit_context_disarms_an_orphaned_marker
 run_test test_crit_context_starts_at_the_status_lines_default_threshold
-run_test test_crit_context_follows_the_status_line_knob
 run_test test_handoff_menu_at_crit_context_defaults_to_the_bound_conversations_handoff
 run_test test_handoff_menu_at_crit_context_leaves_another_conversations_handoff_waiting
 run_test test_spawned_launch_at_crit_context_still_resumes
@@ -3379,17 +3358,6 @@ test_force_notice_is_silent_when_the_forcing_is_off() {
     assert_not_exists "$home/.config/cs/rotate-force-notice" "disabled rotation leaves the marker unspent" || return 1
 }
 
-test_force_notice_uses_marks_despite_percentage_override() {
-    local home="$TEST_TMPDIR/notice-override"
-    mkdir -p "$home"
-    local out
-    out=$(HOME="$home" XDG_CONFIG_HOME="$home/.config" CS_ROTATE_FORCE_CTX=55 CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 bash -c '
-        . "'"$SCRIPT_DIR"'/../lib/01-manifests.sh"
-        . "'"$SCRIPT_DIR"'/../lib/75-launch.sh"
-        _rotate_force_notice' 2>&1) || return 1
-    assert_eq "$(_expected_force_notice)" "$out" "the fallback percentage does not set the forced mark" || return 1
-}
-
 # The rotate mod is a function-hooks plugin, so without the loader flag no
 # rotation is forced however the threshold reads. Announcing one anyway would
 # describe a rotation that never comes, and burn the once-per-machine marker
@@ -3410,28 +3378,6 @@ test_force_notice_is_silent_when_function_hooks_are_off() {
     [ -z "$out" ] || { echo "  FAIL: flag 0: announced a rotation the mod cannot run: $out"; return 1; }
     [ ! -f "$home/.config/cs/rotate-force-notice" ] \
         || { echo "  FAIL: the marker was spent with nothing to announce"; return 1; }
-}
-
-# Both readers of CS_ROTATE_FORCE_CTX must agree on every spelling, and the
-# mod's trims only the ends: "1 5" is a typo, so the default, not fifteen.
-test_force_threshold_trims_only_the_ends_like_the_mod() {
-    local got
-    got=$(CS_ROTATE_FORCE_CTX="1 5" bash -c '. "'"$SCRIPT_DIR"'/../lib/75-launch.sh"; _rotate_force_threshold')
-    assert_eq "80" "$got" "an inner space is a typo, read as the default" || return 1
-    got=$(CS_ROTATE_FORCE_CTX=" 55 " bash -c '. "'"$SCRIPT_DIR"'/../lib/75-launch.sh"; _rotate_force_threshold')
-    assert_eq "55" "$got" "outer whitespace is trimmed" || return 1
-    got=$(CS_ROTATE_FORCE_CTX=" off" bash -c '. "'"$SCRIPT_DIR"'/../lib/75-launch.sh"; _rotate_force_threshold')
-    assert_eq "" "$got" "off survives outer whitespace" || return 1
-}
-
-# Like the mod, a whole number past 100 is the default, not a threshold no
-# turn can reach; 100 itself is the top of the range.
-test_force_threshold_past_100_is_the_default_like_the_mod() {
-    local got
-    got=$(CS_ROTATE_FORCE_CTX="150" bash -c '. "'"$SCRIPT_DIR"'/../lib/75-launch.sh"; _rotate_force_threshold')
-    assert_eq "80" "$got" "150 reads as the default" || return 1
-    got=$(CS_ROTATE_FORCE_CTX="100" bash -c '. "'"$SCRIPT_DIR"'/../lib/75-launch.sh"; _rotate_force_threshold')
-    assert_eq "100" "$got" "100 is kept" || return 1
 }
 
 # The notice is only worth anything if a launch prints it: the unit tests above
@@ -3460,10 +3406,7 @@ run_test test_force_notice_prints_once_per_machine
 run_test test_force_notice_ignores_a_relative_xdg_config_home
 run_test test_force_notice_with_no_folder_prints_and_records_nothing
 run_test test_force_notice_is_silent_when_the_forcing_is_off
-run_test test_force_notice_uses_marks_despite_percentage_override
 run_test test_force_notice_is_silent_when_function_hooks_are_off
-run_test test_force_threshold_trims_only_the_ends_like_the_mod
-run_test test_force_threshold_past_100_is_the_default_like_the_mod
 run_test test_launch_prints_the_force_notice_once_and_only_with_hooks_on
 run_test test_ctx_warning_fires_once_in_band
 run_test test_ctx_tiers_are_silent_for_a_teammate

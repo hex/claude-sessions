@@ -20,8 +20,6 @@ _CS_CONFIG_SPEC=(
     'CS_STATUSLINE_BAND|Status line|Band colour|text|band|-|session|now|applies at the next repaint|The colour of the band and the session chip; session gives each session its own colour.'
     'CS_STATUSLINE_COLS|Status line|Width in columns|text|cols|-|measured|now|applies at the next repaint|A fixed width for the status line; unset, it fits the terminal.'
     'CS_STATUSLINE_FRAME|Status line|Frame columns|text|num|-|4|now|applies at the next repaint|Columns the prompt frame takes from the measured width, so the line is not cut short.'
-    'CS_STATUSLINE_CTX_WARN|Status line|Context warn %|text|num|-|40|now|applies at the next repaint|Context use at which the gauge turns to its warning colour.'
-    'CS_STATUSLINE_CTX_CRIT|Status line|Context critical %|text|num|-|60|now|applies at the next repaint|Context use at which the gauge turns to its critical colour.'
     'CS_USAGE_NO_REFRESH|Status line|Usage refresh|flagoff|flag|-|off|now|applies at the next repaint|Fetches your Fable usage for the status line; off, it shows only what is already cached.'
     'CS_SUBAGENT_STATUSLINE_DISABLE|Status line|Subagent rows|flagoff|flag|-|off|now|applies at the next repaint|Styles the rows Claude Code shows for running subagents to match the status line.'
     'CS_SCOPE_TRACE_DISABLE|Prompts|Scope trace|flagoff|flag|-|off|now|applies at your next prompt|Logs how long each step cs runs on your prompt takes, to find a slow or stuck one.'
@@ -33,10 +31,7 @@ _CS_CONFIG_SPEC=(
     'CS_NARRATIVE_PROMPT_DISABLE|Prompts|Narrative line|flagoff|flag|-|off|now|applies at your next prompt|Asks Claude, on each prompt, to note a finding in its narrative before it answers.'
     'CS_HISTORY_PROMPT_DISABLE|Prompts|Past conversations|flagoff|flag|-|off|now|applies at your next prompt|Adds to each prompt the lines of earlier conversations in this session that share its rarest words.'
     'CS_HISTORY_MIRROR_DISABLE|Prompts|Search mirror|flagoff|flag|-|off|now|applies at the next search of the notes|When Claude searches the session notes, runs the same search over earlier conversations and adds the hits.'
-    'CS_CTX_WARN_CTX|Rotation|Context warning %|text|num|-|40|now|applies when the next turn ends|Context use at which Claude tells you, once, that the conversation is filling up.'
-    'CS_ROTATE_BUTTON_CTX|Rotation|Rotate button from %|text|num|-|the warn %|now|applies by your next prompt|Context use from which the rotate key, Ctrl+X 1, shows under the prompt or on the band above it.'
-    'CS_ROTATE_NUDGE_CTX|Rotation|Rotation nudge %|text|num|-|60|now|applies when the next turn ends|Context use at which Claude suggests, once, writing a handoff and going on after /clear.'
-    'CS_ROTATE_FORCE_CTX|Rotation|Rotate on its own past %|text|force|-|80|now|applies by your next prompt|Context use past which cs rotates by itself after a 20 second countdown you can stop.'
+    'CS_ROTATE_DISABLE|Rotation|Automatic rotation|flagoff|flag|-|off|now|applies when the next turn ends|Turns off the context heads-up, the rotation nudge and the forced rotation.'
     'CS_NO_ROTATION_WAKE|Rotation|Wake after /clear|flagoff|flag|-|off|/clear|applies at the next /clear or launch|After /clear on a handoff, the fresh conversation starts its next step without you typing.'
     'CS_ROTATION_KICK_DELAY|Rotation|Wake delay (s)|text|secs|-|2|now|applies at the next rotation|Seconds between tries to wake the fresh conversation after /clear; 0 tries once.'
     'CS_ROTATE_DEADLINE|Rotation|Queue rotation wait (s)|text|secs|-|180|now|applies at the next rotation|Seconds a queue run waits for the /clear of its rotation before it goes on in the same conversation.'
@@ -165,13 +160,6 @@ _cs_config_check() {  # arm, choices, value
                 *) [ "$((10#$3))" -eq 0 ] || return 0 ;;
             esac
             ;;
-        force)
-            case "$3" in
-                [oO][fF][fF]) return 0 ;;
-                ''|*[!0-9]*|????*) ;;
-                *) [ "$((10#$3))" -gt 100 ] || return 0 ;;
-            esac
-            ;;
         band)
             case "$3" in red|blue|green|yellow|purple|orange|pink|cyan|brand|periwinkle|session|none) return 0 ;; esac
             ! _cs_config_rgb "$3" || return 0
@@ -215,7 +203,6 @@ _cs_config_why() {  # arm, choices
         cols) _CS_CONFIG_WHY="a column count from 1 to 9999" ;;
         imagecols) _CS_CONFIG_WHY="a whole number from 8 to 180" ;;
         bytes) _CS_CONFIG_WHY="a byte count above 0 of at most 15 digits" ;;
-        force) _CS_CONFIG_WHY="off, 0 or a percentage from 1 to 100" ;;
         band) _CS_CONFIG_WHY="a palette name, brand, periwinkle, session, none or r;g;b" ;;
         rgb) _CS_CONFIG_WHY="r;g;b, each 0 to 255" ;;
         segments) _CS_CONFIG_WHY="a comma-separated list of logo, session, notes, mail, pane, git, model, ctx, limits, fable and cost, each at most once" ;;

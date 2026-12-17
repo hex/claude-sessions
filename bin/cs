@@ -58,169 +58,169 @@ _CS_LOCAL_NAMES='
  _spawner _state _t _tab _take_rec _tasks _transcript _unattended
  _win _work a abandoned above accept_head accept_shared account_word
  action active actor actor_raw actor_slug actual actual_sha added
- adds_only adopt_objective adopt_proj adopt_uuid adopted advice after again
- age age_bin age_dir age_err age_output age_state_left age_stderr age_tmp
- agent ahead alias aliases all all_flag allow_unsigned allowed
- ancestor answer answer_file any apart_out apart_status append arch
- arch_dir arch_root archive archived_kb archived_only arg args arm
- artifacts_dir as aside ask asked asker asset assume_yes
- at attempt attempts attrs avail b b4 b64
- back backend_line backup bad_record bar_idx bar_w bare_value bars
- base base_branch base_dir base_dirty base_head base_index base_name bash_completion_dir
- beat before began behind below bg bin bin_mode
- bin_mode_from blanks blob blocked blocks body bookkeeping bound
- branch brew brief brief_kept broken bucket budget build
- by_hand byte bytes c cache cache_dir cache_fresh cache_time
- cached_version caller cand candidate candidate_file candidates cap capability
- capl capr caps caps_file capsgr captured card_w carried
- carried_paths carries cc5 cdir cells certified cfg ch
- chains changed changelog changes char chars check checked
- checkout checkpoint_path checkpoints_dir checksumfile child chipbg chipfg choice
- chunk chunk_rel chunk_tmp ci_green claim claim_file claim_rc claims
- classic claude_dir claude_links_dir claude_local claude_md claude_md_p9 claude_name claude_session_color
- claude_session_id clean cleanup close closed cmd code codes
- collisions color color_arg colours cols commands commands_bound commands_dir
- commit commits common compact compact_body complete config confirm
- confirmed conflict conflicts consent consent_file container content control_mode
- copied copy count counts create_confirmed create_status created created_date
- creds crit critbg critchip critfg cs cs_base cs_bin
- cs_own csi ctop ctx ctx_crit ctx_heat ctx_pct ctx_warn
- cur current current_tokens cursor cut cwd cwds d
- d_real dangling dark dash data day_dir dead deadline
- declined decrypted default_name deferred delete_files delete_flag delete_source deleted
- deleted_count deleted_path delivered denies deny deploy_root deployed deployed_version
- depth derived desc dest dest_dev dest_space destination diagrams_off
- die differing digest digits dim_esc dir dir_p direct
- dirs dirt disabled_all disc disc_body discard dispatch dispatcher
- do_redact dog done_len drifted drop drop_age_state dry_run dst
- dstlog due_at dump e earlier edits effect elapsed
- empty enc_dir enc_output enc_tmp encoded_path encrypt_to encrypted encryption_keys
- end endopts entries entry entry_real entry_seen env_count ep
- epoch err esc escaped escaping event everywhere ex
- except exclude exclude_note excluded existing existing_canon existing_content existing_link
- existing_name expected expected_sha exps ext extra f f1
- f2 f3 f4 fable fact facts facts_kept failed
- fails family feat feature feature_index features fenced fenced_job
- fetch fetched ff ff_err ff_status fields file file_had_secrets
- file_slug filename filepath files files_updated fill filled fillsgr
- filter finder fingerprint first first_head_line first_line first_sentinel fiveh
- fixed fixed_bytes flag flagged fmt fname fo fold
- fold_date folded folder folders force force_flag force_word forced
- foreign foreign_line foreign_listing fork format formatted found free
- from from_remote from_version fs full_cache g g4 ga
- gap gaps gate gate_dirt gate_head gate_skipped gating gdir
- gen generation gh_status gid git_cmd git_dir git_head git_raw
- git_slug git_status_lines gitdir gitignore gitlinks given glob glob_was_off
- glyph gold_esc gone got grace group group_gone group_rc
- growth gtop guard h h1 h2 h3 had_e
- had_recipients handoff handoff_arg have havepat hdr head head_branch
- head_end head_ok head_text header headings heads_up healthy held
- held_at held_by helper here hex hidden hidden_archived history
- hits holder home_p hook hook_dir hooks_count hooks_dir hooks_parent_dir
- hops host hosts how hu i icon id
- id_file ident identity identity_args ids idx ignored import_dest
- import_notice import_record imported in5 in_l in_sum inbox inchip
- include_archived incoming indent index index_ok indicator_len info_dir initial_scan
- ink inner input input_dir inputs inq inside install_dir
- installed installer is_lib is_new is_upgrade island iso item
- item_ended items j job jobdir jobs join joined
- json k kc_new kc_old keep kept kept_hup kept_int
- kept_term key key_body key_type keydir keygen keygen_notes keys
- kib kind known l label lacks landed landing
- last launch launch_argv launch_dir_only launch_prompt launch_unattended layout lead
- leaf leave left leftover legacy len letter level
- lib light limit line line1 line2 line_digest line_max
- line_path lineno lines lines_read lines_to_append link linked links
- list listed listing literal live live_pid live_sessions local_entry
- local_md local_owned local_path lock lock_file lock_meta lock_pid lock_rc
- lock_session lock_why locked log log_dir log_file log_files log_mtimes
- logdir logged logged_files long_valued longer lost lower lum
- m m1 m2 m3 machine_id made made_cs made_info
- made_local mail_secs maildir mailed major malformed managed manager
- mark marked marker marks matches max max_5h max_attempts
- max_ctx max_fail max_len mb mcps_count mdir measure mem
- mem_dir member member_id members memo memory_path merge merge_feature
- merge_kick merge_status merged merged_names meta meta_dir meta_real metas
- mid migrated mine minor misplaced missing mlabel mnt
- mod mod_file mod_srcs mode model modified more mounted
- move_rc moved moves msg mtime mutex n n1
- n2 n_after n_differing n_done n_inbox n_items n_merged n_open
- n_parked name named names namespace narrative nc_esc nclaims
- near need nested new new_age new_canon new_content new_enc
- new_json new_uuid new_version newer newest newline next nl
- no_create_question no_hooks no_lock non_exec nonce not_integrated not_offered not_offered_file
- not_open not_utf8 note notes notes_cache notes_kept notice noun
- now now_kb nowref nsum number nver o occupied
- off offers_worktree offset oid old old_age old_c old_enc
- old_head old_ifs old_memory_dir old_sid old_tools old_tree old_uuid old_verdict
- old_window one op open opened order org origin
- origin_file original_backend orphan orphans os other other_top others
- ours out out5 out_l out_sum outcome output outside
- over overwrites own own_key own_part own_rest owned_dir owner
- owns_base p pad pad_len padding page pair pane
- parent parent_proj parents parsed part password past_frontmatter path
- paths paths_check pattern patterns payload pb pct peer
- peer_writes peers pending pending_handoff pending_ver perms_count person phys
- pid pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders
- plain plan platform porcelain pos pq pre prefix
- prefix_real present preserved prev prev_org previous prior prior_binding
- prior_color private probe probe_rc probe_status prog program proj
- proj_dir project prompt prompted prune ps_out pubfile public_handoff
- publication_lock published purge_err purge_rc qdir qualified query question
- queued quoted r r4 ra ran raw rc
- rc_file read_kc readable reading readme real real_dir real_path
- real_pwd real_root real_target reason reasons rec recipient_args recipient_digest
- recipients_dir record record_path recorded records redact_keys redact_values ref
- references refs refusal refuse refused regenerable registered rel
- relative releases_url relpath rem remaining remedy remote remote_flag
- remote_in_window remote_mode remote_version remove remove_err removed repair reply
- reply_parent reply_thread repo repo_name rerun reset reset_epoch resolved
- response rest restore result results resume resume_flag resume_id
- retired revocation_args rewrite rewritten rg rgb rgbs ro
- role root root_known root_p root_seen roots roster rot_id
- rotate rotations rounds route row rows rpath rule
- rules run runs s said salt salt_tmp same
- sample samples saved sb scope script script_dir scrub
- sdir sealed search_files search_globs sec second secret_count secret_counts
- secret_indicator secret_word secrets secrets_json secrets_script secs section sections
- seed seen seen_names seen_vars seg segments segs selected
- self self_bin sender sent sentence sep seq service
- service_word session session_color session_dir session_link session_name session_real session_reals
- sessions sessions_root set sets settings settings_file settings_lock settled
- sha sha7 shadow_sha shared shell shell_config shift should_store
- shown sid sig_tmp since size sizes skill skills_dir
- skip skipped slabel slrc slug snap snapshot snapshot_dir
- sorted source source_backend sources space span spare spawn
- spawn_dir spawn_kick spawner spec spelled spid split split_line
- sq src src_dev src_space src_version srclog srv stage
- staged staging stale stale_record stalls stamp stamped start
- start5 started startgone startref startw state state_file statements
- states status status_icon status_text statuses stayed staying stem
- step steps stop stops store store_real stored stored_names
- strip_name stripped stuck sub subbin subfolder submodules subrc
- suffix sum sums switched system sz t tab
- table tag tag_filter tags tail taken taker tampered
- tarball target target_backend target_dir target_files targets task task_branch
- task_count tasks text them theme thread through tid
- tier timeline timeline_branch timeline_file timeout timer tip tips_rc
- title tmp tmpdir to todo tok token token_id
- tokens toks tool tools top total tracked tracked_tree_is_ours
- trailers transcript transcripts trash_cmd trash_err trash_paths trashed tree
- tries trimmed trip trusted try ts tty tui_bin
- tui_flags tui_output typed unattended unchanged uncopied unpinned unpinned_files
- unread unreadable unresolved unruled unsigned untargeted until untracked
- untracked_count untracked_listing untrusted unusable_age up update_arg update_cache_dir updated
- upper upto url usage use_age used user users_copies
- utf8_rc uuid v v1 v2 val value value_max
- valued var var_name vault vault_locked ver verb verdict
- version via via_tmux w w1 w2 w3 w5
- wait waited wakes want warn was weight what
- when where wholesale why width win window with_sig
- within witness witness_file wk woke word words wrap_w
- wrc writer writes written wt wt_base wt_base_dir wt_base_name
- wt_branch wt_common wt_count wt_dir wt_dirty wt_json wt_listing wt_name
- wt_real wt_root wt_shown wt_task wt_them wt_top wt_untracked x
- xy y y1 y2 yes zsh_completion_dirs zsh_dir
+ adds_only adopt_objective adopt_proj adopt_uuid adopted advice advised after
+ again age age_bin age_dir age_err age_output age_state_left age_stderr
+ age_tmp agent ahead alias aliases all all_flag allow_unsigned
+ allowed ancestor answer answer_file any apart_out apart_status append
+ arch arch_dir arch_root archive archived_kb archived_only arg args
+ arm artifacts_dir as aside ask asked asker asset
+ assume_yes at attempt attempts attrs avail b b4
+ b64 back backend_line backup bad_record bar_idx bar_w bare_value
+ bars base base_branch base_dir base_dirty base_head base_index base_name
+ bash_completion_dir beat before began behind below bg bin
+ bin_mode bin_mode_from blanks blob blocked blocks body bookkeeping
+ bound branch brew brief brief_kept broken bucket budget
+ build by_hand byte bytes c cache cache_dir cache_fresh
+ cache_time cached_version caller cand candidate candidate_file candidates cap
+ capability capl capr caps caps_file capsgr captured card_w
+ carried carried_paths carries cc5 cdir cells certified cfg
+ ch chains changed changelog changes char chars check
+ checked checkout checkpoint_path checkpoints_dir checksumfile child chipbg chipfg
+ choice chunk chunk_rel chunk_tmp ci_green claim claim_file claim_rc
+ claims classic claude_dir claude_links_dir claude_local claude_md claude_md_p9 claude_name
+ claude_session_color claude_session_id clean cleanup close closed cmd code
+ codes collisions color color_arg colours cols commands commands_bound
+ commands_dir commit commits common compact compact_body complete config
+ confirm confirmed conflict conflicts consent consent_file container content
+ control_mode copied copy count counts create_confirmed create_status created
+ created_date creds crit critbg critchip critfg cs cs_base
+ cs_bin cs_own csi ctop ctx ctx_crit ctx_heat ctx_pct
+ ctx_warn cur current current_tokens cursor cut cwd cwds
+ d d_real dangling dark dash data day_dir dead
+ deadline declined decrypted default_name deferred delete_files delete_flag delete_source
+ deleted deleted_count deleted_path delivered denies deny deploy_root deployed
+ deployed_version depth derived desc dest dest_dev dest_space destination
+ diagrams_off die differing digest digits dim_esc dir dir_p
+ direct dirs dirt disabled_all disc disc_body discard dispatch
+ dispatcher do_redact dog done_len drifted drop drop_age_state dry_run
+ dst dstlog due_at dump e earlier edits effect
+ elapsed empty enc_dir enc_output enc_tmp encoded_path encrypt_to encrypted
+ encryption_keys end endopts entries entry entry_real entry_seen env_count
+ ep epoch err esc escaped escaping event everywhere
+ ex except exclude exclude_note excluded existing existing_canon existing_content
+ existing_link existing_name expected expected_sha exps ext extra f
+ f1 f2 f3 f4 fable fact facts facts_kept
+ failed fails family feat feature feature_index features fenced
+ fenced_job fetch fetched ff ff_err ff_status fields file
+ file_had_secrets file_slug filename filepath files files_updated fill filled
+ fillsgr filter finder fingerprint first first_head_line first_line first_sentinel
+ fiveh fixed fixed_bytes flag flagged fmt fname fo
+ fold fold_date folded folder folders force force_flag force_word
+ forced foreign foreign_line foreign_listing fork format formatted found
+ free from from_remote from_version fs full_cache g g4
+ ga gap gaps gate gate_dirt gate_head gate_skipped gating
+ gdir gen generation gh_status gid git_cmd git_dir git_head
+ git_raw git_slug git_status_lines gitdir gitignore gitlinks given glob
+ glob_was_off glyph gold_esc gone got grace group group_gone
+ group_rc growth gtop guard h h1 h2 h3
+ had_e had_recipients handoff handoff_arg have havepat hdr head
+ head_branch head_end head_ok head_text header headings heads_up healthy
+ held held_at held_by helper here hex hidden hidden_archived
+ history hits holder home_p hook hook_dir hooks_count hooks_dir
+ hooks_parent_dir hops host hosts how hu i icon
+ id id_file ident identity identity_args ids idx ignored
+ import_dest import_notice import_record imported in5 in_l in_sum inbox
+ inchip include_archived incoming indent index index_ok indicator_len info_dir
+ initial_scan ink inner input input_dir inputs inq inside
+ install_dir installed installer is_lib is_new is_upgrade island iso
+ item item_ended items j job jobdir jobs join
+ joined json k kc_new kc_old keep kept kept_hup
+ kept_int kept_term key key_body key_type keydir keygen keygen_notes
+ keys kib kind known l label lacks landed
+ landing last launch launch_argv launch_dir_only launch_prompt launch_unattended layout
+ lead leaf leave left leftover legacy len letter
+ level lib light limit line line1 line2 line_digest
+ line_max line_path lineno lines lines_read lines_to_append link linked
+ links list listed listing literal live live_pid live_sessions
+ local_entry local_md local_owned local_path lock lock_file lock_meta lock_pid
+ lock_rc lock_session lock_why locked log log_dir log_file log_files
+ log_mtimes logdir logged logged_files long_valued longer lost lower
+ lum m m1 m2 m3 machine_id made made_cs
+ made_info made_local mail_secs maildir mailed major malformed managed
+ manager mark marked marker marks matches max max_5h
+ max_attempts max_ctx max_fail max_len mb mcps_count mdir measure
+ mem mem_dir member member_id members memo memory_path merge
+ merge_feature merge_kick merge_status merged merged_names meta meta_dir meta_real
+ metas mid migrated mine minor misplaced missing mlabel
+ mnt mod mod_file mod_srcs mode model modified more
+ mounted move_rc moved moves msg mtime mutex n
+ n1 n2 n_after n_differing n_done n_inbox n_items n_merged
+ n_open n_parked name named names namespace narrative nc_esc
+ nclaims near need nested new new_age new_canon new_content
+ new_enc new_json new_uuid new_version newer newest newline next
+ nl no_create_question no_hooks no_lock non_exec nonce not_integrated not_offered
+ not_offered_file not_open not_utf8 note notes notes_cache notes_kept notice
+ noun now now_kb nowref nsum number nver o
+ occupied off offers_worktree offset oid old old_age old_c
+ old_enc old_head old_ifs old_memory_dir old_sid old_tools old_tree old_uuid
+ old_verdict old_window one op open opened order org
+ origin origin_file original_backend orphan orphans os other other_top
+ others ours out out5 out_l out_sum outcome output
+ outside over overwrites own own_key own_part own_rest owned_dir
+ owner owns_base p pad pad_len padding page pair
+ pane parent parent_proj parents parsed part password past_frontmatter
+ path paths paths_check pattern patterns payload pb pct
+ peer peer_writes peers pending pending_handoff pending_ver perms_count person
+ phys pid pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open
+ placeholders plain plan platform porcelain pos pq pre
+ prefix prefix_real present preserved prev prev_org previous prior
+ prior_binding prior_color private probe probe_rc probe_status prog program
+ proj proj_dir project prompt prompted prune ps_out pubfile
+ public_handoff publication_lock published purge_err purge_rc qdir qualified query
+ question queued quoted r r4 ra ran raw
+ rc rc_file read_kc readable reading readme real real_dir
+ real_path real_pwd real_root real_target reason reasons rec recipient_args
+ recipient_digest recipients_dir record record_path recorded records redact_keys redact_values
+ ref references refs refusal refuse refused regenerable registered
+ rel relative releases_url relpath rem remaining remedy remote
+ remote_flag remote_in_window remote_mode remote_version remove remove_err removed repair
+ reply reply_parent reply_thread repo repo_name rerun reset reset_epoch
+ resolved response rest restore result results resume resume_flag
+ resume_id retired revocation_args rewrite rewritten rg rgb rgbs
+ ro role root root_known root_p root_seen roots roster
+ rot_id rotate rotations rounds route row rows rpath
+ rule rules run runs s said salt salt_tmp
+ same sample samples saved sb scope script script_dir
+ scrub sdir sealed search_files search_globs sec second secret_count
+ secret_counts secret_indicator secret_word secrets secrets_json secrets_script secs section
+ sections seed seen seen_names seen_vars seg segments segs
+ selected self self_bin sender sent sentence sep seq
+ service service_word session session_color session_dir session_link session_name session_real
+ session_reals sessions sessions_root set sets settings settings_file settings_lock
+ settled sha sha7 shadow_sha shared shell shell_config shift
+ should_store shown sid sig_tmp since size sizes skill
+ skills_dir skip skipped slabel slrc slug snap snapshot
+ snapshot_dir sorted source source_backend sources space span spare
+ spawn spawn_dir spawn_kick spawner spec spelled spid split
+ split_line sq src src_dev src_space src_version srclog srv
+ stage staged staging stale stale_record stalls stamp stamped
+ start start5 started startgone startref startw state state_file
+ statements states status status_icon status_text statuses stayed staying
+ stem step steps stop stops store store_real stored
+ stored_names strip_name stripped stuck sub subbin subfolder submodules
+ subrc suffix sum sums switched system sz t
+ tab table tag tag_filter tags tail taken taker
+ tampered tarball target target_backend target_dir target_files targets task
+ task_branch task_count tasks text them theme thread through
+ tid tier timeline timeline_branch timeline_file timeout timer tip
+ tips_rc title tmp tmpdir to todo tok token
+ token_id tokens toks tool tools top total tracked
+ tracked_tree_is_ours trailers transcript transcripts trash_cmd trash_err trash_paths trashed
+ tree tries trimmed trip trusted try ts tty
+ tui_bin tui_flags tui_output typed unattended unchanged uncopied unpinned
+ unpinned_files unread unreadable unresolved unruled unsigned untargeted until
+ untracked untracked_count untracked_listing untrusted unusable_age up update_arg update_cache_dir
+ updated upper upto url usage use_age used user
+ users_copies utf8_rc uuid v v1 v2 val value
+ value_max valued var var_name vault vault_locked ver verb
+ verdict version via via_tmux w w1 w2 w3
+ w5 wait waited wakes want warn was weight
+ what when where wholesale why width win window
+ with_sig within witness witness_file wk woke word words
+ wrap_w wrc writer writes written wt wt_base wt_base_dir
+ wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty wt_json wt_listing
+ wt_name wt_real wt_root wt_shown wt_task wt_them wt_top wt_untracked
+ x xy y y1 y2 yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -3522,8 +3522,6 @@ _CS_CONFIG_SPEC=(
     'CS_STATUSLINE_BAND|Status line|Band colour|text|band|-|session|now|applies at the next repaint|The colour of the band and the session chip; session gives each session its own colour.'
     'CS_STATUSLINE_COLS|Status line|Width in columns|text|cols|-|measured|now|applies at the next repaint|A fixed width for the status line; unset, it fits the terminal.'
     'CS_STATUSLINE_FRAME|Status line|Frame columns|text|num|-|4|now|applies at the next repaint|Columns the prompt frame takes from the measured width, so the line is not cut short.'
-    'CS_STATUSLINE_CTX_WARN|Status line|Context warn %|text|num|-|40|now|applies at the next repaint|Context use at which the gauge turns to its warning colour.'
-    'CS_STATUSLINE_CTX_CRIT|Status line|Context critical %|text|num|-|60|now|applies at the next repaint|Context use at which the gauge turns to its critical colour.'
     'CS_USAGE_NO_REFRESH|Status line|Usage refresh|flagoff|flag|-|off|now|applies at the next repaint|Fetches your Fable usage for the status line; off, it shows only what is already cached.'
     'CS_SUBAGENT_STATUSLINE_DISABLE|Status line|Subagent rows|flagoff|flag|-|off|now|applies at the next repaint|Styles the rows Claude Code shows for running subagents to match the status line.'
     'CS_SCOPE_TRACE_DISABLE|Prompts|Scope trace|flagoff|flag|-|off|now|applies at your next prompt|Logs how long each step cs runs on your prompt takes, to find a slow or stuck one.'
@@ -3535,10 +3533,7 @@ _CS_CONFIG_SPEC=(
     'CS_NARRATIVE_PROMPT_DISABLE|Prompts|Narrative line|flagoff|flag|-|off|now|applies at your next prompt|Asks Claude, on each prompt, to note a finding in its narrative before it answers.'
     'CS_HISTORY_PROMPT_DISABLE|Prompts|Past conversations|flagoff|flag|-|off|now|applies at your next prompt|Adds to each prompt the lines of earlier conversations in this session that share its rarest words.'
     'CS_HISTORY_MIRROR_DISABLE|Prompts|Search mirror|flagoff|flag|-|off|now|applies at the next search of the notes|When Claude searches the session notes, runs the same search over earlier conversations and adds the hits.'
-    'CS_CTX_WARN_CTX|Rotation|Context warning %|text|num|-|40|now|applies when the next turn ends|Context use at which Claude tells you, once, that the conversation is filling up.'
-    'CS_ROTATE_BUTTON_CTX|Rotation|Rotate button from %|text|num|-|the warn %|now|applies by your next prompt|Context use from which the rotate key, Ctrl+X 1, shows under the prompt or on the band above it.'
-    'CS_ROTATE_NUDGE_CTX|Rotation|Rotation nudge %|text|num|-|60|now|applies when the next turn ends|Context use at which Claude suggests, once, writing a handoff and going on after /clear.'
-    'CS_ROTATE_FORCE_CTX|Rotation|Rotate on its own past %|text|force|-|80|now|applies by your next prompt|Context use past which cs rotates by itself after a 20 second countdown you can stop.'
+    'CS_ROTATE_DISABLE|Rotation|Automatic rotation|flagoff|flag|-|off|now|applies when the next turn ends|Turns off the context heads-up, the rotation nudge and the forced rotation.'
     'CS_NO_ROTATION_WAKE|Rotation|Wake after /clear|flagoff|flag|-|off|/clear|applies at the next /clear or launch|After /clear on a handoff, the fresh conversation starts its next step without you typing.'
     'CS_ROTATION_KICK_DELAY|Rotation|Wake delay (s)|text|secs|-|2|now|applies at the next rotation|Seconds between tries to wake the fresh conversation after /clear; 0 tries once.'
     'CS_ROTATE_DEADLINE|Rotation|Queue rotation wait (s)|text|secs|-|180|now|applies at the next rotation|Seconds a queue run waits for the /clear of its rotation before it goes on in the same conversation.'
@@ -3667,13 +3662,6 @@ _cs_config_check() {  # arm, choices, value
                 *) [ "$((10#$3))" -eq 0 ] || return 0 ;;
             esac
             ;;
-        force)
-            case "$3" in
-                [oO][fF][fF]) return 0 ;;
-                ''|*[!0-9]*|????*) ;;
-                *) [ "$((10#$3))" -gt 100 ] || return 0 ;;
-            esac
-            ;;
         band)
             case "$3" in red|blue|green|yellow|purple|orange|pink|cyan|brand|periwinkle|session|none) return 0 ;; esac
             ! _cs_config_rgb "$3" || return 0
@@ -3717,7 +3705,6 @@ _cs_config_why() {  # arm, choices
         cols) _CS_CONFIG_WHY="a column count from 1 to 9999" ;;
         imagecols) _CS_CONFIG_WHY="a whole number from 8 to 180" ;;
         bytes) _CS_CONFIG_WHY="a byte count above 0 of at most 15 digits" ;;
-        force) _CS_CONFIG_WHY="off, 0 or a percentage from 1 to 100" ;;
         band) _CS_CONFIG_WHY="a palette name, brand, periwinkle, session, none or r;g;b" ;;
         rgb) _CS_CONFIG_WHY="r;g;b, each 0 to 255" ;;
         segments) _CS_CONFIG_WHY="a comma-separated list of logo, session, notes, mail, pane, git, model, ctx, limits, fable and cost, each at most once" ;;
@@ -24667,13 +24654,8 @@ _doctor_check_statusline() {
     if [ -f "$settings" ]; then
         cmd=$(jq -r '.statusLine.command // ""' "$settings" 2>/dev/null) || cmd=""
     fi
-    # cs-statusline is the only writer of .cs/local/context-pct, and two gates
-    # read it: the Stop hook's rotation nudge and the queue drain's context
-    # circuit breaker. Both skip silently when the file is absent, so anything
-    # other than cs-statusline leaves them inert with nothing said. Report that
-    # as a WARN rather than a clean OK — the gates being off is the news, the
-    # statusline itself is genuinely optional.
-    local gating="context-pct is never written, so the rotation nudge and the queue context breaker stay inert"
+    # The queue breaker needs context-pct even when Stop can read the transcript.
+    local gating="context-pct is not updated for the queue breaker and Stop falls back to the transcript for rotation notices"
     if [ -z "$cmd" ]; then
         _doctor_warn "Statusline: not registered — $gating (enable with: cs -statusline enable)"
         return
@@ -24882,6 +24864,28 @@ _doctor_check_narrative_size() {
 # resolved its own session ID. The recorded UUID is the source of truth for
 # cs and hooks; doctor surfaces the divergence so the user can decide whether
 # to relaunch via cs or accept the drift.
+# Advice is per key even if both files and the shell mention it. The
+# caller keeps the set of keys already reported for this doctor run.
+_doctor_rotation_advice() {  # key, value
+    local value="$2"
+    case "$1" in
+        CS_ROTATE_FORCE_CTX)
+            value="${value#"${value%%[![:space:]]*}"}"
+            value="${value%"${value##*[![:space:]]}"}"
+            case "$value" in [oO][fF][fF]) ;; ''|*[!0]*) return 0 ;; esac
+            ;;
+        CS_CTX_WARN_CTX|CS_ROTATE_NUDGE_CTX|CS_STATUSLINE_CTX_CRIT)
+            case "$value" in ''|*[!0-9]*) return 0 ;; esac
+            value=${value#"${value%%[!0]*}"}
+            [ "${#value}" -gt 3 ] || [ "${value:-0}" -gt 100 ] || return 0
+            ;;
+        *) return 0 ;;
+    esac
+    case "$advised" in *" $1 "*) return 0 ;; esac
+    advised="$advised$1 "
+    _doctor_warn "config: $1=${2//[[:cntrl:]]/?} no longer turns anything off; set CS_ROTATE_DISABLE=1 to turn rotation off"
+}
+
 # cs's settings files, as the loader bin/cs ran when it started read them
 # (with this session's file when CLAUDE_SESSION_DIR names one): how many
 # settings each holds, every line the readers skip and why, and every value
@@ -24889,7 +24893,7 @@ _doctor_check_narrative_size() {
 # is not a cs setting: a file that holds it is a skipped line, and the
 # environment, where no file shows it, gets a line of its own.
 _doctor_check_config() {
-    local mlabel slabel row rec key scope n text why v
+    local mlabel slabel row rec key scope n text why v advised=" "
     _config_label "$_CS_CONFIG_MACHINE"
     mlabel=$_CONFIG_LABEL
     _config_label "" "$(_config_session_name)"
@@ -24907,6 +24911,9 @@ _doctor_check_config() {
         [ -n "$scope" ] || continue
         if [ "$scope" = M ]; then v=$mlabel; else v=$slabel; fi
         _doctor_warn "config: $v line $n: $text: $why (skipped)"
+        if [ "$why" = "not a cs setting" ]; then
+            _doctor_rotation_advice "${text%%=*}" "${text#*=}"
+        fi
     done <<< "$_CS_CONFIG_IGNORED"
     for rec in "${_CS_CONFIG_SPEC[@]}"; do
         key=${rec%%|*}
@@ -24920,9 +24927,12 @@ _doctor_check_config() {
             _doctor_info "config: $key=${!key//[[:cntrl:]]/?} in your environment hides ${!v} in $mlabel"
         fi
     done
-    if [ -n "${CS_SCOPE_DISABLE+x}" ]; then
-        _doctor_warn "config: CS_SCOPE_DISABLE=${CS_SCOPE_DISABLE//[[:cntrl:]]/?} in your environment is not a cs setting and does nothing; remove it where your shell sets it"
-    fi
+    for key in CS_SCOPE_DISABLE CS_CTX_WARN_CTX CS_ROTATE_NUDGE_CTX CS_ROTATE_FORCE_CTX \
+        CS_STATUSLINE_CTX_WARN CS_STATUSLINE_CTX_CRIT CS_ROTATE_BUTTON_CTX; do
+        [ -n "${!key+x}" ] || continue
+        _doctor_warn "config: $key=${!key//[[:cntrl:]]/?} in your environment is not a cs setting and does nothing; remove it where your shell sets it"
+        _doctor_rotation_advice "$key" "${!key}"
+    done
 }
 
 # Every place cs changes what the model sees, with the switch that turns
@@ -24962,8 +24972,8 @@ _doctor_check_hook_authority() {
     _doctor_authority_row "rewrite"       "prompt-rewriter"    'CS_REWRITE_DISABLE=1'           "${CS_REWRITE_DISABLE:-}" CS_REWRITE_DISABLE
     _doctor_authority_row "narrative"     "stop-notices"       '.cs/local/disabled'             ""
     _doctor_authority_row "council nudge" "stop-notices"       '.cs/local/disabled or uninstall the plugin' ""
-    _doctor_authority_row "ctx warning"   "stop-notices"       'CS_CTX_WARN_CTX=101'            ""
-    _doctor_authority_row "rotate nudge"  "stop-notices"       'CS_ROTATE_NUDGE_CTX=101'        ""
+    _doctor_authority_row "ctx warning"   "stop-notices"       'CS_ROTATE_DISABLE=1'            "${CS_ROTATE_DISABLE:-}" CS_ROTATE_DISABLE
+    _doctor_authority_row "rotate nudge"  "stop-notices"       'CS_ROTATE_DISABLE=1'            "${CS_ROTATE_DISABLE:-}" CS_ROTATE_DISABLE
     _doctor_authority_row "subagent ctx"  "subagent-context"   '.cs/local/disabled'             ""
     _doctor_authority_row "session ctx"   "session-start"      '.cs/local/disabled'             ""
     # Local instructions remain in the prompt even when session hooks are disabled.
@@ -25373,8 +25383,7 @@ _task_archive_answer() {  # meta_dir
 # names the conversation .cs/local/state names; no otherwise. The mod writes
 # the conversation's id to cs.forced before it runs a forced rotation, and to
 # cs.pressed before it runs a press's /rotate, emptying cs.pressed once that
-# turn is over. CS_ROTATE_FORCE_CTX is only the threshold the mod forces at
-# (forcing is on when it is unset), so it says nothing about this rotation.
+# turn is over. The rotation switch says nothing about a past decision.
 _task_archive_forced() {  # meta_dir
     local now marker named
     now=$(_read_local_state "$1/local/state" claude_session_id)
@@ -28138,26 +28147,6 @@ _rotate_force_notice_file() {
     echo "$dir/rotate-force-notice"
 }
 
-# Mirrors forceThreshold() in mods/cs/hooks/register.tsx: unset is the
-# default, `off` (any case) and zero turn it off, 1 to 100 moves it, and
-# anything else, a number past 100 included, is the default rather than
-# silence. KEEP IN SYNC with that resolver. The variable carries a settings
-# file's value too: cs_config_load fills every unpinned key before the launch.
-_rotate_force_threshold() {  # -> prints the percentage, or nothing when off
-    local raw="${CS_ROTATE_FORCE_CTX-}"
-    raw="$(printf '%s' "$raw" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
-    [ -z "$raw" ] && { echo 80; return 0; }
-    case "$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')" in
-        off) return 0 ;;
-    esac
-    case "$raw" in
-        *[!0-9]*) echo 80; return 0 ;;
-        *) [ "$((10#$raw))" -eq 0 ] && return 0
-           [ "$((10#$raw))" -gt 100 ] && { echo 80; return 0; }
-           echo "$((10#$raw))" ;;
-    esac
-}
-
 _rotate_force_notice() {
     local f
     # The mod that forces is a function-hooks plugin: without the loader flag
@@ -28188,10 +28177,9 @@ _resume_context_pct() {  # session_dir
 }
 
 # The bound conversation's token verdict sets the default. For older
-# readings or a different conversation, use the status line's percentage
-# settings. As in the bar, a threshold above 100 disables that band.
+# readings or a different conversation, use the gauge's 40/60 fallback.
 _resume_context_heat() {  # pct, session dir, bound conversation id
-    local warn crit verdict _c _hu _ro _fo _win sid marks="$2/.cs/local/context-marks"
+    local warn=40 crit=60 verdict _c _hu _ro _fo _win sid marks="$2/.cs/local/context-marks"
     if [ -n "$3" ] && [ -f "$marks" ] && read -r verdict _c _hu _ro _fo _win sid 2>/dev/null < "$marks" &&
         [ "$sid" = "$3" ]; then
         case "$verdict" in
@@ -28200,12 +28188,6 @@ _resume_context_heat() {  # pct, session dir, bound conversation id
             ok|off) echo none; return ;;
         esac
     fi
-    _config_fields CS_STATUSLINE_CTX_WARN
-    warn=$_CF_DEFAULT
-    _config_fields CS_STATUSLINE_CTX_CRIT
-    crit=$_CF_DEFAULT
-    case "${CS_STATUSLINE_CTX_WARN:-}" in ''|*[!0-9]*|????*) ;; *) warn="$CS_STATUSLINE_CTX_WARN" ;; esac
-    case "${CS_STATUSLINE_CTX_CRIT:-}" in ''|*[!0-9]*|????*) ;; *) crit="$CS_STATUSLINE_CTX_CRIT" ;; esac
     if [ -z "$1" ]; then
         echo none
     elif [ "$1" -ge "$crit" ]; then

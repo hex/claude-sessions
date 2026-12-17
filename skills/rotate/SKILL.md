@@ -369,6 +369,6 @@ vault is locked: tell the user to mount it and stop.
    to Claude Code's command queue (it accepts the TUI's own input only); the
    `cs` mod's button can, and once the marker is armed it reads
    `/clear and continue from the handoff`. The keystroke is theirs unless
-   they launched with `CS_ROTATE_FORCE_CTX`, when the mod counts twenty
+   the mod is counting down to an automatic clear. It counts twenty
    seconds down and runs the `/clear` itself — which is why the line must not
    end up buried under a summary of what you just wrote.

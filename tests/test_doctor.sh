@@ -1309,11 +1309,8 @@ test_doctor_statusline_no_fail_when_not_registered() {
     fi
 }
 
-# Without cs-statusline nothing writes .cs/local/context-pct, and both gates
-# that read it — the Stop hook's rotation nudge and the queue drain's context
-# circuit breaker — go silently inert. Reporting a bare "not registered (optional)"
-# is a clean bill of health for a session whose context gating is off, so the
-# check must name the consequence, not just the state.
+# Only cs-statusline writes context-pct for the queue breaker. Stop can
+# still read the transcript for the heads-up and nudge.
 test_doctor_statusline_names_context_gating_when_absent() {
     local fake_claude="$TEST_TMPDIR/sl-claude-gate-none"
     mkdir -p "$fake_claude"
@@ -1359,14 +1356,14 @@ test_doctor_statusline_judges_a_foreign_command_by_a_fresh_context_pct() {
     perl -e '$t = time - 1200; utime $t, $t, $ARGV[0] or die' "$pct"
     output=$(CS_CLAUDE_DIR="$fake_claude" "$CS_BIN" -doctor 2>&1) || true
     line=$(printf '%s\n' "$output" | grep 'Statusline:' | sed "s/$(printf '\033')\\[[0-9;]*m//g")
-    assert_eq "  [WARN] Statusline: using a non-cs status line ($cmd) — context-pct is never written, so the rotation nudge and the queue context breaker stay inert, unless it chains to cs-statusline" "$line" \
+    assert_eq "  [WARN] Statusline: using a non-cs status line ($cmd) — context-pct is not updated for the queue breaker and Stop falls back to the transcript for rotation notices, unless it chains to cs-statusline" "$line" \
         "a stale context-pct leaves the hedged WARN" || return 1
     # A fresh but empty file (a teammate's statusline touches it without a
     # reading) feeds no gate: the hedged WARN again.
     : > "$pct"
     output=$(CS_CLAUDE_DIR="$fake_claude" "$CS_BIN" -doctor 2>&1) || true
     line=$(printf '%s\n' "$output" | grep 'Statusline:' | sed "s/$(printf '\033')\\[[0-9;]*m//g")
-    assert_eq "  [WARN] Statusline: using a non-cs status line ($cmd) — context-pct is never written, so the rotation nudge and the queue context breaker stay inert, unless it chains to cs-statusline" "$line" \
+    assert_eq "  [WARN] Statusline: using a non-cs status line ($cmd) — context-pct is not updated for the queue breaker and Stop falls back to the transcript for rotation notices, unless it chains to cs-statusline" "$line" \
         "a fresh context-pct holding no reading leaves the hedged WARN" || return 1
 }
 
@@ -1396,7 +1393,7 @@ test_doctor_statusline_caps_follow_a_readable_bridge() {
             | sed "s/$(printf '\033')\\[[0-9;]*m//g")
         case "$state" in
             unrelated|missing)
-                expected="  [WARN] Statusline: using a non-cs status line ($cmd) — context-pct is never written, so the rotation nudge and the queue context breaker stay inert, unless it chains to cs-statusline"
+                expected="  [WARN] Statusline: using a non-cs status line ($cmd) — context-pct is not updated for the queue breaker and Stop falls back to the transcript for rotation notices, unless it chains to cs-statusline"
                 ;;
             chains)
                 expected="  [ OK ] Statusline: $cmd chains to cs-statusline
@@ -2332,6 +2329,37 @@ test_doctor_names_rg_for_the_session_history_skill() {
 }
 run_test test_doctor_names_rg_for_the_session_history_skill
 
+
+test_doctor_reports_retired_rotation_settings() {
+    local dir="$CS_SESSIONS_ROOT/test-session" output
+    printf 'CS_ROTATE_NUDGE_CTX=101\n' > "$dir/.cs/local/config"
+    output=$(CS_ROTATE_FORCE_CTX=off CS_STATUSLINE_CTX_WARN=45 NO_COLOR=1 \
+        CLAUDE_SESSION_DIR="$dir" CLAUDE_SESSION_META_DIR="$dir/.cs" CLAUDE_SESSION_NAME=test-session \
+        "$CS_BIN" -doctor 2>&1) || true
+    assert_eq "  [WARN] config: test-session/.cs/local/config line 1: CS_ROTATE_NUDGE_CTX=101: not a cs setting (skipped)
+  [WARN] config: CS_ROTATE_NUDGE_CTX=101 no longer turns anything off; set CS_ROTATE_DISABLE=1 to turn rotation off
+  [WARN] config: CS_ROTATE_FORCE_CTX=off in your environment is not a cs setting and does nothing; remove it where your shell sets it
+  [WARN] config: CS_ROTATE_FORCE_CTX=off no longer turns anything off; set CS_ROTATE_DISABLE=1 to turn rotation off
+  [WARN] config: CS_STATUSLINE_CTX_WARN=45 in your environment is not a cs setting and does nothing; remove it where your shell sets it" \
+        "$(grep -E 'config: .*CS_(ROTATE_NUDGE_CTX|ROTATE_FORCE_CTX|STATUSLINE_CTX_WARN)=' <<< "$output")" "retired settings and replacement advice" || return 1
+}
+run_test test_doctor_reports_retired_rotation_settings
+
+test_doctor_rotation_authority_switch() {
+    local dir="$CS_SESSIONS_ROOT/test-session" output
+    unset CS_ROTATE_DISABLE
+    output=$(NO_COLOR=1 "$CS_BIN" -doctor 2>&1) || true
+    assert_eq "on ctx warning stop-notices off: CS_ROTATE_DISABLE=1
+on rotate nudge stop-notices off: CS_ROTATE_DISABLE=1" \
+        "$(awk '/^ +(on|off) +(ctx warning|rotate nudge) / {$1=$1; print}' <<< "$output")" "both notices default on" || return 1
+    printf 'CS_ROTATE_DISABLE=1\n' > "$dir/.cs/local/config"
+    output=$(NO_COLOR=1 CLAUDE_SESSION_DIR="$dir" CLAUDE_SESSION_META_DIR="$dir/.cs" CLAUDE_SESSION_NAME=test-session \
+        "$CS_BIN" -doctor 2>&1) || true
+    assert_eq "off ctx warning stop-notices off: CS_ROTATE_DISABLE=1 (this session's config)
+off rotate nudge stop-notices off: CS_ROTATE_DISABLE=1 (this session's config)" \
+        "$(awk '/^ +(on|off) +(ctx warning|rotate nudge) / {$1=$1; print}' <<< "$output")" "the session turns both notices off" || return 1
+}
+run_test test_doctor_rotation_authority_switch
 
 # Hooks install silently and can change what the model sees; a terminal title
 # needs opt-in but a context injection does not. The authority section makes
