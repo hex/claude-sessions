@@ -121,6 +121,12 @@ _MAIL_SENT_ID=""
 _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
     local target="$1"; shift
     local kind="text" body="" reply_thread="" reply_parent=""
+    # A worker report has one literal argument, even for "-" or "--reply".
+    local literal=""
+    if [ -n "$_MAIL_JOB_ID" ] && [ "$#" = 3 ] && [ "$1" = -k ] && [ "$2" = result ]; then
+        literal=yes kind=result body="$3"
+        shift 3
+    fi
     while [ $# -gt 0 ]; do
         case "$1" in
             --kind|-k)   [ $# -ge 2 ] || error "--kind needs a value"; shift; kind="$1";;
@@ -182,12 +188,14 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         error "Refusing to send mail to the current session"
     fi
     case "$kind" in notify|task|text|result) : ;; *) error "Unknown kind: $kind (notify|task|text|result)";; esac
-    body="$(_trim "$body")"
-    # A lone '-' body reads the real body from stdin: a multi-KB handoff does
-    # not belong in argv, and this is what makes the larger cap reachable.
-    if [ "$body" = "-" ]; then
-        body="$(cat)"
+    if [ -z "$literal" ]; then
         body="$(_trim "$body")"
+        # A lone '-' body reads the real body from stdin: a multi-KB handoff does
+        # not belong in argv, and this is what makes the larger cap reachable.
+        if [ "$body" = "-" ]; then
+            body="$(cat)"
+            body="$(_trim "$body")"
+        fi
     fi
     [ -n "$body" ] || error "cs -msg needs a non-empty body"
     # Resolved before anything is written: a locked recipient gets nothing at

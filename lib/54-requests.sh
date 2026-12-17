@@ -11,7 +11,7 @@ _request_codec() {
     "${runner[@]}" -Mstrict -Mwarnings -MJSON::PP -MDigest::SHA -MFcntl=:DEFAULT,:mode -MCwd=realpath -MFile::Temp=tempfile -MEncode=decode,encode,FB_CROAK -e '
         my ($mode,$slot,$top,$launch,$gen,$seq,$action,@args)=@ARGV;
         my $limit=1048576;
-        my $json=JSON::PP->new->utf8->canonical->max_depth(5);
+        my $json=JSON::PP->new->utf8->canonical->allow_nonref->max_depth(5);
         # Do not let an earlier syscall errno become the validation exit.
         sub reject { print STDERR $_[0]; exit 255 }
         sub bounded {
@@ -490,7 +490,13 @@ _request_codec() {
                 my $in=eval { $json->decode($bytes) };
                 reject("invalid request JSON\n") unless ref($in) eq "HASH";
                 reject("foreign request\n") unless $in->{job} eq $job;
-                if (($in->{action} // "") eq "recover") {
+                if (($in->{action} // "") eq "report") {
+                    @r{qw(action job message)}=("report",$job,$in->{message});
+                    die "invalid report\n" unless defined $r{message} && !ref($r{message}) &&
+                        $json->encode($r{message}) =~ /^"/ && length($r{message}) &&
+                        $r{message} !~ /\0/ && length(encode("UTF-8",$r{message})) <= 2048 &&
+                        $json->encode(\%r) eq $bytes;
+                } elsif (($in->{action} // "") eq "recover") {
                     @r{qw(action job ref oid verb digest)}=@$in{qw(action job ref oid verb digest)};
                     snapshot(@r{qw(ref oid verb)});
                     die "invalid recovery\n" unless $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
@@ -532,7 +538,10 @@ _request_codec() {
             print "$id\n";
             exit;
         }
-        if ($action eq "recover") {
+        if ($action eq "report") {
+            die "invalid report arguments\n" unless @args==2 && length($args[1]) && length($args[1]) <= 2048;
+            @r{qw(job message)}=map { decode("UTF-8",$_,FB_CROAK) } @args;
+        } elsif ($action eq "recover") {
             die "invalid recovery arguments\n" unless @args==6;
             @r{qw(job verb ref oid)}=@args;
             snapshot(@r{qw(ref oid verb)});
@@ -691,6 +700,16 @@ _request_cli() {
     slot="$CLAUDE_SESSION_DIR/.cs/local/job/requests"
     case "$1" in
         -commit-paths) shift; _request_submit "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" commit "$@" ;;
+        -msg)
+            local group job
+            IFS=$'\037' read -r group job <<< "$(_claim_names "$dir/claim")"
+            if [ "$#" != 5 ] || [ -z "$group" ] || [ "$2" != "$group" ] ||
+                { [ "$3" != -k ] && [ "$3" != --kind ]; } || [ "$4" != result ] ||
+                ! perl -MEncode=decode,FB_CROAK -e 'exit 1 unless length($ARGV[0]) && length($ARGV[0]) <= 2048; decode("UTF-8",$ARGV[0],FB_CROAK)' -- "$5" 2>/dev/null; then
+                _request_error -msg "use cs -msg $group -k result \"<text>\" (1 to 2048 bytes)"
+                return 1
+            fi
+            _request_submit "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" report "$group/$job" "$5" ;;
         -recover)
             [ "$#" = 4 ] || { _request_error "$id" "recovery needs action, ref and object ID"; return 1; }
             local group job
@@ -961,7 +980,11 @@ _request_run() (
     local current
     current=$(_request_sequence "$journal" "$launch") || _request_abort "invalid journal sequence"
     [ "$seq" = "$current" ] || exit 0
-    if [ -f "$store/recovering" ]; then
+    local action=""
+    if [ -f "$_request_current/request" ]; then
+        action=$(jq -er .action "$_request_current/request") || _request_abort "invalid request"
+    fi
+    if [ "$action" != report ] && [ -f "$store/recovering" ]; then
         _request_replay_recovery "$store" || {
             [ "$(<"$store/recovering")" = "$id" ] || _request_abort "blocked by recovery $(cat "$store/recovering")"
         }
@@ -979,7 +1002,10 @@ _request_run() (
             _request_codec retire "$slot" "$_request_top" "$launch" "$gen" "$seq" ack || _request_abort "invalid acknowledgement or slot cleanup failed"
         exit 0
     fi
-    active=$(_claim_active_operation "$key") || _request_abort "invalid active operation"
+    active=""
+    if [ "$action" != report ]; then
+        active=$(_claim_active_operation "$key") || _request_abort "invalid active operation"
+    fi
     if [ -n "$active" ] && [ -f "$active/request-id" ]; then
         _request_bind_active "$active" || _request_abort "cannot bind active operation"
     fi
@@ -1006,7 +1032,16 @@ _request_run() (
     fi
     printf '%s\0' "${_JOB_WRITES[@]}" > "$_request_current/grants" &&
         _claim_matches_take "$_request_claim" "$gen" "$group" "$job" "$member" "$_request_top" "$_request_current/grants" || _request_abort "claim or grants changed"
-    if [ "$(jq -er .action "$_request_current/request")" = recover ]; then
+    if [ "$action" = report ]; then
+        local text
+        IFS= read -r -d '' text < <(jq -j '.message, "\u0000"' "$_request_current/request") || _request_abort "invalid report"
+        # Delivery cannot be reconstructed from a mailbox the recipient may drain.
+        _request_begin "$_request_current" report || _request_abort "cannot record report intent"
+        CLAUDE_SESSION_NAME="$member" CLAUDE_SESSION_META_DIR="" _MAIL_JOB_ID="$job" \
+            _mail_send "$group" -k result "$text" >/dev/null || _request_abort "report delivery failed"
+        head=$(head -1 "${_request_claim%/*}/head") || head=-
+        _request_finish "$_request_current" 0 - "$head" "" || _request_abort "cannot publish receipt"
+    elif [ "$action" = recover ]; then
         [ -z "$(_claim_active_operation "$key")" ] || _request_abort "active operation prevents recovery"
         _request_restore "$SESSIONS_ROOT/$member" 2>"$_request_current/err" || rc=1
     elif _request_codec prepare "$slot" "$_request_top" "$launch" "$gen" "$seq" commit "$_request_current" 2>"$_request_current/err"; then
