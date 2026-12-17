@@ -6775,6 +6775,16 @@ test_fenced_start_skips_feature_note() (
 )
 
 run_test test_fenced_start_skips_feature_note
+test_fenced_stop_allows_prose_questions() (
+    local msg="Which file? Which branch?" out
+    _fenced_worker_setup || return 1
+    out=$(_question_stop "$msg" fenced) || return 1
+    _unfence_worker
+    _question_expect block "$msg" ordinary || return 1
+    assert_eq '{"decision": "approve"}' "$out" "A fenced Stop approves prose questions"
+)
+
+run_test test_fenced_stop_allows_prose_questions
 run_test test_stop_questions_spans
 run_test test_stop_questions_lock
 run_test test_stop_questions_limits
