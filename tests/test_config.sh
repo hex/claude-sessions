@@ -907,8 +907,11 @@ test_build_splices_the_fragment_into_the_status_line() {
     assert_eq "$(cat "$REPO/bin/cs-statusline")" "$first" "the committed status line is the build's (run ./build.sh)" || return 1
     assert_eq "$(cat "$REPO/hooks/cs-config.sh")" "$(cat "$repo/hooks/cs-config.sh")" \
         "the committed hooks/cs-config.sh is the build's" || return 1
-    assert_eq "$(cat "$REPO/lib/02-shared.sh" "$REPO/lib/03-config.sh")" "$(sed '1,2d' "$repo/hooks/cs-shared.sh")" \
+    assert_eq "$(cat "$REPO/lib/02-shared.sh" "$REPO/lib/03-config.sh")" "$(sed '1,2d; /^# >>> lib\/04-context-marks.sh/,$d' "$repo/hooks/cs-shared.sh")" \
         "hooks/cs-shared.sh carries both shared fragments" || return 1
+    awk '/^# >>> lib\/04-context-marks.sh/{f=1;next} /^# <<< lib\/04-context-marks.sh/{f=0} f' \
+        "$repo/hooks/cs-shared.sh" > "$repo/marks" || return 1
+    assert_eq "" "$(diff -u "$REPO/lib/04-context-marks.sh" "$repo/marks")" "shared marks match lib/04-context-marks.sh" || return 1
 }
 
 # A mod imports nothing outside its folder, so each mod that reads a cs setting
