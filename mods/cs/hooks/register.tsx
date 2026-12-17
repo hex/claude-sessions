@@ -1968,6 +1968,7 @@ async function forceRotation($: EngineInterface) {
     if (bornForced && marks) {
       $.ui.toast(TOASTS.forcedAtBirth(marks.forced))
     } else if (startPercent !== undefined && startPercent >= FORCE_DEFAULT) {
+      bornForced = true
       $.ui.toast(TOASTS.forceBelowStart(FORCE_DEFAULT, startPercent))
     }
   }
