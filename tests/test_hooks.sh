@@ -6747,6 +6747,20 @@ test_fenced_hooks_omit_denied_tools() (
 )
 
 run_test test_fenced_hooks_omit_denied_tools
+test_fenced_start_skips_other_sessions() (
+    local fenced ordinary
+    _fenced_worker_setup || return 1
+    fenced=$(_routing_context startup) || return 1
+    _unfence_worker
+    ordinary=$(_routing_context startup) || return 1
+    assert_output_contains "$fenced" "You are working in a managed Claude Code session: game@art" "The fenced start passed the pin" || return 1
+    assert_output_contains "$ordinary" "You are working in a managed Claude Code session: game@art" "The ordinary start ran" || return 1
+    assert_output_contains "$ordinary" "Other Sessions" "An ordinary lead gets the routing question" || return 1
+    assert_output_contains "$ordinary" "  studio: Review the art" "The sibling qualifies" || return 1
+    assert_output_not_contains "$fenced" "Other Sessions" "A fenced lead skips Other Sessions"
+)
+
+run_test test_fenced_start_skips_other_sessions
 run_test test_stop_questions_spans
 run_test test_stop_questions_lock
 run_test test_stop_questions_limits
