@@ -893,7 +893,10 @@ rotate button in place.
 
 The mod runs `/rotate` when the turn ends with a `forced` verdict in
 `.cs/local/context-marks`. Without a matching line it uses 80% of the window.
-Set `CS_ROTATE_DISABLE=1` to turn off forced rotation and both context notices.
+Set `CS_ROTATE_DISABLE=1` to turn off the heads-up, rotation nudge, forced rotation and queue rotation.
+The rotate key stays hidden except for an armed handoff. At launch, the prompt skips the context warning and defaults to resuming.
+The switch applies even when the conversation has no matching line in `.cs/local/context-marks`.
+
 The first eligible launch on a machine describes automatic rotation
 and how to stop it. It records the notice in `~/.config/cs/rotate-force-notice` (`$XDG_CONFIG_HOME/cs/` when you set that to an absolute path). The
 mod schedules the command once per conversation, as if you had pressed Ctrl+X 1. The mod
