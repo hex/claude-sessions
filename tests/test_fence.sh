@@ -558,6 +558,30 @@ test_fence_clean_end() (
 
 run_test test_fence_clean_end
 
+test_fence_crash_restore() (
+    _hook_fixture || return 1
+    local shadow="refs/worktree/cs/session/$uuid" snapshot context denied
+    unset TMUX TMUX_PANE CS_LEAD_PID
+    printf '#!/bin/sh\nexit 1\n' > "$TEST_TMPDIR/pm/cs"
+    chmod +x "$TEST_TMPDIR/pm/cs" || return 1
+    git -C "$top" commit --allow-empty -qm base || return 1
+    echo mine > "$member/art/a"
+    "$BASH" "$HOOKS_DEPLOY_DIR/autosave-commits.sh" <<< "$input" || return 1
+    snapshot=$(git -C "$top" rev-parse --verify "$shadow") || return 1
+    context=$("$BASH" "$HOOKS_DEPLOY_DIR/session-start.sh" <<< "$input" | jq -er .hookSpecificOutput.additionalContext) || return 1
+    assert_eq "IMPORTANT: Nobody answers questions in this job's window. Before any other work, run the restore command below. The trusted recovery runner refuses unsafe restores. Wait for its result after the command returns. In your result report to the group, say what was restored or why the runner refused. If the runner refuses or the outcome is uncertain, leave the snapshot for a person to review. Do not discard it or run cs -commit-paths --accept-head.
+Fenced snapshot $snapshot. The restore command below runs through the trusted recovery runner. Only the person reviewing the job may use the discard command.
+cs -recover restore $shadow $snapshot
+cs -recover discard $shadow $snapshot" \
+        "$(grep -B2 -A1 '^cs -recover restore ' <<< "$context")" "The fenced worker must restore first and report the outcome" || return 1
+    denied=$(grep -Eow 'AskUserQuestion|SendMessage|ListAgents|Agent|Skill|TaskCreate|TaskUpdate|TaskList|WebFetch|WebSearch|EnterPlanMode|ExitPlanMode|TodoWrite' <<< "$context" | sort -u)
+    assert_eq "" "$denied" "Crash recovery names no denied tools" || return 1
+    assert_eq "Crash recovery: found 1 unsaved file(s), worker is restoring through the recovery runner" \
+        "$(sed -n 's/^.*] \(Crash recovery: .*\)$/\1/p' "$member/.cs/local/session.log")" "Log the worker restore" || return 1
+)
+
+run_test test_fence_crash_restore
+
 test_fence_early_roster() (
     _fixture || return 1
     local roster="$SESSIONS_ROOT/studio/.cs/local/group/members" rc why kind
