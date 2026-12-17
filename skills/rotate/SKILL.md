@@ -321,7 +321,7 @@ vault is locked: tell the user to mount it and stop.
    cs -vet-session . && printf '%s\n' "$HANDOFF" > "$marker" && bash ~/.claude/skills/rotate/scripts/handoff-cost.sh arm
    ```
 
-   Relay the handoff-cost script’s line only when it exits 1 and continue either way.
+   Relay the handoff-cost script's line only when it exits 1 and continue either way.
 
    The command asks cs first: while git tracks a file in `.cs/local` or
    `.cs/private`, a pull can rewrite the marker, and the SessionStart hook
