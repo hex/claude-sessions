@@ -3830,10 +3830,13 @@ test_handoff_cost_start() {
 test_handoff_cost_estimate() {
     local h
     _cost_setup || return 1
-    for h in 19000 23000 34000 21000 26000; do
+    for h in 19000 23000 34000 21000; do
         _cost_pair "$h" || return 1
         _cost_run arm >/dev/null || return 1
     done
+    assert_eq 40000 "$(head -1 "$cost_cache")" "cold with four samples" || return 1
+    _cost_pair 26000 || return 1
+    _cost_run arm >/dev/null || return 1
     assert_eq 26000 "$(head -1 "$cost_cache")" "lower p90" || return 1
     printf '40000\nh 10000\nh 10000\nh 10000\nh 10000\n' > "$cost_cache" || return 1
     _cost_pair 10000 || return 1
