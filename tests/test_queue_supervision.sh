@@ -844,6 +844,44 @@ _rot_timers() {  # nonce -> how many deadline timers carry it
     LC_ALL=C pgrep -f "rotation-$1" 2>/dev/null | wc -l | tr -d '[:space:]'
 }
 
+_queue_marks() {  # verdict, tokens, conversation
+    printf '%s %s 168000 228000 328000 400000 %s\nsteps %s\n' "$1" "$2" "$3" "$2" > "$CLAUDE_SESSION_META_DIR/local/context-marks"
+}
+
+test_drain_context_marks() {
+    local out
+    _rot_session marks-forced
+    _rot_drain 10 "task one" "task two" || return 1
+    _queue_marks forced 330999 "$ROT_A" || return 1
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_eq "cs task queue: context is at 330k tokens (forced mark 328k)" "$(jq -r '.reason | split(", so")[0]' <<< "$out")" "forced token block" || return 1
+    assert_eq "$ROT_A" "$(_rot_line 1)" "forced rotation" || return 1
+
+    _rot_session marks-other
+    _rot_drain 80 "task one" "task two" || return 1
+    _queue_marks ok 100000 "$ROT_B" || return 1
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_eq "cs task queue: context is at 80% (rotation mark 80%)" "$(jq -r '.reason | split(", so")[0]' <<< "$out")" "other id uses percent" || return 1
+    assert_eq "$ROT_A" "$(_rot_line 1)" "fallback rotation" || return 1
+}
+
+test_drain_context_marks_no_force() {
+    local out
+    _rot_session marks-rotate
+    _rot_drain 95 "task one" "task two" || return 1
+    _queue_marks rotate 240000 "$ROT_A" || return 1
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_eq "idle" "$(< "$CLAUDE_SESSION_META_DIR/local/queue.state")" "95% still trips the context breaker" || return 1
+    assert_not_exists "$CLAUDE_SESSION_META_DIR/local/rotation" "rotate alone cannot force" || return 1
+
+    _rot_session marks-disabled
+    _rot_drain 80 "task one" "task two" || return 1
+    _queue_marks forced 330000 "$ROT_A" || return 1
+    out=$(CS_ROTATE_DISABLE=1 _rot_stop "$ROT_A") || return 1
+    assert_eq "cs task queue: next task (1 remaining)" "$(jq -r '.reason | split(". Mark")[0]' <<< "$out")" "off continues the drain" || return 1
+    assert_not_exists "$CLAUDE_SESSION_META_DIR/local/cs.forced" "disabled rotation spends no marker" || return 1
+}
+
 test_drain_rotates_at_the_mark() {
     local pct out q
     for pct in 80 90; do
@@ -1035,6 +1073,8 @@ test_stop_without_a_conversation_id_does_not_rotate() {
     assert_not_exists "$q/rotation" "no id: no rotation" || return 1
 }
 
+run_test test_drain_context_marks
+run_test test_drain_context_marks_no_force
 run_test test_drain_rotates_at_the_mark
 run_test test_drain_under_the_mark_hands_out_the_next_task
 run_test test_last_task_at_the_mark_finishes_the_drain
@@ -3146,6 +3186,21 @@ test_run_verifying_parks_on_the_five_hour_window_and_the_context_breaker() {
     out=$(CS_ROTATE_FORCE_CTX=off _un_stop) || return 1
     assert_eq "parked" "$(cat "$run/state")" "the context breaker parks the run" || return 1
     assert_output_contains "$out" "cs unattended run: the run is parked: context is at 90% (threshold 85%), and the conversation cannot rotate" "the block names the breaker" || return 1
+}
+
+test_run_context_marks() {
+    local out
+    _un_session marks-running || return 1
+    _un_start "item one" "item two" || return 1
+    _queue_marks forced 330000 "$UN_ID" || return 1
+    out=$(_un_stop) || return 1
+    assert_eq "cs unattended run: context is at 330k tokens (forced mark 328k), so this conversation rotates before this item is done" \
+        "$(jq -r '.reason | split(". Run the rotate skill")[0]' <<< "$out")" "unfinished item token block" || return 1
+    _un_verifying marks-verifying '- the README says hello' || return 1
+    _queue_marks forced 330000 "$UN_ID" || return 1
+    out=$(_un_stop) || return 1
+    assert_eq "cs unattended run: context is at 330k tokens (forced mark 328k), so this conversation rotates while the run is verifying" \
+        "$(jq -r '.reason | split(". Run the rotate skill")[0]' <<< "$out")" "verifying token block" || return 1
 }
 
 # V0r: at the mark with rotation on, the verifying run rotates the
@@ -5925,6 +5980,7 @@ run_test test_run_third_failed_round_parks_the_run
 run_test test_run_failed_round_cut_off_is_finished_once_by_the_next_stop
 run_test test_run_round_after_a_failed_round_runs_the_checks_again
 run_test test_run_verifying_parks_on_the_five_hour_window_and_the_context_breaker
+run_test test_run_context_marks
 run_test test_run_verifying_rotates_at_the_mark
 run_test test_run_verifying_third_rotation_parks_the_run
 run_test test_run_rotation_failed_while_verifying_spends_the_line_once

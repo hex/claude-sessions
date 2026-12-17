@@ -1409,6 +1409,7 @@ _write_context_marks() {  # current tokens
         case "$h" in *[!0123456789]*) h="" ;; esac
     fi
     cs_marks_compute "$c" "$window" "$h" "$_MARKS_G" || return 1
+    SL_MARKS_WINDOW=$window
     verdict=$_MARKS_VERDICT
     [ "${CS_ROTATE_DISABLE:-}" != 1 ] || verdict=off
     if [ "$old_sid" != "$sid" ] || [ "$old_c" != "$c" ] || [ "$old_verdict" != "$verdict" ]; then
@@ -1431,6 +1432,7 @@ _write_context_marks() {  # current tokens
 # consecutive tab delimiters, which would drop empty fields and shift values.
 _parse_stdin() {
     local input="$1" fields current_tokens
+    SL_MARKS_WINDOW=""
     command -v jq >/dev/null 2>&1 || return 1
     [ -n "$input" ] || return 1
     SL_LOCAL_DIR=""
@@ -2688,8 +2690,13 @@ _seg_ctx() {
     local v="${SL_CTX%%.*}"
     [ -n "$v" ] || return 0
     local warn crit
-    _num_or "${CS_STATUSLINE_CTX_WARN:-}" 40; warn="$_NUM"
-    _num_or "${CS_STATUSLINE_CTX_CRIT:-}" 60; crit="$_NUM"
+    if [[ ${SL_MARKS_WINDOW:-} =~ ^[1-9][0-9]*$ && ${_MARKS_HEADS_UP:-} =~ ^[0-9]+$ && ${_MARKS_ROTATE:-} =~ ^[0-9]+$ ]]; then
+        warn=$((10#$_MARKS_HEADS_UP * 100 / SL_MARKS_WINDOW))
+        crit=$((10#$_MARKS_ROTATE * 100 / SL_MARKS_WINDOW))
+    else
+        _num_or "${CS_STATUSLINE_CTX_WARN:-}" 40; warn="$_NUM"
+        _num_or "${CS_STATUSLINE_CTX_CRIT:-}" 60; crit="$_NUM"
+    fi
     _thresh_color "$v" "$warn" "$crit"
     [ "$_COLOR" = "crit" ] && _invert ctx
     _ctx_pie "$v" "$warn" "$crit"

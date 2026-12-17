@@ -1737,9 +1737,9 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "0acfc4726b77811831f47f92794f39a1088ee52664f84c7a1cfc4cd38c0b65c4  bin/cs"
+    "61f885f8522afa194b1e690f2fc04779a9280979a32803a36f5f20e4a7997f3b  bin/cs"
     "9029840396b3d0f71cb8cdc7ccd43c49be0df3dca20b60da9aff710b5dff889d  bin/cs-secrets"
-    "243e19530721b32b18baa4523d3add362087b5bf4e4ad78a7a5ce1c0ca4c1722  bin/cs-statusline"
+    "c28b98383d92b99e7c17d84a6eda29a741554e98bdfc220ef6b3155553e35bff  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
     "c5f1bc89537b5d417e8be2d1d131f8f240578f10fb6f2753ff099ed964a7e2ed  hooks/cs-shared.sh"
@@ -1756,7 +1756,7 @@ CS_PAYLOAD_SHA256=(
     "96456fdef85868b4473ffd483a6ee97a4cede8bdda026d3f67ed431cdab635a3  hooks/unattended-check.sh"
     "dd72bbcb5cb2c36ecac792998272fb6d6c3734939be360f16bfccaa593775de2  hooks/session-start.sh"
     "0454a8461523ad507d90c7e78e18c8c18a21304f13ef22c3345d57963b10e5be  hooks/autosave-commits.sh"
-    "541db783d2e3b5a5ac5ed590487626c4b85b841038162a3c19919797b3b2cece  hooks/stop-blocks.sh"
+    "899ec2f8469f72e0145d239332ca7ed26362867f07c416cca64d98dfc526bf0d  hooks/stop-blocks.sh"
     "1d3570343c75b812ced53fcee7b8991047f8b26ad4cc30022640feec107137e3  hooks/stop-notices.sh"
     "2f256672f347530bc6824c8bc2e6a9f0272dd08b1839e198eff0e1b3d5a787ae  hooks/session-end.sh"
     "bf1cdbf270093f926a8cae23742f24d5b02b44322529cc33f22c7e99a0103bbd  hooks/subagent-context.sh"
@@ -1786,7 +1786,7 @@ CS_PAYLOAD_SHA256=(
     "a999b85473187e2d79fa94f8e3f5532a4510939114032f692e2e9003a155f40b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
     "acf1bbb3334ce6b4fd9b6e4041608bf4d58110ed4df6e336e799a6a4c49f57a7  mods/cs/hooks/cs-config.ts"
-    "c677e181765496f164ed500de29e329e5032a6895c7e4160ba911abc43c849d2  mods/cs/hooks/register.tsx"
+    "72b7349195c0c5172d11df949deaa55307e2dad01f5d6b16bee310aaeece6856  mods/cs/hooks/register.tsx"
     "d9cd57929b4f8a3d3b3c456fff08c20be36163a7b78768dbc54ca30f20f8bd75  mods/cs/tips.json"
     "2f8d4b45beddd0b27b050f1c2eb08ebb25552b4dea5f33b9398318a2ef636985  mods/cs-update/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-update/hooks/hooks.json"

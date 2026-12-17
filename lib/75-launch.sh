@@ -76,19 +76,18 @@ _rotate_force_threshold() {  # -> prints the percentage, or nothing when off
 }
 
 _rotate_force_notice() {
-    local pct f
+    local f
     # The mod that forces is a function-hooks plugin: without the loader flag
     # (withheld by CS_NO_FUNCTION_HOOKS, or 0 from the shell) nothing rotates,
     # so there is nothing to announce and the marker must stay unspent.
     case "${CLAUDE_CODE_ENABLE_FUNCTION_HOOKS:-}" in ''|0) return 0 ;; esac
-    pct="$(_rotate_force_threshold)"
-    [ -n "$pct" ] || return 0
+    [ "${CS_ROTATE_DISABLE:-}" != 1 ] || return 0
     # No folder for cs's records leaves f empty: the notice prints at every
     # launch, as it does when the folder cannot be written.
     if ! f=$(_rotate_force_notice_file); then f=""; fi
     [ -z "$f" ] || [ ! -f "$f" ] || return 0
-    printf '%s\n' "cs now rotates a conversation on its own once it ends a turn past ${pct}% context: it writes a handoff, then counts down 20 seconds to the /clear (press Ctrl+X 1 to go now, type anything to stop it)."
-    printf '%s\n' "To turn that off, export CS_ROTATE_FORCE_CTX=off; to move it, set a percentage. Said once per machine."
+    printf '%s\n' "cs now rotates a conversation on its own once it ends a turn past its forced mark, the last point that leaves room for a handoff before compaction: it writes a handoff, then counts down 20 seconds to the /clear (press Ctrl+X 1 to go now, type anything to stop it)."
+    printf '%s\n' "To turn that off, export CS_ROTATE_DISABLE=1. Said once per machine."
     [ -n "$f" ] || return 0
     mkdir -p "$(dirname "$f")" 2>/dev/null && { printf '%s\n' "notified" > "$f"; } 2>/dev/null || true
 }
@@ -105,14 +104,19 @@ _resume_context_pct() {  # session_dir
     printf '%s' "$v"
 }
 
-# Where a context reading sits against the status line's own thresholds,
-# CS_STATUSLINE_CTX_WARN and CS_STATUSLINE_CTX_CRIT: crit, warn, or none, and
-# none for no reading. Each knob parses as the bar's _num_or does, one to three
-# digits or else the default, so a crit of 101 never fires here either. The
-# defaults are the config record's; test_config.sh holds the bar's own
-# literals to the same record.
-_resume_context_heat() {  # pct
-    local warn crit
+# The bound conversation's token verdict sets the default. For older
+# readings or a different conversation, use the status line's percentage
+# settings. As in the bar, a threshold above 100 disables that band.
+_resume_context_heat() {  # pct, session dir, bound conversation id
+    local warn crit verdict _c _hu _ro _fo _win sid marks="$2/.cs/local/context-marks"
+    if [ -n "$3" ] && [ -f "$marks" ] && read -r verdict _c _hu _ro _fo _win sid 2>/dev/null < "$marks" &&
+        [ "$sid" = "$3" ]; then
+        case "$verdict" in
+            rotate|forced) echo crit; return ;;
+            heads-up) echo warn; return ;;
+            ok|off) echo none; return ;;
+        esac
+    fi
     _config_fields CS_STATUSLINE_CTX_WARN
     warn=$_CF_DEFAULT
     _config_fields CS_STATUSLINE_CTX_CRIT
@@ -1056,7 +1060,7 @@ EOF
         && _transcript=$(_conversation_transcript "$session_dir" "$claude_session_id") \
         && grep -q -m1 '"type":"assistant"' "$_transcript" 2>/dev/null; then
         ctx_pct=$(_resume_context_pct "$session_dir")
-        ctx_heat=$(_resume_context_heat "$ctx_pct")
+        ctx_heat=$(_resume_context_heat "$ctx_pct" "$session_dir" "$claude_session_id")
     fi
 
     # Count secrets for this session

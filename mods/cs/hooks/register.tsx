@@ -3,7 +3,7 @@
 /* @jsxFrag Fragment */
 // ABOUTME: cs mod: keys under the prompt, at the right of the permission notice: rotate past the threshold, wrap up, filter chat, and /clear with its countdown once a handoff is armed.
 // ABOUTME: Above the prompt a band: the key that starts a queue nothing runs, mail, the features word and the /finish gate, and the keys themselves where the footer has no safe place for them.
-// ABOUTME: A turn ending past CS_ROTATE_FORCE_CTX (default 80, off disables) runs /rotate itself, then counts down to the /clear (session colour, amber, crit); session.start writes a heartbeat for doctor.
+// ABOUTME: A turn ending at the forced mark (fallback CS_ROTATE_FORCE_CTX) runs /rotate itself, then counts down to the /clear (session colour, amber, crit); session.start writes a heartbeat for doctor.
 // ABOUTME: /queue adds a task to the session's walk-away queue through `cs -queue add`, at once even mid-turn; bare, it prints `cs -queue list`. /finish toasts its start and outcome and, while its gate runs, the band carries the elapsed time.
 // ABOUTME: The band carries a rail: one tick per prompt on the transcript's live branch (read after each turn), the one being read thick; a press or /cs next|prev|first|last|N scrolls the transcript to that prompt, and after `/cs ` the typeahead lists those words and the prompts a typed word matches; bare /cs goes on to the cs panel.
 import type { On, EngineInterface, RenderElement, RenderSurface } from 'claude-code'
@@ -14,12 +14,8 @@ import type { FileSetting } from './cs-config'
 declare const h: any
 declare const Fragment: any
 
-// KEEP IN SYNC with the ctx warn and crit defaults in bin/cs-statusline
-// (_seg_ctx): by default the band appears where the status bar turns amber and
-// the Stop hook gives its headroom notice. CS_STATUSLINE_CTX_WARN, from the
-// process environment or a cs settings file, moves it, as it moves the bar;
-// CS_ROTATE_BUTTON_CTX moves the band alone. A value that is not a number is
-// ignored.
+// Without matching marks, the rotate key uses CS_ROTATE_BUTTON_CTX,
+// then CS_STATUSLINE_CTX_WARN, then the status line's warn default.
 export const DEFAULT_PERCENT = 40
 
 // The count's colour ramp, in the status bar's inks. KEEP IN SYNC with _sgr in
@@ -184,6 +180,7 @@ export const TOASTS = {
   promptNotDrawn: 'that prompt is not on screen yet',
   scrollRefused: (deny: string) => deny,
   transcriptTail: () => `the transcript is over ${READ_CAP / 1024 / 1024} MiB; the rail lists the prompts of its tail`,
+  forcedAtBirth: (mark: string) => `This conversation started at or above its ${mark === '-' ? '' : Math.floor(Number(mark) / 1000) + 'k token '}forced mark. Automatic rotation skipped to avoid a loop.`,
   forceBelowStart: (force: number, startPercent: number) => `CS_ROTATE_FORCE_CTX=${force} is below this conversation's starting context (${startPercent}%); not forcing a rotation`,
   rotateFailed: (err: string) => `/rotate did not run: ${err}`,
   clearFailed: (err: string) => `/clear did not run: ${err}`,
@@ -306,7 +303,7 @@ let pressCount = 0
 // working: forcing it would rotate again as soon as its successor woke
 // (measured at 1%). Only a conversation born of a /clear seen in this process
 // (`clearSeen`, then `birth`) is judged that way, by the context its first
-// turn ended with (`startPercent`). Any other new id (a launch, a reload, a
+// turn ended with (`bornForced` or the fallback `startPercent`). Any other new id (a launch, a reload, a
 // /resume at 72%) is adopted unjudged, since past the line is exactly where
 // the person asked to be rotated. Module state is kept across /clear, which
 // is what makes the birth visible.
@@ -314,6 +311,7 @@ let adopted: string | undefined
 let clearSeen = false
 let birth: string | undefined
 let startPercent: number | undefined
+let bornForced = false
 // Whether this load has registered /queue: session.start fires at load, and
 // registering the same name again would only replace it.
 let registered = false
@@ -483,7 +481,7 @@ export function register(on: On) {
   filterChatPressPending = undefined
   filterChatComplaint = undefined
   // A (re)load has no countdown: the engine cancelled the old one's timers.
-  left = undefined; ticker = undefined; bandIdle = false; working = IDLE; stepToastedFor = undefined; adopted = undefined; clearSeen = false; clearing = false; birth = undefined; startPercent = undefined; registered = false
+  left = undefined; ticker = undefined; bandIdle = false; working = IDLE; stepToastedFor = undefined; adopted = undefined; clearSeen = false; clearing = false; birth = undefined; startPercent = undefined; bornForced = false; registered = false
   finishWatch = undefined; finishTurnOver = false; finishShown = new Set(); finishGate = undefined; finishProblemShown = false
   lastRefusal = undefined
   filterChatVetRefused = false
@@ -687,7 +685,8 @@ export function register(on: On) {
     try {
       // The band draws in a new conversation before any of its turns end, so
       // the birth is settled here: a later /resume is not mistaken for it.
-      await noteConversation($, await $.session.id())
+      const id = await $.session.id()
+      await noteConversation($, id)
       // A survey owns the band; a running turn cannot be rotated out of.
       await noteScreen($, viewOf(e.viewport), { band: e.props.isWorking })
       bandIdle = !e.props.hasSurvey && !e.props.isWorking
@@ -699,9 +698,7 @@ export function register(on: On) {
       // An armed handoff makes the rotation due at any context.
       const handoff = lastRefusal === undefined && (await handoffArmed($))
       const armed = bandIdle && handoff
-      const { context } = await $.session.usage()
-      const percent = context.percent
-      const due = handoff || (percent !== undefined && percent >= (await threshold($)))
+      const due = handoff || (await rotateDue($, id))
       let rotating = bandIdle && due
       // Tasks queued and nothing running them, at any context, draw the start
       // key; an armed handoff draws its clear key alone. Tasks queued that the
@@ -1910,6 +1907,29 @@ function numberOr(raw: string | undefined, fallback: number): number {
   return raw !== undefined && /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : fallback
 }
 
+// Only the first line belongs to the verdict. The next one holds samples.
+async function contextMarks($: EngineInterface, cwd: string, id: string) {
+  const path = `${cwd}/.cs/local/context-marks`
+  try {
+    if (!id || !(await $.fs.exists(path))) return
+    const fields = (await $.fs.read(path)).split('\n', 1)[0].trim().split(/\s+/)
+    const [verdict, tokens, , , forced, , sid] = fields
+    if (fields.length !== 7 || sid !== id || !/^\d+$/.test(tokens)) return
+    if (!['ok', 'heads-up', 'rotate', 'forced', 'off'].includes(verdict)) return
+    return { verdict, forced }
+  } catch {
+    // The writer can replace the file between the existence check and read.
+    return undefined
+  }
+}
+
+async function rotateDue($: EngineInterface, id: string): Promise<boolean> {
+  const marks = await contextMarks($, await $.session.cwd(), id)
+  if (marks) return marks.verdict === 'rotate' || marks.verdict === 'forced'
+  const { percent } = (await $.session.usage()).context
+  return percent !== undefined && percent >= (await threshold($))
+}
+
 // On at FORCE_DEFAULT unless CS_ROTATE_FORCE_CTX says otherwise: `off` (any
 // case) and `0` turn the forcing off, a percentage from 1 to 100 moves it, and
 // anything else — a typo, or a number past 100 no turn can reach — is the
@@ -1935,6 +1955,7 @@ async function noteConversation($: EngineInterface, id: string): Promise<boolean
   const reapplyColor = adopted !== undefined || clearSeen
   adopted = id
   startPercent = undefined
+  bornForced = false
   birth = clearSeen ? id : undefined
   clearSeen = false
   if (reapplyColor && (await isCsSession($, await $.session.cwd()))) {
@@ -1956,31 +1977,41 @@ async function noteConversation($: EngineInterface, id: string): Promise<boolean
 // While a queue runs its tasks the /rotate is the Stop hook's to ask for, and
 // only the countdown on an armed handoff runs from here.
 async function forceRotation($: EngineInterface) {
-  const force = await forceThreshold($)
-  if (force === undefined) return
+  if ((fileValue('CS_ROTATE_DISABLE') ?? await $.env.get("CS_ROTATE_DISABLE")) === '1') return
   if (!(await ownsRotation($))) return
   const id = await $.session.id()
-  const { context } = await $.session.usage()
+  const cwd = await $.session.cwd()
+  const marks = await contextMarks($, cwd, id)
+  const force = marks ? undefined : await forceThreshold($)
+  if (!marks && force === undefined) return
+  const percent = marks ? undefined : (await $.session.usage()).context.percent
   await noteConversation($, id)
   if (birth === id) {
     birth = undefined
-    startPercent = context.percent
-    if (startPercent !== undefined && startPercent >= force) {
+    startPercent = percent
+    bornForced = marks?.verdict === 'forced'
+    if (bornForced && marks) {
+      $.ui.toast(TOASTS.forcedAtBirth(marks.forced))
+    } else if (force !== undefined && startPercent !== undefined && startPercent >= force) {
       $.ui.toast(TOASTS.forceBelowStart(force, startPercent))
     }
   }
   if (await handoffArmed($)) {
-    if (!ticker && (await sessionVetted($, await $.session.cwd()))) startCountdown($)
+    if (!ticker && (await sessionVetted($, cwd))) startCountdown($)
     return
   }
-  if (startPercent !== undefined && startPercent >= force) return
-  if (context.percent === undefined || context.percent < force) return
+  if (bornForced) return
+  if (marks) {
+    if (marks.verdict !== 'forced') return
+  } else {
+    if (force === undefined || percent === undefined || percent < force) return
+    if (startPercent !== undefined && startPercent >= force) return
+  }
   // A queue that runs its tasks rotates through cs's Stop hook, between two
   // of them: a /rotate from here would take a turn the hook counts as a
   // task's. The hook drains only a queue that holds a task, so a state left
   // at draining over an empty queue stops nothing here.
   if ((await queueLength($)) > 0 && (await queueRunning($))) return
-  const cwd = await $.session.cwd()
   if (!(await sessionVetted($, cwd))) return
   const forced = `${cwd}/${FORCED}`
   if ((await $.fs.exists(forced)) && (await $.fs.read(forced)).trim() === id) return
