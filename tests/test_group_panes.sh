@@ -391,7 +391,9 @@ STUB
         "$CS_BIN" studio --panes < /dev/null 2>&1) || rc=$?
     assert_eq "0" "$rc" "the window is built: $out" || return 1
     wait_until _pt_all_started || {
-        echo "  FAIL: not every claude started: $(ls "$TEST_TMPDIR" | grep started- | tr '\n' ' ')"
+        local f started=""
+        for f in "$TEST_TMPDIR"/started-*; do [ ! -e "$f" ] || started="$started ${f##*/}"; done
+        echo "  FAIL: not every claude started; marks:${started:- none}"
         _pt list-panes -s -t cs -F '#{pane_id} #{pane_dead} #{pane_current_command}' 2>&1 | sed 's/^/    /'
         return 1
     }
