@@ -333,6 +333,8 @@ removes anything, except the prompt hook's launch mark in `scope-prompt.trace`.
 | `scope-prompt.trace` | One line per stage of each `scope-prompt` run, appended as that stage finishes — so a run its timeout killed still names the stage it hung on, a `launch` line written before the hook loads its library (a run killed that early leaves only this line), plus a `budget=<N>` line naming the budget the run settled on. A run that spent `CS_SCOPE_BUDGET_MS` before the search of past conversations skips the search and still exits normally. Opt out with `CS_SCOPE_TRACE_DISABLE=1`. |
 | `rewrite.trace` | A `start` line for each `ctrl+g` invocation, then one line per step it reaches, the last naming the path it took. The rewriter shim draws onto a screen that is torn down and leaves the buffer unchanged on every one of its several do-nothing paths, so without this a rewrite that declined is indistinguishable from one that was never asked for. |
 | `watermark` | Per-actor high-water mark for the "shared memory/narrative activity since you were last here" digest injected on resume. |
+| `ctx-notice.heads-up.<conversation id>` and `ctx-notice.rotate.<conversation id>` | The first hook to claim the notice writes `mid-turn` or `stop`. Each conversation has one claim for the heads-up and one for both `rotate` and `forced`. Stop skips the retry after a mid-turn notice. The lead's Stop removes claims for other conversations. |
+| `rotate-start` | Before writing the handoff, the rotate skill runs `handoff-cost.sh start`. It clears any prior reading and writes the conversation ID and starting token count from `context-marks`. When the skill arms the handoff, `handoff-cost.sh arm` measures token growth in the same conversation and removes the file on exit, even if it skips the measurement. |
 | `context-marks` | The status line records the verdict, current token count, heads-up, rotate and forced marks in tokens, window size and conversation ID on the first line. The second line holds samples for estimating growth. Stop, the cs mod and the resume prompt use the verdict only for the matching conversation. |
 | `context-pct` | Latest context-window percentage of the launched conversation, stamped by the status line (a tmux teammate sharing the directory only touches the file, so its reading never replaces the lead's). The narrative reminder and queue context breaker read the percentage. The launch card shows it and uses 40% and 60% for resume warnings without a matching verdict. The drain falls back to 80% for rotation. cs-tui uses its mtime as the liveness heartbeat for conversations opened outside cs. A `<file>.at` beside it holds `epoch value` of the last write, so an unchanged reading is rewritten once a minute rather than every render. A teammate's touch keeps its own cadence record in `context-pct.heartbeat.at`, so neither side reads the other's write as a change. |
 | `limits` | Latest 5-hour/weekly rate-limit readings, stamped by the status line; read by `cs -usage` window anchoring and the queue's rate-limit breaker. A `<file>.at` beside it holds `epoch value` of the last write, so an unchanged reading is rewritten once a minute rather than every render. |
@@ -348,6 +350,15 @@ removes anything, except the prompt hook's launch mark in `scope-prompt.trace`.
 | `spawned-by` | Spawner session name for a `cs -spawn`ed worker; deleted after the drain-finished notify (one-shot). A brief-only spawn writes it with no queue to drain, so it stays until a later queue in that session drains, and that drain reports to the spawner. |
 | `inherited-topics/` | In a feature of a session whose `.gitignore` lists `.cs`: one file per memory topic the feature copied from its base, named like the topic and holding the copy's `<checksum> <bytes>`. `/finish` reads it to tell a topic the base deleted from one the feature wrote, and stops when it cannot read a file here. |
 | `inherited/` | In the same features: one file per other record the feature copied from its base (the README, plans, the summary and the rest), at `inherited/<path>` and holding the copy's `<checksum> <bytes>`. `/finish` reads it to tell a copy the feature edited from one it left alone. |
+
+### Rotation cache
+
+Sessions on the same machine share handoff measurements by context window size.
+
+| File | Contents |
+| --- | --- |
+| `~/.cache/cs/rotation/<window>` | Line 1 holds the handoff cost estimate `H` in tokens. Up to 20 lines follow in chronological order, each with `h <tokens>`. The `arm` command records only positive growth. With fewer than five samples, it uses 40,000 tokens. Otherwise it uses the lower 90th percentile and keeps the estimate at or above 20,000 tokens. |
+| `~/.cache/cs/rotation/last-window` | The last window size the cs status line calculated. When the conversation has no matching marks line, Stop uses this window and its handoff estimate to calculate marks from the transcript. |
 
 ### Queue states and transitions
 
