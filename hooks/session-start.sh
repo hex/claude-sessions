@@ -986,6 +986,7 @@ if [ "$IS_LEAD" = 1 ] && [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ] \
                 if (/^[[:space:]]*\[.*\][[:space:]]*$/) next
                 n = split(FILENAME, parts, "/")
                 print "  " parts[n-2] label ": " $0
+                if (++listed == 20) exit
             }
         ' "${readmes[@]}" 2>/dev/null || true)
     fi
