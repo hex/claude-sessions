@@ -3234,6 +3234,31 @@ test_session_start_routes_only_to_active_bases() {
     session_start_teardown
 }
 
+test_session_start_reads_all_objectives_once() {
+    session_start_setup
+    local i context expected=""
+    for i in {1..10}; do
+        create_sibling_session "session-$i" "Objective $i"
+        touch -t "20260101$(printf '%02d' "$i")00" "$CS_SESSIONS_ROOT/session-$i/.cs/local/session.log"
+        expected="  session-$i: Objective $i${expected:+$'\n'}$expected"
+    done
+    mkdir "$CS_SESSIONS_ROOT/session-1/.cs/logs"
+    touch -t 202501010000 "$CS_SESSIONS_ROOT/session-1/.cs/logs/session.log"
+    mkdir "$TEST_TMPDIR/tools"
+    cat > "$TEST_TMPDIR/tools/awk" <<'EOF'
+#!/bin/bash
+for arg in "$@"; do
+    case "$arg" in */session-*/.cs/README.md) echo read >> "$CS_SESSIONS_ROOT/reads"; break ;; esac
+done
+exec /usr/bin/awk "$@"
+EOF
+    chmod +x "$TEST_TMPDIR/tools/awk"
+    context=$(PATH="$TEST_TMPDIR/tools:$PATH" _routing_context resume)
+    assert_eq "$expected" "$(grep '^  session-' <<< "$context")" "All ten objectives appear once in log order" || return 1
+    assert_eq read "$(cat "$CS_SESSIONS_ROOT/reads")" "One awk reads all objectives" || return 1
+    session_start_teardown
+}
+
 test_session_start_includes_sibling_sessions() {
     session_start_setup
 
@@ -3453,33 +3478,6 @@ test_session_start_shows_objectives() {
     if ! grep -q "analytics dashboard" <<< "$context"; then
         echo "  FAIL: Should include sibling objective text"
         echo "  Context: $(echo "$context" | tail -10)"
-        session_start_teardown
-        return 1
-    fi
-
-    session_start_teardown
-}
-
-test_session_start_limits_sibling_count() {
-    session_start_setup
-
-    # Create 10 sibling sessions
-    for i in $(seq 1 10); do
-        create_sibling_session "session-$i" "Objective for session $i"
-    done
-
-    local output
-    output=$(echo '{"session_id":"test","source":"resume","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"SessionStart"}' \
-        | bash "$HOOKS_DIR/session-start.sh" 2>/dev/null)
-
-    local context
-    context=$(echo "$output" | jq -r '.hookSpecificOutput.additionalContext')
-
-    # Should show at most 5 siblings
-    local sibling_count
-    sibling_count=$(echo "$context" | grep -c "^  [a-z]" || echo "0")
-    if [[ "$sibling_count" -gt 5 ]]; then
-        echo "  FAIL: Should limit to 5 siblings (got $sibling_count)"
         session_start_teardown
         return 1
     fi
@@ -4805,13 +4803,13 @@ run_test test_resume_digest_works_when_the_session_is_a_repo_subdirectory
 run_test test_resume_digest_silent_when_nothing_changed
 run_test test_session_start_routes_on_every_lead_start
 run_test test_session_start_routes_only_to_active_bases
+run_test test_session_start_reads_all_objectives_once
 run_test test_session_start_includes_sibling_sessions
 run_test test_session_start_excludes_current_session
 run_test test_session_start_sibling_block_mandates_asking
 run_test test_session_start_sibling_block_stays_out_while_this_sessions_run_is_going
 run_test test_session_start_sibling_line_carries_the_send_syntax
 run_test test_session_start_shows_objectives
-run_test test_session_start_limits_sibling_count
 run_test test_session_start_updates_last_resumed
 run_test test_session_start_last_resumed_not_set_on_startup
 run_test test_session_start_clears_attention_marker
