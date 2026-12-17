@@ -3192,6 +3192,25 @@ test_resume_digest_silent_without_watermark() {
     assert_file_exists "$CLAUDE_SESSION_META_DIR/local/watermark" "watermark should be seeded on first resume" || return 1
 }
 
+_routing_context() {
+    printf '{"session_id":"test","source":"%s","cwd":"%s","hook_event_name":"SessionStart"}\n' "$1" "$CLAUDE_SESSION_DIR" \
+        | bash "$HOOKS_DIR/session-start.sh" | jq -er '.hookSpecificOutput.additionalContext'
+}
+
+test_session_start_routes_on_every_lead_start() {
+    session_start_setup
+    create_sibling_session alpha "Fix the login form"
+    mv "$CLAUDE_SESSION_DIR/.git" "$TEST_TMPDIR/git"
+    local source context
+    for source in startup resume clear compact; do
+        context=$(_routing_context "$source")
+        assert_output_contains "$context" "  alpha: Fix the login form" "$source should list other sessions outside Git" || return 1
+        context=$(CLAUDE_PID=99999999 CS_LEAD_CLAIM=0 _routing_context "$source")
+        assert_output_not_contains "$context" "Other Sessions" "$source child" || return 1
+    done
+    session_start_teardown
+}
+
 test_session_start_includes_sibling_sessions() {
     session_start_setup
 
@@ -3471,29 +3490,6 @@ test_session_start_last_resumed_not_set_on_startup() {
 
     assert_file_not_contains "$CLAUDE_SESSION_META_DIR/local/state" "last_resumed:" \
         "Should not set last_resumed on startup" || { session_start_teardown; return 1; }
-
-    session_start_teardown
-}
-
-test_session_start_skips_siblings_on_startup() {
-    session_start_setup
-
-    create_sibling_session "other" "Some work"
-
-    # source=startup (fresh session, not resume)
-    local output
-    output=$(echo '{"session_id":"test","source":"startup","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"SessionStart"}' \
-        | bash "$HOOKS_DIR/session-start.sh" 2>/dev/null)
-
-    local context
-    context=$(echo "$output" | jq -r '.hookSpecificOutput.additionalContext')
-
-    # On startup, no dynamic context is injected (including siblings)
-    if grep -q "Other Sessions" <<< "$context"; then
-        echo "  FAIL: Should not inject siblings on startup (only on resume)"
-        session_start_teardown
-        return 1
-    fi
 
     session_start_teardown
 }
@@ -4784,6 +4780,7 @@ run_test test_hooks_mark_the_session_while_git_tracks_its_control_files
 run_test test_resume_digest_start_line_ignores_a_head_edit
 run_test test_resume_digest_works_when_the_session_is_a_repo_subdirectory
 run_test test_resume_digest_silent_when_nothing_changed
+run_test test_session_start_routes_on_every_lead_start
 run_test test_session_start_includes_sibling_sessions
 run_test test_session_start_excludes_current_session
 run_test test_session_start_sibling_block_mandates_asking
@@ -4793,7 +4790,6 @@ run_test test_session_start_shows_objectives
 run_test test_session_start_limits_sibling_count
 run_test test_session_start_updates_last_resumed
 run_test test_session_start_last_resumed_not_set_on_startup
-run_test test_session_start_skips_siblings_on_startup
 run_test test_session_start_clears_attention_marker
 run_test test_session_start_rebinds_uuid_to_live_session
 run_test test_session_start_rebinds_uuid_on_startup
