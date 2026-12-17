@@ -912,6 +912,19 @@ test('context marks: a forced first turn after clear toasts once and never loops
   expect(written['/work/.cs/local/cs.forced']).toBeUndefined()
 })
 
+test('context marks: a first turn after clear past the fallback mark never forces later', async () => {
+  await clearRun()
+  sessionId = marksId
+  files['/work/.cs/local/state'] = `claude_session_id: ${sessionId}\n`
+  percent = 95
+  await turnComplete()
+  setMarks('forced', 380000)
+  await turnComplete(); await fireAfter()
+  expect(toasts).toEqual(["the 80% fallback mark is below this conversation's starting context (95%); not forcing a rotation"])
+  expect(ran).toEqual([])
+  expect(written['/work/.cs/local/cs.forced']).toBeUndefined()
+})
+
 test('a turn ending at the fallback mark schedules /rotate from a timer, not from the hook', async () => {
   percent = 80
   await turnComplete()
