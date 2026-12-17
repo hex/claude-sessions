@@ -334,6 +334,7 @@ main() {
     local resume_flag=""
     local merge_feature=""
     local remote_flag="" remote_mode=""
+    local panes_flag=""
 
     # Validate inputs
     local wt_base="" wt_task=""
@@ -368,7 +369,7 @@ main() {
         # rather than opening claude here: no launch folder for either.
         if [ -n "$launch_dir_only" ]; then
             case "$1" in
-                --force|--resume|-finish) ;;
+                --force|--resume|-finish|--no-panes) ;;
                 *) return 0 ;;
             esac
         fi
@@ -565,8 +566,18 @@ main() {
                 remote_mode="$2"
                 shift 2
                 ;;
+            --panes)
+                [ "$panes_flag" != off ] || error "--panes and --no-panes cannot be used together."
+                panes_flag=on
+                shift
+                ;;
+            --no-panes)
+                [ "$panes_flag" != on ] || error "--panes and --no-panes cannot be used together."
+                panes_flag=off
+                shift
+                ;;
             *)
-                error "Unknown session command: $1. Use -secrets, -queue, -msg, -narrative, -conversations, -config, -usage, -tag, -features, -finish, --force, --resume, --remote, or --permission-mode."
+                error "Unknown session command: $1. Use -secrets, -queue, -msg, -narrative, -conversations, -config, -usage, -tag, -features, -finish, --force, --resume, --remote, --permission-mode, --panes, or --no-panes."
                 ;;
         esac
     done
@@ -593,6 +604,27 @@ main() {
         remote_in_window="${CS_REMOTE_WINDOW:-}"
         unset CS_REMOTE_WINDOW
     fi
+    # --panes opens the group in a window of its own, with its own open in
+    # the first pane, so nothing about this terminal's open applies to it.
+    if [ "$panes_flag" = on ]; then
+        [ -z "$remote_flag" ] \
+            || error "--panes cannot be used with --remote: a served session opens no window of panes."
+        [ -z "$force_flag$resume_flag$merge_feature" ] \
+            || error "--panes cannot be used with --force, --resume or -finish: the group opens in its own pane of the window, which asks as any open does."
+    fi
+    # CS_GROUP_PANES=all makes --panes the default of a plain open alone: an
+    # open with a flag of an open in this terminal, and a launch in a window
+    # cs opened itself (CS_UNATTENDED, read before the launch drops it),
+    # open as with --no-panes, so no flag and no spawn's seed is dropped.
+    if [ -z "$panes_flag" ] && [ -n "$remote_flag$force_flag$resume_flag$merge_feature${CS_UNATTENDED:-}" ]; then
+        panes_flag=off
+    fi
+    # Set only on the command _group_open_window gives a group's first pane,
+    # and kept from everything this run starts but the relaunch of an
+    # accepted update: that run opens the group in its pane instead of
+    # building another window.
+    local panes_in_window="${CS_PANES_WINDOW:-}"
+    unset CS_PANES_WINDOW
 
     local session_dir="$SESSIONS_ROOT/$session_name"
     # An adopted session is a link into its project. A link whose project is
@@ -607,7 +639,11 @@ main() {
         error "No session '$session_name' to finish feature '$merge_feature' into. List sessions with: cs -list"
     fi
     if [ -n "$launch_dir_only" ]; then
-        _print_launch_dir "$session_dir"
+        # A group that opens in a window of the cs tmux session starts
+        # nothing in this terminal, so it has no launch folder here. The
+        # settings are read as the launch below reads them.
+        cs_config_load "$session_dir"
+        _group_opens_panes "$session_name" "$panes_flag" || _print_launch_dir "$session_dir"
         return 0
     fi
 
@@ -623,7 +659,7 @@ main() {
     # Check for updates (non-blocking), then offer one on a terminal before
     # anything below opens or claims the session.
     check_update_notify
-    offer_update_at_launch "$create_confirmed" ${launch_argv[@]+"${launch_argv[@]}"}
+    offer_update_at_launch "$create_confirmed" "$panes_in_window" ${launch_argv[@]+"${launch_argv[@]}"}
     # The window mark _cs_tmux_window sets: read by the offer above and by
     # the question before a new session is created, and kept from everything
     # this run starts.
@@ -644,6 +680,13 @@ main() {
             _remote_open_window "$session_name" "$remote_mode"
             return 0
         fi
+    fi
+
+    # A group opened with --panes, or under CS_GROUP_PANES=all, opens in a
+    # window of the cs tmux session, and this run starts no claude.
+    if [ -z "$panes_in_window" ] && _group_opens_panes "$session_name" "$panes_flag"; then
+        _group_open_window "$session_name"
+        return 0
     fi
 
     # Terminal theme (and its real background RGB when known) for the statusline

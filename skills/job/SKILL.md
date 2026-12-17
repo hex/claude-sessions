@@ -61,6 +61,12 @@ route of its last send (`spawn`, `mail`, `self` or `-`), and the outcome
 (`-` while open). Show them as a short table with each job's write set,
 which `.cs/local/jobs/<id>/job` lists as `write:` lines.
 
+Run `cs -group list --porcelain` too, and show beside each job its
+member's live state, the fourth field of the member's line (fields
+separated by `\037`): `busy`, `waiting` or `idle` as Claude Code reports
+the member's claude, `running` when it runs with another state or none, or
+`closed`.
+
 A worker reports with result mail whose body starts with `<id>:`. Run
 `cs -msg log` and show, beside each job, the last such mail.
 

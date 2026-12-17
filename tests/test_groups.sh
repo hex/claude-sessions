@@ -327,7 +327,7 @@ test_group_add_and_rm_write_the_roster_and_the_consent() {
     _in_group studio add backend --consent yes > /dev/null || return 1
     assert_eq "$(printf 'game\nbackend')" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/group/members")" "the roster, one member per line" || return 1
     assert_eq "backend" "$(cat "$CS_SESSIONS_ROOT/.groups/consent/studio")" "the consent file names only the member that said yes" || return 1
-    assert_eq "$(printf 'game\037no\037attached\nbackend\037yes\037attached')" "$(_in_group studio list --porcelain)" "list reads them back" || return 1
+    assert_eq "$(printf 'game\037no\037attached\037closed\nbackend\037yes\037attached\037closed')" "$(_in_group studio list --porcelain)" "list reads them back" || return 1
     _in_group studio rm backend > /dev/null || return 1
     assert_eq "game" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/group/members")" "rm takes the member off the roster" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/.groups/consent/studio" "and its consent line, the file going with its last line" || return 1
@@ -335,6 +335,80 @@ test_group_add_and_rm_write_the_roster_and_the_consent() {
     out=$(_in_group studio add game --consent yes 2>&1) || rc=$?
     assert_eq "1" "$rc" "adding a member twice exits 1" || return 1
     assert_eq "Error: cs -group add: game is already a member of studio; to change its consent, remove it with /group remove game and add it again" "$out" "and says how to change the consent" || return 1
+}
+
+# Writes a Claude Code session record, templated from the fixture the cs -live
+# tests and the TUI's parser read, as <file>.json in $HOME/.claude/sessions,
+# where agent_states reads with CS_CLAUDE_DIR unset: the claude named <name>,
+# with <status>. Its pid is this suite's own shell, which runs for the whole
+# test; its start time is the one ps reports for that pid, or <start> to stand
+# in for a pid the kernel has since handed to another process.
+_claude_record() {  # file, name, status, [start]
+    local start dir="$HOME/.claude/sessions"
+    if [ $# -ge 4 ]; then
+        start="$4"
+    else
+        start=$(TZ=UTC ps -o lstart= -p "$$" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    fi
+    mkdir -p "$dir"
+    sed -e 's|"pid":70260|"pid":'"$$"'|' \
+        -e 's|/tmp/cc-socks/70260\.sock|/tmp/cc-socks/'"$$"'.sock|' \
+        -e 's|"name":"demo"|"name":"'"$2"'"|' \
+        -e 's|"status":"busy"|"status":"'"$3"'"|' \
+        -e 's|"procStart":"Sat Aug  8 07:11:34 2026"|"procStart":"'"$start"'"|' \
+        "$SCRIPT_DIR/fixtures/claude-session-record.json" > "$dir/$1.json"
+}
+
+# list --porcelain gives each member's live state as a fourth field. A Claude
+# Code session record for the member's claude, whose pid runs with the start
+# time the record holds, decides first, over a live session lock: busy,
+# waiting and idle as the record says, any other status running. Without
+# such a record, a live session lock reads running; with neither, closed.
+# The machine-wide ps scan (ps-lines) shows no claude. The suite's own shell
+# stands in for each claude, so every record and lock names a pid that runs.
+test_group_list_gives_each_members_live_state() {
+    require_tool jq || return $?
+    local m out rc=0
+    create_test_session studio > /dev/null
+    for m in game art sound docs music level story; do
+        create_test_session "$m" > /dev/null
+        _in_group studio add "$m" --consent no > /dev/null || return 1
+    done
+    for m in game art sound music; do
+        printf '%s\n' "$$" > "$CS_SESSIONS_ROOT/$m/.cs/session.lock"
+    done
+    _claude_record game game waiting
+    _claude_record art art busy
+    _claude_record sound sound idle
+    _claude_record docs docs compacting
+    _claude_record level level busy "Mon Jan  1 00:00:00 2001"
+    out=$(_in_group studio list --porcelain 2>&1) || rc=$?
+    assert_eq "0" "$rc" "list exits 0: $out" || return 1
+    assert_eq "$(printf 'game\037no\037attached\037waiting\n'
+        printf 'art\037no\037attached\037busy\n'
+        printf 'sound\037no\037attached\037idle\n'
+        printf 'docs\037no\037attached\037running\n'
+        printf 'music\037no\037attached\037running\n'
+        printf 'level\037no\037attached\037closed\n'
+        printf 'story\037no\037attached\037closed\n')" \
+        "$out" "each member's state: a record's status, a live lock, or closed" || return 1
+}
+
+# A member's record is found by the name its claude is given (cs_claude_name),
+# a '+' for the '@' of a feature, so a record named game+task gives the state
+# of game@task. cs -group add refuses a feature, so the roster is written here
+# by hand, as only an edit of the file could make it.
+test_group_list_finds_a_members_record_under_its_claude_name() {
+    require_tool jq || return $?
+    local out rc=0
+    create_test_session studio > /dev/null
+    mkdir -p "$CS_SESSIONS_ROOT/studio/.cs/local/group"
+    printf 'game@task\n' > "$CS_SESSIONS_ROOT/studio/.cs/local/group/members"
+    _claude_record game-task game+task busy
+    out=$(_in_group studio list --porcelain 2>&1) || rc=$?
+    assert_eq "0" "$rc" "list exits 0: $out" || return 1
+    assert_eq "$(printf 'game@task\037no\037not attached: its name is not a base session name\037busy')" \
+        "$out" "the record named game+task gives game@task's state" || return 1
 }
 
 # claude remote-control builds no claude command line, so a group served
@@ -3442,6 +3516,8 @@ run_test test_a_linked_root_that_is_not_utf8_keeps_the_physical_rules
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
 run_test test_group_add_and_rm_write_the_roster_and_the_consent
+run_test test_group_list_gives_each_members_live_state
+run_test test_group_list_finds_a_members_record_under_its_claude_name
 run_test test_a_member_left_out_is_named_once_when_the_resume_fails
 run_test test_job_new_writes_the_record_and_jobs_lists_it
 run_test test_job_new_refuses_a_job_it_cannot_record

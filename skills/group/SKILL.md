@@ -1,6 +1,6 @@
 ---
 name: group
-description: Manage this session's group of member sessions - add a member (asking once whether the group may start jobs in it while its user has it closed), remove one, or list them. At each start the group's claude gets every member's folder. Invoke when the user types /group add, /group remove or /group list.
+description: Manage this session's group of member sessions - add a member (asking once whether the group may start jobs in it while its user has it closed), remove one, list them, or open one in a tmux pane beside this session. At each start the group's claude gets every member's folder. Invoke when the user types /group add, /group remove, /group list or /group open.
 disable-model-invocation: true
 ---
 
@@ -40,10 +40,23 @@ the member has a job with no outcome, naming it; close that job with
 they are. The claude that runs now keeps the member's folder until this
 session starts again.
 
+## /group open <member>
+
+Run `cs -group open <member>` and relay what it printed. It works while this
+session runs in a tmux pane, as `cs <group> --panes` opens it: cs splits one
+pane for <member> off this session's pane, in the member's folder, where
+`cs <member> --resume` opens the member without asking anything. When cs
+refuses, relay its message word for word: a name that is not a member, a
+member that is already open (`<member> is already open; no pane for it`), or
+a group with no pane in tmux, which cs says to open with
+`cs <group> --panes`. cs never types into a member's pane.
+
 ## /group list
 
-Run `cs -group list --porcelain`. Each line holds three fields separated by
+Run `cs -group list --porcelain`. Each line holds four fields separated by
 the unit separator (`\037`): the member, `yes` or `no` for its consent,
-and `attached` or `not attached: <why>`. Show them as a short table. For
-a member cs cannot attach, say why, and that `/group remove <member>`
-takes it off the roster.
+`attached` or `not attached: <why>`, and its live state: `busy`,
+`waiting` or `idle` as Claude Code reports the member's claude, `running`
+when it runs with another state or none, or `closed`. Show them as a short
+table. For a member cs cannot attach, say why, and that
+`/group remove <member>` takes it off the roster.

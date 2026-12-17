@@ -108,9 +108,9 @@ _check_revocation_carry_forward() {
 # ask in its turn. <create_confirmed> is the mark main read from
 # _CS_CREATE_CONFIRMED: the relaunch carries it too, so a name the picker
 # asked about is not asked about again on the new cs.
-offer_update_at_launch() {  # create_confirmed, "$@": this launch's arguments
-    local create_confirmed="$1"
-    shift
+offer_update_at_launch() {  # create_confirmed, panes_in_window, launch arguments
+    local create_confirmed="$1" panes_in_window="$2"
+    shift 2
     [ -z "${CS_UPDATE_PROMPTED:-}" ] || UPDATE_OFFER_ASKED=1
     # The relaunch's mark is for this cs alone: claude, and a cs started from
     # its session, never see it, so they ask their questions as usual.
@@ -146,7 +146,8 @@ offer_update_at_launch() {  # create_confirmed, "$@": this launch's arguments
     case "$answer" in
         [yY])
             if "$0" -update; then
-                CS_UPDATE_PROMPTED="$UPDATE_AVAILABLE" _CS_CREATE_CONFIRMED="$create_confirmed" exec "$0" "$@"
+                CS_UPDATE_PROMPTED="$UPDATE_AVAILABLE" _CS_CREATE_CONFIRMED="$create_confirmed" \
+                    CS_PANES_WINDOW="$panes_in_window" exec "$0" "$@"
             fi
             warn "cs -update did not finish; continuing with cs $VERSION (run cs -update later)"
             ;;

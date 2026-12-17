@@ -158,70 +158,71 @@ _CS_LOCAL_NAMES='
  orphans os other other_top others ours out out5
  out_l out_sum outcome output outside over overwrites own
  own_key own_part own_rest owned_dir owner owns_base p pad
- pad_len padding page pair pane parent parent_proj parents
- parsed part password past_frontmatter path paths paths_check pattern
- patterns payload pb pct peer peer_writes peers pending
- pending_handoff pending_ver perms_count person phys pid pidlist pinned
- pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders plain plan platform
- pointer porcelain pos pq pre prefix prefix_real present
- preserved prev prev_org previous prior prior_binding prior_color private
- probe probe_rc probe_status prog program proj proj_dir project
- prompt prompted prune ps_out pubfile public_handoff publication_lock published
- purge_err purge_rc qdir qualified query question queued quoted
- r r4 ra ran raw rc rc_file read_kc
- readable reading readme real real_dir real_path real_pwd real_root
- real_target reason reasons rec recipient_args recipient_digest recipients_dir record
- record_path recorded records redact_keys redact_values ref references refs
- refusal refuse refused regenerable registered rel relative releases_url
- relpath rem remaining remedy remote remote_flag remote_in_window remote_mode
- remote_version remove remove_err removed repair reply reply_parent reply_thread
- repo repo_name rerun reset reset_epoch resolved response rest
- restore result results resume resume_flag resume_id retired revocation_args
- rewrite rewritten rg rgb rgbs ro role root
- root_known root_p root_seen roots roster rot_id rotate rotations
- rounds route row rows rpath rule rules run
- runs s said salt salt_tmp same sample samples
- saved sb scope script script_dir scrub sdir sealed
- search_files search_globs sec second secret_count secret_counts secret_indicator secret_word
- secrets secrets_json secrets_script secs section sections seed seen
- seen_names seen_vars seg segments segs selected self self_bin
- sender sent sentence sep seq service service_word session
- session_color session_dir session_link session_name session_real session_reals sessions sessions_root
- set sets settings settings_file settings_lock settled sha sha7
- shadow_sha shared shell shell_config shift should_store shown sid
- sig_tmp since size sizes skill skills_dir skip skipped
- slabel slrc slug snap snapshot snapshot_dir sorted source
- source_backend sources space span spare spawn spawn_dir spawn_kick
- spawner spec spelled spid split split_line sq src
- src_dev src_space src_version srclog srv stage staged staging
- stale stale_record stalls stamp stamped start start5 started
- startgone startref startw state state_file statements states status
- status_icon status_text statuses stayed staying stem step steps
- stop stops store store_real stored stored_names strip_name stripped
- stuck sub subbin subfolder submodules subrc suffix sum
- sums switched system sz t tab table tag
- tag_filter tags tail taken taker tampered tarball target
- target_backend target_dir target_files targets task task_branch task_count tasks
- text them theme thread through tid tier timeline
- timeline_branch timeline_file timeout timer tip tips_rc title tmp
- tmpdir to todo tok token token_id tokens toks
- tool tools top total tracked tracked_tree_is_ours trailers transcript
- transcripts trash_cmd trash_err trash_paths trashed tree tries trimmed
- trip trusted try ts tty tui_bin tui_flags tui_output
- typed unattended unchanged uncopied unpinned unpinned_files unread unreadable
- unresolved unruled unsigned untargeted until untracked untracked_count untracked_listing
- untrusted unusable_age up update_arg update_cache_dir updated upper upto
- url usage use_age used user users_copies utf8_rc uuid
- v v1 v2 val value value_max valued var
- var_name vault vault_locked ver verb verdict version via
- via_tmux w w1 w2 w3 w5 wait waited
- wakes want warn was weight what when where
- wholesale why width win window with_sig within witness
- witness_file wk woke word words wrap_w wrc writer
- writes written wt wt_base wt_base_dir wt_base_name wt_branch wt_common
- wt_count wt_dir wt_dirty wt_json wt_listing wt_name wt_real wt_root
- wt_shown wt_task wt_them wt_top wt_untracked x xy y
- y1 y2 yes zsh_completion_dirs zsh_dir
+ pad_len padding page pair pane panes_flag panes_in_window parent
+ parent_proj parents parsed part password past_frontmatter path paths
+ paths_check pattern patterns payload pb pct peer peer_writes
+ peers pending pending_handoff pending_ver perms_count person phys pid
+ pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders plain
+ plan platform pointer porcelain pos pq pre prefix
+ prefix_real present preserved prev prev_org previous prior prior_binding
+ prior_color private probe probe_rc probe_status prog program proj
+ proj_dir project prompt prompted prune ps_out pubfile public_handoff
+ publication_lock published purge_err purge_rc qdir qualified query question
+ queued quoted r r4 ra ran raw rc
+ rc_file read_kc readable reading readme real real_dir real_path
+ real_pwd real_root real_target reason reasons rec recipient_args recipient_digest
+ recipients_dir record record_path recorded records redact_keys redact_values ref
+ references refs refusal refuse refused regenerable registered rel
+ relative releases_url relpath rem remaining remedy remote remote_flag
+ remote_in_window remote_mode remote_version remove remove_err removed repair reply
+ reply_parent reply_thread repo repo_name rerun reset reset_epoch resolved
+ response rest restore result results resume resume_flag resume_id
+ retired revocation_args rewrite rewritten rg rgb rgbs ro
+ role root root_known root_p root_seen roots roster rot_id
+ rotate rotations rounds route row rows rpath rule
+ rules run runs s said salt salt_tmp same
+ sample samples saved sb scope script script_dir scrub
+ sdir sealed search_files search_globs sec second secret_count secret_counts
+ secret_indicator secret_word secrets secrets_json secrets_script secs section sections
+ seed seen seen_names seen_vars seg segments segs selected
+ self self_bin sender sent sentence sep seq service
+ service_word session session_color session_dir session_link session_name session_real session_reals
+ sessions sessions_root set sets settings settings_file settings_lock settled
+ sha sha7 shadow_sha shared shell shell_config shift should_store
+ shown sid sig_tmp since size sizes skill skills_dir
+ skip skipped slabel slrc slug snap snapshot snapshot_dir
+ sorted source source_backend sources space span spare spawn
+ spawn_dir spawn_kick spawner spec spelled spid split split_line
+ sq src src_dev src_space src_version srclog srv stage
+ staged staging stale stale_record stalls stamp stamped start
+ start5 started startgone startref startw state state_file statements
+ states status status_icon status_text statuses stayed staying stem
+ step steps stop stops store store_real stored stored_names
+ strip_name stripped stuck sub subbin subfolder submodules subrc
+ suffix sum sums switched system sz t tab
+ table tag tag_filter tags tail taken taker tampered
+ tarball target target_backend target_dir target_files targets task task_branch
+ task_count tasks text them theme thread through tid
+ tier timeline timeline_branch timeline_file timeout timer tip tips_rc
+ title tmp tmpdir to todo tok token token_id
+ tokens toks tool tools top total tracked tracked_tree_is_ours
+ trailers transcript transcripts trash_cmd trash_err trash_paths trashed tree
+ tries trimmed trip trusted try ts tty tui_bin
+ tui_flags tui_output typed unattended unchanged uncopied unpinned unpinned_files
+ unread unreadable unresolved unruled unsigned untargeted until untracked
+ untracked_count untracked_listing untrusted unusable_age up update_arg update_cache_dir updated
+ upper upto url usage use_age used user users_copies
+ utf8_rc uuid v v1 v2 val value value_max
+ valued var var_name vault vault_locked ver verb verdict
+ version via via_tmux w w1 w2 w3 w5
+ wait waited wakes want warn was weight what
+ when where wholesale why wid width win window
+ with_sig within witness witness_file wk woke word words
+ wrap_w wrapper wrc writer writes written wt wt_base
+ wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty wt_json
+ wt_listing wt_name wt_real wt_root wt_shown wt_task wt_them wt_top
+ wt_untracked x xy y y1 y2 yes zsh_completion_dirs
+ zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -3659,6 +3660,7 @@ _CS_CONFIG_SPEC=(
     'CS_NO_TASK_TOOLS|Launch|Task tools|flagoff|flag|-|off|launch|applies at the next launch|Gives Claude its task list tools on every model, for rotation, the queue and handoffs.'
     'CS_NO_UPDATE_CHECK|Launch|Update check|flagoff|flag|-|off|launch|applies at the next launch|Asks GitHub for a newer cs at most hourly; off, cs makes no network request for it.'
     'CS_NO_FUNCTION_HOOKS|Launch|Mods|shelloff|flag|-|off|launch|applies at the next launch; with mods off, the cs panel does not load either|Lets a launch load mods, the cs band and settings pane among them; off, none loads.'
+    'CS_GROUP_PANES|Launch|Member panes|choice|enum|all,none|none|launch|applies at the next launch|Opens a group in one tmux window with a pane per member; --panes or --no-panes decides for one open.'
     'CS_QUEUE_MAX_FAILURES|Queue|Stops after failures|text|num|-|5|now|applies when the next turn ends|A queue run stops once one task has this many failed tool calls.'
     'CS_QUEUE_MAX_CTX|Queue|Stops past context %|text|num|-|85|now|applies when the next turn ends|A queue run stops before its next task once context use reaches this.'
     'CS_QUEUE_MAX_5H|Queue|Stops past 5h limit %|text|num|-|85|now|applies when the next turn ends|A queue run stops before its next task once your 5-hour usage limit reaches this.'
@@ -4432,6 +4434,8 @@ Commands:
   <name> --resume     Resume <name> without asking, or start fresh when it has no recorded conversation (for a launcher that cannot press a key)
   <name> --remote     Serve <name> through claude remote-control instead of opening claude (in its own window of the cs tmux session when run inside tmux)
   <name> --remote --permission-mode <mode>  The permission mode of the sessions the server starts (default: the mode CLAUDE_CODE_BIN sets, else default)
+  <group> --panes     Open a group in one window of the cs tmux session: its own pane, then a pane for each member that is not open (CS_GROUP_PANES=all makes it the default)
+  <group> --no-panes  Open a group in this terminal when CS_GROUP_PANES=all
   <base>@<feature>    Open a parallel feature worktree of session <base>
   <base> -features          List a base's feature worktrees and their merge readiness
   <base> -finish <feature>  Open <base> and run /finish for <feature> (integrate, then retire the worktree)
@@ -5196,9 +5200,9 @@ _check_revocation_carry_forward() {
 # ask in its turn. <create_confirmed> is the mark main read from
 # _CS_CREATE_CONFIRMED: the relaunch carries it too, so a name the picker
 # asked about is not asked about again on the new cs.
-offer_update_at_launch() {  # create_confirmed, "$@": this launch's arguments
-    local create_confirmed="$1"
-    shift
+offer_update_at_launch() {  # create_confirmed, panes_in_window, launch arguments
+    local create_confirmed="$1" panes_in_window="$2"
+    shift 2
     [ -z "${CS_UPDATE_PROMPTED:-}" ] || UPDATE_OFFER_ASKED=1
     # The relaunch's mark is for this cs alone: claude, and a cs started from
     # its session, never see it, so they ask their questions as usual.
@@ -5234,7 +5238,8 @@ offer_update_at_launch() {  # create_confirmed, "$@": this launch's arguments
     case "$answer" in
         [yY])
             if "$0" -update; then
-                CS_UPDATE_PROMPTED="$UPDATE_AVAILABLE" _CS_CREATE_CONFIRMED="$create_confirmed" exec "$0" "$@"
+                CS_UPDATE_PROMPTED="$UPDATE_AVAILABLE" _CS_CREATE_CONFIRMED="$create_confirmed" \
+                    CS_PANES_WINDOW="$panes_in_window" exec "$0" "$@"
             fi
             warn "cs -update did not finish; continuing with cs $VERSION (run cs -update later)"
             ;;
@@ -14579,17 +14584,24 @@ _spawn_window() {  # name, token
 # holding it at that window for good.
 _CS_TMUX_WID=""
 _cs_tmux_window() {  # window, cmd
-    local cmd="env CS_UNATTENDED=1 $2"
+    _cs_tmux_new_window "$1" "env CS_UNATTENDED=1 $2"
+}
+
+# Open a window named <window> running <cmd> as it is given in the cs-owned
+# tmux session, and leave its id in _CS_TMUX_WID, as _cs_tmux_window does. A
+# group's window (cs <group> --panes) opens its first pane through it, since
+# the group's own open there is one a person sits at.
+_cs_tmux_new_window() {  # window, cmd
     # Try to create the cs session outright: tmux rejects a duplicate -s name,
     # so "already exists" and "a concurrent spawner just created it" collapse
     # into the same fallthrough to new-window.
-    if _CS_TMUX_WID=$(_tmux new-session -d -s cs -n "$1" -P -F '#{window_id}' "$cmd" 2>/dev/null); then
+    if _CS_TMUX_WID=$(_tmux new-session -d -s cs -n "$1" -P -F '#{window_id}' "$2" 2>/dev/null); then
         # Plain target: tmux 3.6a rejects '=' anchors on the options commands;
         # exact 'cs' was just created by new-session, so this cannot misfire.
         _tmux set-option -t cs @cs_managed 1
         return 0
     fi
-    _CS_TMUX_WID=$(_tmux new-window -t =cs -n "$1" -P -F '#{window_id}' "$cmd") \
+    _CS_TMUX_WID=$(_tmux new-window -t =cs -n "$1" -P -F '#{window_id}' "$2") \
         || error "tmux new-window failed for $1"
 }
 
@@ -20979,6 +20991,154 @@ _fence_platform() {
         printf 'none\n'
     fi
 }
+# The start of the command a pane of a group's window runs: env with the
+# sessions root and, when set, the claude this cs runs, around a sh that runs
+# env with <marker>, then this cs by its absolute path. A pane whose open
+# succeeds closes with it. When the open fails, a member's pane (marker
+# CS_UNATTENDED=1) prints the status and starts a shell in the member's
+# folder, where the split started it; the group's pane keeps the failure on
+# screen until Enter, as --remote's window does. tmux starts a pane with the
+# tmux server's environment, not this shell's, so the root and the claude
+# are named here, outside the sh, where that shell has them too; the marker
+# stays inside, so a cs typed in the shell asks as any open does.
+_group_pane_prefix() {  # marker (NAME=value)
+    local cmd wrapper
+    if [ "$1" = CS_UNATTENDED=1 ]; then
+        wrapper='"$@" || { s=$?; printf "\ncs exited with status %s. Opening a shell in the member folder.\n" "$s"; exec "${SHELL:-/bin/sh}" -i; }'
+    else
+        wrapper='"$@" || { s=$?; printf "\ncs exited with status %s. Press Enter to close this pane.\n" "$s"; read -r _; exit "$s"; }'
+    fi
+    cmd="env $(_sq "CS_SESSIONS_ROOT=$SESSIONS_ROOT")"
+    [ -z "${CLAUDE_CODE_BIN:-}" ] || cmd="$cmd $(_sq "CLAUDE_CODE_BIN=$CLAUDE_CODE_BIN")"
+    printf '%s sh -c %s cs-pane env %s %s' "$cmd" "$(_sq "$wrapper")" "$1" "$(_sq "$(_cs_self)")"
+}
+
+# The command a member's pane runs: cs <member> --resume with CS_UNATTENDED=1,
+# so the open asks nothing (no update offer, no new-session question, a
+# checkout a job holds refused rather than asked about) and resumes the
+# member's conversation, or starts one when it has none. A pane carries no
+# spawn token, so it never takes a fenced job: that work runs only in the
+# job's own spawn window.
+_group_member_pane_command() {  # member
+    printf '%s %s --resume' "$(_group_pane_prefix CS_UNATTENDED=1)" "$(_sq "$1")"
+}
+
+# A detached window can still have room in its other panes when the
+# target has become too short. Redistribute that space and try once more.
+_group_split_member() {  # target, folder, member
+    local target="$1" reason
+    set -- -d -t "$1" -c "$2" "$(_group_member_pane_command "$3")"
+    reason=$(_tmux split-window "$@" < /dev/null 2>&1) && return 0
+    if [[ "$reason" == *"no space for "*pane* ]] && _tmux select-layout -t "$target" tiled < /dev/null > /dev/null; then
+        reason=$(_tmux split-window "$@" < /dev/null 2>&1) && return 0
+    fi
+    printf 'tmux split-window failed%s' "${reason:+: $reason}"
+    return 1
+}
+
+# Whether this open of <name> builds a group's window: --panes (on) says yes
+# and refuses a session that is no group, --no-panes (off) says no, and with
+# neither CS_GROUP_PANES does, all for yes and none (its default) for no. A
+# session that is no group (a feature, or one with no members) opens as
+# always under the setting.
+_group_opens_panes() {  # name, flag (on, off or empty)
+    local name="$1"
+    case "$2" in
+        off) return 1 ;;
+        on)
+            case "$name" in
+                *@*) error "cs $name --panes: $name is a feature; a group is a base session" ;;
+            esac
+            is_session_dir "$SESSIONS_ROOT/$name" || error "No such session: $name"
+            _group_members "$SESSIONS_ROOT/$name" > /dev/null \
+                || error "cs $name --panes: $name has no members; add one with /group add <member> in $name"
+            return 0
+            ;;
+    esac
+    case "$name" in *@*) return 1 ;; esac
+    _group_members "$SESSIONS_ROOT/$name" > /dev/null || return 1
+    case "${CS_GROUP_PANES:-none}" in
+        all) return 0 ;;
+        none) return 1 ;;
+        *) error "CS_GROUP_PANES is all or none; got $CS_GROUP_PANES" ;;
+    esac
+}
+
+# Opens <group> in a new window of the cs tmux session, and starts no claude
+# here. The refusals a pane would show and then lose are made first, on the
+# caller's terminal: a group that is live (a second window would meet its
+# lock in a pane nobody watches), then _spawn_precheck's. The window's first
+# pane runs cs <group> again with CS_PANES_WINDOW=1, which opens the group
+# there instead of building another window; a person sits at it, so it asks
+# as any open does. Each member that is not open gets a pane split off it,
+# in roster order, started in the member's folder, so a failed open leaves a
+# shell where the member lives; a member already open gets one line and no
+# pane, and a split tmux refuses costs that member alone. One tiled layout
+# follows the splits; a split refused for want of room is tried once more
+# after tiling (_group_split_member). Inside tmux the window is then
+# selected. cs never sends keys to a pane.
+_group_open_window() {  # group
+    local group="$1" pid members m folder wid reason
+    pid=$(live_lock_pid "$SESSIONS_ROOT/$group/.cs")
+    [ -z "$pid" ] \
+        || error "Session $group is live (PID $pid); cs $group --panes opens only a group that is not live. Close it first."
+    _spawn_precheck "$group" "panes:$group" "cs $group --panes"
+    members=$(_group_members "$SESSIONS_ROOT/$group") \
+        || error "cs $group --panes: $group has no members; add one with /group add <member> in $group"
+    _cs_tmux_new_window "panes:$group" "$(_group_pane_prefix CS_PANES_WINDOW=1) $(_sq "$group")"
+    wid="$_CS_TMUX_WID"
+    # The roster is read on fd 3, so nothing the loop runs can read it away.
+    while IFS= read -r m <&3; do
+        if cs_session_running "$m"; then
+            warn "$m is already open; no pane for it"
+            continue
+        fi
+        if ! folder=$(_group_member_folder "$m"); then
+            warn "cs: no pane for $m: $folder"
+            continue
+        fi
+        reason=$(_group_split_member "$wid" "$folder" "$m") || warn "cs: no pane for $m: $reason"
+    done 3<<< "$members"
+    _tmux select-layout -t "$wid" tiled < /dev/null \
+        || warn "cs: tmux could not tile window $wid; its panes keep the sizes they were split at"
+    if [ -n "${TMUX:-}" ]; then
+        _tmux select-window -t "$wid" < /dev/null || warn "cs: tmux could not select window $wid"
+    fi
+    info "$group opens in tmux session cs (window $wid). Attach: $(_spawn_attach_hint)"
+}
+
+# cs -group open <member>, which /group open runs in the group's claude:
+# splits one pane for <member> off the group's own pane, the one whose
+# @cs_session option (set on its pane by every cs launch inside tmux) is the
+# group's name, with the command a member's pane of cs <group> --panes runs,
+# started in the member's folder, then tiles that pane's window. Refuses a
+# name that is not on the roster, a member already open, and a group with no
+# pane in tmux; a member cs cannot attach and a split tmux refuses are
+# refused by name too.
+_group_open_pane() {  # member
+    local m="${1:-}" members line found="" pane="" id name folder reason
+    [ $# -eq 1 ] && [ -n "$m" ] || error "Usage: cs -group open <member>"
+    members=$(_group_members "$_GROUP_DIR") || members=""
+    while IFS= read -r line; do
+        [ "$line" != "$m" ] || found=1
+    done <<< "$members"
+    [ -n "$found" ] || error "cs -group open: $m is not a member of $_GROUP_NAME"
+    ! cs_session_running "$m" || error "$m is already open; no pane for it"
+    command -v "${CS_TMUX_BIN:-tmux}" > /dev/null 2>&1 || error "cs -group open needs tmux"
+    while IFS=' ' read -r id name; do
+        if [ "$name" = "$_GROUP_NAME" ]; then
+            pane="$id"
+            break
+        fi
+    done <<< "$(_tmux list-panes -a -F '#{pane_id} #{@cs_session}' < /dev/null 2> /dev/null || true)"
+    [ -n "$pane" ] \
+        || error "cs -group open: $_GROUP_NAME has no pane in tmux; open the group with cs $_GROUP_NAME --panes"
+    folder=$(_group_member_folder "$m") || error "cs -group open: no pane for $m: $folder"
+    reason=$(_group_split_member "$pane" "$folder" "$m") || error "cs -group open: no pane for $m: $reason"
+    _tmux select-layout -t "$pane" tiled < /dev/null \
+        || warn "cs -group open: tmux could not tile the window of pane $pane; its panes keep the sizes they were split at"
+    info "$m opens in a pane beside $_GROUP_NAME"
+}
 # Captured functions here print and return codes and never warn or exit; the
 # caller does.
 
@@ -21030,12 +21190,13 @@ _group_link_only_why_open() {  # name
 
 # cs -group add <member> --consent yes|no
 # cs -group rm <member>
-# cs -group list --porcelain   "<member>\037<yes|no>\037<attached, or not attached: why>"
+# cs -group list --porcelain   "<member>\037<yes|no>\037<attached, or not attached: why>\037<busy|waiting|idle|running|closed>"
 # cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>
 #                              stdout: the job's id
 # cs -group jobs --porcelain   "<id>\037<member>\037<state>\037<last route or ->\037<outcome or ->"
 # cs -group job-send <id>
 # cs -group job-close <id> --as done|failed|abandoned
+# cs -group open <member>      splits a pane for <member> off the group's pane
 # Hidden: the user-only /group skill and the /job skill run it inside the
 # group's session.
 run_group() {
@@ -21049,7 +21210,8 @@ run_group() {
         job-send) _group_require_current; _job_send "$@" ;;
         jobs) _group_require_current jobs; _job_list "$@" ;;
         job-close) _group_require_current jobs; _job_close_verb "$@" ;;
-        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned" ;;
+        open) _group_require_current; _group_open_pane "$@" ;;
+        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned | open <member>" ;;
     esac
 }
 
@@ -21507,10 +21669,36 @@ _group_rm() {  # member
     info "$_GROUP_NAME: removed $m. A claude of $_GROUP_NAME that runs keeps its folder until its next start."
 }
 
+# The live state of member <member>, one word. A Claude Code session record
+# for the name its claude is given (cs_claude_name), in <states> as
+# agent_states prints them, decides first: busy, waiting or idle as the record
+# says, running for any other status. Without one, running when
+# cs_session_running, given <ps output>, finds the session running; else
+# closed.
+_group_member_state() {  # member, states, ps output
+    local state
+    state=$(agent_state_of "$2" "$(cs_claude_name "$1")")
+    case "$state" in
+        busy | waiting | idle) printf '%s\n' "$state" ;;
+        ?*) printf 'running\n' ;;
+        *)
+            if cs_session_running "$1" "$3"; then
+                printf 'running\n'
+            else
+                printf 'closed\n'
+            fi
+            ;;
+    esac
+}
+
+# The session records and the machine-wide ps scan are read once for the
+# whole roster, not once per member.
 _group_list() {  # --porcelain
-    local members m consent out
+    local members m consent out states ps_out
     [ $# -eq 1 ] && [ "$1" = --porcelain ] || error "Usage: cs -group list --porcelain"
     members=$(_group_members "$_GROUP_DIR") || return 0
+    states=$(agent_states)
+    ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null || true)
     while IFS= read -r m; do
         consent=no
         ! _group_consents "$_GROUP_NAME" "$m" || consent=yes
@@ -21519,7 +21707,7 @@ _group_list() {  # --porcelain
         else
             out="not attached: $out"
         fi
-        printf '%s\037%s\037%s\n' "$m" "$consent" "$out"
+        printf '%s\037%s\037%s\037%s\n' "$m" "$consent" "$out" "$(_group_member_state "$m" "$states" "$ps_out")"
     done <<< "$members"
 }
 
@@ -31769,6 +31957,7 @@ main() {
     local resume_flag=""
     local merge_feature=""
     local remote_flag="" remote_mode=""
+    local panes_flag=""
 
     # Validate inputs
     local wt_base="" wt_task=""
@@ -31803,7 +31992,7 @@ main() {
         # rather than opening claude here: no launch folder for either.
         if [ -n "$launch_dir_only" ]; then
             case "$1" in
-                --force|--resume|-finish) ;;
+                --force|--resume|-finish|--no-panes) ;;
                 *) return 0 ;;
             esac
         fi
@@ -32000,8 +32189,18 @@ main() {
                 remote_mode="$2"
                 shift 2
                 ;;
+            --panes)
+                [ "$panes_flag" != off ] || error "--panes and --no-panes cannot be used together."
+                panes_flag=on
+                shift
+                ;;
+            --no-panes)
+                [ "$panes_flag" != on ] || error "--panes and --no-panes cannot be used together."
+                panes_flag=off
+                shift
+                ;;
             *)
-                error "Unknown session command: $1. Use -secrets, -queue, -msg, -narrative, -conversations, -config, -usage, -tag, -features, -finish, --force, --resume, --remote, or --permission-mode."
+                error "Unknown session command: $1. Use -secrets, -queue, -msg, -narrative, -conversations, -config, -usage, -tag, -features, -finish, --force, --resume, --remote, --permission-mode, --panes, or --no-panes."
                 ;;
         esac
     done
@@ -32028,6 +32227,27 @@ main() {
         remote_in_window="${CS_REMOTE_WINDOW:-}"
         unset CS_REMOTE_WINDOW
     fi
+    # --panes opens the group in a window of its own, with its own open in
+    # the first pane, so nothing about this terminal's open applies to it.
+    if [ "$panes_flag" = on ]; then
+        [ -z "$remote_flag" ] \
+            || error "--panes cannot be used with --remote: a served session opens no window of panes."
+        [ -z "$force_flag$resume_flag$merge_feature" ] \
+            || error "--panes cannot be used with --force, --resume or -finish: the group opens in its own pane of the window, which asks as any open does."
+    fi
+    # CS_GROUP_PANES=all makes --panes the default of a plain open alone: an
+    # open with a flag of an open in this terminal, and a launch in a window
+    # cs opened itself (CS_UNATTENDED, read before the launch drops it),
+    # open as with --no-panes, so no flag and no spawn's seed is dropped.
+    if [ -z "$panes_flag" ] && [ -n "$remote_flag$force_flag$resume_flag$merge_feature${CS_UNATTENDED:-}" ]; then
+        panes_flag=off
+    fi
+    # Set only on the command _group_open_window gives a group's first pane,
+    # and kept from everything this run starts but the relaunch of an
+    # accepted update: that run opens the group in its pane instead of
+    # building another window.
+    local panes_in_window="${CS_PANES_WINDOW:-}"
+    unset CS_PANES_WINDOW
 
     local session_dir="$SESSIONS_ROOT/$session_name"
     # An adopted session is a link into its project. A link whose project is
@@ -32042,7 +32262,11 @@ main() {
         error "No session '$session_name' to finish feature '$merge_feature' into. List sessions with: cs -list"
     fi
     if [ -n "$launch_dir_only" ]; then
-        _print_launch_dir "$session_dir"
+        # A group that opens in a window of the cs tmux session starts
+        # nothing in this terminal, so it has no launch folder here. The
+        # settings are read as the launch below reads them.
+        cs_config_load "$session_dir"
+        _group_opens_panes "$session_name" "$panes_flag" || _print_launch_dir "$session_dir"
         return 0
     fi
 
@@ -32058,7 +32282,7 @@ main() {
     # Check for updates (non-blocking), then offer one on a terminal before
     # anything below opens or claims the session.
     check_update_notify
-    offer_update_at_launch "$create_confirmed" ${launch_argv[@]+"${launch_argv[@]}"}
+    offer_update_at_launch "$create_confirmed" "$panes_in_window" ${launch_argv[@]+"${launch_argv[@]}"}
     # The window mark _cs_tmux_window sets: read by the offer above and by
     # the question before a new session is created, and kept from everything
     # this run starts.
@@ -32079,6 +32303,13 @@ main() {
             _remote_open_window "$session_name" "$remote_mode"
             return 0
         fi
+    fi
+
+    # A group opened with --panes, or under CS_GROUP_PANES=all, opens in a
+    # window of the cs tmux session, and this run starts no claude.
+    if [ -z "$panes_in_window" ] && _group_opens_panes "$session_name" "$panes_flag"; then
+        _group_open_window "$session_name"
+        return 0
     fi
 
     # Terminal theme (and its real background RGB when known) for the statusline
