@@ -88,7 +88,7 @@ Preserved files have these rules:
 - `cs -update --check` prints the full pending release notes.
 - A terminal launch offers a pending release once (`Update now? [y/N]`); a declined version is kept in `~/.cache/cs/update-declined` and not asked about again until a newer one is pending. In the session the update mod then names it in one line instead of opening its pane.
 - The launch asks only once the release's `SHA256SUMS.sig` downloads (the same file `cs -update` verifies, fetched with the update check's 2 s connect and 4 s total timeouts). Until the signature is up, or when the check fails offline, the launch asks nothing and records nothing, so a later launch asks once the signature is there.
-- A launch in a tmux window cs opened itself (`cs -spawn`, `cs <name> --remote` inside tmux) is not asked, since nobody sits at that window to answer. The banner line and the update mod still name the release there.
+- A launch in a tmux window cs opened itself (`cs -spawn`, `cs <name> --remote` inside tmux) or in a member's pane of a group's window (`cs <group> --panes`) is not asked, since nobody sits at that window to answer. The banner line and the update mod still name the release there.
 - The [in-session switches](#in-session-switches) describe the compact launch card and the [update mod](hooks.md#cs-update-not-a-hook-script--a-claude-code-mod).
 
 ## Environment variables you set
@@ -394,7 +394,16 @@ export CS_NO_TASK_TOOLS="1"
 # cs keeps a value already in the shell (0 keeps function hooks off).
 export CS_NO_FUNCTION_HOOKS="1"
 
-# Override the tmux binary cs -spawn and cs <name> --remote use (default: tmux on PATH)
+# Open a group (a session with members) in one window of the cs tmux
+# session, the group's own pane first and a pane for each member that is not
+# open, as cs <group> --panes does. none, the default, opens the group in the
+# terminal you typed in, and cs <group> --no-panes does that for one open.
+# Read when a group opens; a session with no members, an open with --remote,
+# --force, --resume or -finish, and one in a window cs opened open as always.
+export CS_GROUP_PANES="all"
+
+# Override the tmux binary cs -spawn, cs <name> --remote, cs <group> --panes
+# and /group open use (default: tmux on PATH)
 export CS_TMUX_BIN="/opt/homebrew/bin/tmux"
 
 # Not a setting. cs -spawn puts the staged seed's token here in the tmux
@@ -412,10 +421,21 @@ export CS_TMUX_BIN="/opt/homebrew/bin/tmux"
 # tmux server's environment.
 # export CS_REMOTE_WINDOW
 
+# Not a setting. cs <group> --panes opens a window in the cs tmux session
+# whose first pane runs cs <group> again with this set, so that run opens
+# the group in its pane instead of building another window. cs drops it
+# before claude starts. Every pane command of that window also sets
+# CS_SESSIONS_ROOT to the caller's sessions root and, when the caller has
+# it, CLAUDE_CODE_BIN, since tmux starts a pane with the tmux server's
+# environment.
+# export CS_PANES_WINDOW
+
 # Not a setting. Every tmux window cs opens (cs -spawn, cs <name> --remote
 # inside tmux) runs its command with this set to 1, since nobody sits at that
-# window: the launch there does not ask about a pending update. cs drops it
-# before claude or the server starts.
+# window: the launch there does not ask about a pending update. So does each
+# member's pane of a group's window (cs <group> --panes, /group open), but
+# not the group's own pane there, where you sit. cs drops it before claude or
+# the server starts.
 # export CS_UNATTENDED
 
 # Force the detected platform instead of probing for it; any other
@@ -580,6 +600,7 @@ stays with its session.
 | `CS_NO_TASK_TOOLS` | `1` (on) or `0` (off) | off | at the next launch |
 | `CS_NO_UPDATE_CHECK` | `1` (on) or `0` (off) | off | at the next launch |
 | `CS_NO_FUNCTION_HOOKS` | `1` (on) or `0` (off) | off | at the next launch; on, no mod loads, the cs panel included |
+| `CS_GROUP_PANES` | `all`, `none` | none | at the next launch |
 
 ## Rotate and wrap keys
 

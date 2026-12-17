@@ -1828,6 +1828,7 @@ _CS_CONFIG_SPEC=(
     'CS_NO_TASK_TOOLS|Launch|Task tools|flagoff|flag|-|off|launch|applies at the next launch|Gives Claude its task list tools on every model, for rotation, the queue and handoffs.'
     'CS_NO_UPDATE_CHECK|Launch|Update check|flagoff|flag|-|off|launch|applies at the next launch|Asks GitHub for a newer cs at most hourly; off, cs makes no network request for it.'
     'CS_NO_FUNCTION_HOOKS|Launch|Mods|shelloff|flag|-|off|launch|applies at the next launch; with mods off, the cs panel does not load either|Lets a launch load mods, the cs band and settings pane among them; off, none loads.'
+    'CS_GROUP_PANES|Launch|Member panes|choice|enum|all,none|none|launch|applies at the next launch|Opens a group in one tmux window with a pane per member; --panes or --no-panes decides for one open.'
     'CS_QUEUE_MAX_FAILURES|Queue|Stops after failures|text|num|-|5|now|applies when the next turn ends|A queue run stops once one task has this many failed tool calls.'
     'CS_QUEUE_MAX_CTX|Queue|Stops past context %|text|num|-|85|now|applies when the next turn ends|A queue run stops before its next task once context use reaches this.'
     'CS_QUEUE_MAX_5H|Queue|Stops past 5h limit %|text|num|-|85|now|applies when the next turn ends|A queue run stops before its next task once your 5-hour usage limit reaches this.'

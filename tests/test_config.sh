@@ -384,6 +384,20 @@ test_set_takes_image_columns_from_8_to_180() {
     done
 }
 
+# CS_GROUP_PANES is all or none: whether opening a group opens a tmux window
+# with a pane per member, from the next launch.
+test_set_takes_group_panes_all_or_none() {
+    local out rc value
+    for value in all none; do
+        rc=0
+        out=$(cs_plain -config set CS_GROUP_PANES "$value") || rc=$?
+        assert_eq "0|CS_GROUP_PANES=$value in ~/.config/cs/config: applies at the next launch" "$rc|$out" "set CS_GROUP_PANES $value" || return 1
+        assert_eq "CS_GROUP_PANES=$value" "$(cat "$MCFG")" "the machine's file holds $value" || return 1
+    done
+    _refused "CS_GROUP_PANES is all or none; got some" -config set CS_GROUP_PANES some || return 1
+    assert_eq "CS_GROUP_PANES=none" "$(cat "$MCFG")" "the refusal wrote nothing" || return 1
+}
+
 # The named form writes the session's own file, after the session's vet: a
 # session whose .cs/local git tracks a file, or whose config is a link out,
 # is refused before anything is written.
@@ -499,7 +513,7 @@ test_list_porcelain_equals_the_golden_record() {
     assert_eq "0" "$rc" "list --porcelain exits 0" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/err")" "and says nothing on stderr" || return 1
     assert_eq "$(cat "$SCRIPT_DIR/fixtures/config-porcelain.txt")" "$out" "stdout is the golden record" || return 1
-    assert_eq "51" "$(printf '%s\n' "$out" | awk -F'\t' 'NF == 12' | wc -l | tr -d ' ')" "51 records of 12 fields" || return 1
+    assert_eq "52" "$(printf '%s\n' "$out" | awk -F'\t' 'NF == 12' | wc -l | tr -d ' ')" "52 records of 12 fields" || return 1
 }
 
 # A key that turns something off (*_NO_*, *_DISABLE) has an inverted edit
@@ -793,7 +807,7 @@ test_the_picker_gets_the_theme_from_a_file() {
 test_every_reader_loads_the_settings_before_its_first_read() {
     local keys f got read load bad=""
     keys=$(sed -n "/^_CS_CONFIG_SPEC=(/,/^)/s/^    '\(CS_[A-Z0-9_]*\)|.*/\1/p" "$REPO/lib/03-config.sh" | paste -sd'|' -)
-    assert_eq "51" "$(printf '%s\n' "$keys" | awk -F'|' '{ print NF }')" "the allow-list's 51 keys" || return 1
+    assert_eq "52" "$(printf '%s\n' "$keys" | awk -F'|' '{ print NF }')" "the allow-list's 52 keys" || return 1
     for f in "$REPO"/hooks/*.sh "$REPO"/bin/cs-statusline "$REPO"/bin/cs-subagent-statusline "$REPO"/bin/cs-secrets; do
         case "${f##*/}" in cs-config.sh|cs-shared.sh) continue ;; esac
         got=$(awk -v keys="$keys" '
@@ -962,6 +976,7 @@ run_test test_reset_names_a_key_the_environment_still_sets
 run_test test_named_reset_touches_only_the_session_file
 run_test test_set_refuses_what_no_reader_takes
 run_test test_set_takes_image_columns_from_8_to_180
+run_test test_set_takes_group_panes_all_or_none
 run_test test_named_set_writes_the_session_file
 run_test test_get_follows_the_precedence
 run_test test_a_key_that_is_not_a_name_runs_nothing
