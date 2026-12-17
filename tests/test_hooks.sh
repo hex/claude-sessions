@@ -3298,6 +3298,25 @@ test_session_start_other_sessions_switch() {
     session_start_teardown
 }
 
+test_session_start_lists_twenty_recent_goals() {
+    session_start_setup
+    local i context names
+    for i in {1..23}; do
+        create_sibling_session "alpha-$i" "Goal $i"
+        touch -t "20260101$(printf '%02d' "$i")00" "$CS_SESSIONS_ROOT/alpha-$i/.cs/local/session.log"
+    done
+    create_sibling_session pending "[placeholder]"
+    touch -t 202601012230 "$CS_SESSIONS_ROOT/pending/.cs/local/session.log"
+
+    context=$(_routing_context startup)
+    names=$(sed -En 's/^  (alpha-[0-9]+|pending): .*/\1/p' <<< "$context")
+    assert_eq "$(printf 'alpha-%s\n' {23..4})" "$names" "List only the 20 newest qualifying sessions in order" || return 1
+    for i in 1 2 3; do
+        assert_output_not_contains "$context" "  alpha-$i:" "Omit older session alpha-$i" || return 1
+    done
+    session_start_teardown
+}
+
 test_session_start_includes_sibling_sessions() {
     session_start_setup
 
@@ -4846,6 +4865,7 @@ run_test test_session_start_reads_all_objectives_once
 run_test test_session_start_frames_other_sessions_as_data
 run_test test_session_start_offers_to_open_other_sessions
 run_test test_session_start_other_sessions_switch
+run_test test_session_start_lists_twenty_recent_goals
 run_test test_session_start_includes_sibling_sessions
 run_test test_session_start_excludes_current_session
 run_test test_session_start_sibling_block_mandates_asking
