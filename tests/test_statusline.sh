@@ -6071,6 +6071,22 @@ steps 1 2 313213" "$(cat "$marks")" "deduplicate" || return 1
 steps 1 2 313213" "$(cat "$marks")" "disable at same count" || return 1
 }
 
+# The last known window is the one whose marks line changed last: a repaint
+# with an unchanged reading leaves it alone, so two open sessions with
+# different windows do not take turns rewriting it.
+test_marks_render_last_window_follows_a_change() {
+    local big=33333333-3333-4333-8333-333333333333
+    _marks_setup || return 1
+    mkdir -p "$CS_SESSIONS_ROOT/marks-big/.cs/local" || return 1
+    _marks_render 78 '{"input_tokens":313213}' || return 1
+    CLAUDE_SESSION_NAME=marks-big sid=$big _marks_render 50 '{"input_tokens":500000}' || return 1
+    assert_eq 1000000 "$(cat "$cache/last-window")" "the other session's new reading" || return 1
+    _marks_render 78 '{"input_tokens":313213}' || return 1
+    assert_eq 1000000 "$(cat "$cache/last-window")" "an unchanged reading keeps it" || return 1
+    _marks_render 80 '{"input_tokens":320000}' || return 1
+    assert_eq 400000 "$(cat "$cache/last-window")" "a changed reading takes it" || return 1
+}
+
 test_marks_render_guards() {
     _marks_setup || return 1
     local usage='{"input_tokens":313213}'
@@ -6095,6 +6111,7 @@ run_test test_marks_render_usage
 run_test test_marks_render_steps
 run_test test_marks_render_unknown
 run_test test_marks_render_cache
+run_test test_marks_render_last_window_follows_a_change
 run_test test_marks_render_guards
 
 _render_ctx_marks() {  # percentage, current input tokens
