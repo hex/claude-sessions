@@ -1737,12 +1737,12 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "ff20eb81e11874fb8f788f0c927619ad54089408d8ba6cfcc1e62d4b5bb1a16d  bin/cs"
+    "d97a7a8af97e2de09836ffe2a47ae1a254f224773ea75fb58805f8e51e99b191  bin/cs"
     "9029840396b3d0f71cb8cdc7ccd43c49be0df3dca20b60da9aff710b5dff889d  bin/cs-secrets"
     "faa624cfe4e1516e3ea43afc53069577c51d160a39ac5d4f7d1b6691a3c4e46d  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "2fdde0e27e3c590ac368aac9a2887fb0769738ae83e1a2a2dba70b247fca6db5  hooks/cs-shared.sh"
+    "d9a45b8068bbb8374158a8225dfbc3332b1a8f7d5ab3d8f3f7bf59583519a710  hooks/cs-shared.sh"
     "2b1a238dddf010222a2a1f2e179b33d6823ff5a6115f4694e5d6fb6b9e934631  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "a211c66c4e84e38230eeec676e0a473e275438616f416254f256e9f8fcd29465  hooks/memory-index-guard.sh"
@@ -1763,7 +1763,7 @@ CS_PAYLOAD_SHA256=(
     "53b16016dd6d087c3cc3db7e4acf8de6629e149e3b7f326f0731b36809574156  hooks/tool-failure-logger.sh"
     "2736fd914673827102dd9e1ec60b1c385d8cfef56bac3b8579fde953d22fdbcb  hooks/session-auto-approve.sh"
     "75b568f142e25a22473d0f4ad629f9e08e33454dfec7ee306532b701683e173e  hooks/scope-prompt.sh"
-    "4a265db18f6f324c6c48230b74c8d666a4ebbefcb8fdfed0cc019f7c9a5dc252  hooks/session-history-mirror.sh"
+    "216948bb2f857258ee53ae78e60e9d7df32ab01f6207aa149688afa9cc3f3806  hooks/session-history-mirror.sh"
     "9e06eaa16960dff49881234c8a479c2f8d2dd8d672283056e1591c4528e755ab  commands/checkpoint.md"
     "054454213cef99daeec0a56bc2b39496b7044e46795b0fca29be59101941e18a  commands/wrap.md"
     "08f416f3d67c183d466d02f3909c79f8cc00da9b9a396d3cafd77c438f33e898  skills/store-secret/SKILL.md"

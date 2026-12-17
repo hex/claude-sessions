@@ -104,7 +104,7 @@ cs_queue_runs() {  # files_dir
     for task in "$1"/queue/*; do
         [ -f "$task" ] || continue
         [ -f "$1/queue.state" ] || return 1
-        state=$(tr -d '[:space:]' < "$1/queue.state") || return 1
+        state=$(tr -d '[:space:]' 2>/dev/null < "$1/queue.state") || return 1
         case $state in armed|draining) return 0 ;; esac
         return 1
     done

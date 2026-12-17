@@ -76,6 +76,8 @@ _context_notice() {
     command -v jq >/dev/null || return
     jq -e --arg sid "$sid" '(.agent_id // "") == "" and .session_id == $sid' <<< "$INPUT" >/dev/null || return
     _load_session
+    # The switch can be a setting, which only the loaded libraries read.
+    [ "${CS_ROTATE_DISABLE:-}" != 1 ] || return
     # The exclusive claim (set -C) is the guard against parallel PostToolUse
     # hooks sending the notice twice. No test drives that race, which needs a
     # timing seam the hook does not have. Accepted on review; do not re-fix.
