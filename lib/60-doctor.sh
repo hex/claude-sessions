@@ -941,7 +941,7 @@ _doctor_rotation_advice() {  # key, value
             value="${value%"${value##*[![:space:]]}"}"
             case "$value" in [oO][fF][fF]) ;; ''|*[!0]*) return 0 ;; esac
             ;;
-        CS_CTX_WARN_CTX|CS_ROTATE_NUDGE_CTX|CS_STATUSLINE_CTX_CRIT)
+        CS_CTX_WARN_CTX|CS_ROTATE_NUDGE_CTX)
             case "$value" in ''|*[!0-9]*) return 0 ;; esac
             value=${value#"${value%%[!0]*}"}
             [ "${#value}" -gt 3 ] || [ "${value:-0}" -gt 100 ] || return 0

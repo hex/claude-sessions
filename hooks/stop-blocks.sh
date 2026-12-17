@@ -1615,6 +1615,11 @@ _context_check() {
 # A matching verdict owns the decision. Without one, use the same
 # percentage fallback as the mod. All three rotation blocks quote the
 # reading that triggered the decision, independent of the context breaker.
+# Either way rotation needs a conversation id to tell the fresh conversation
+# by, this conversation not declined, and the wake after /clear not turned
+# off (CS_NO_ROTATION_WAKE, read as session-start.sh reads it), without which
+# nothing starts the fresh conversation and the drain would wait behind its
+# own rotation.
 _rotation_allowed() {
     local verdict c _hu _ro forced _win sid="" extra
     [ "${CS_ROTATE_DISABLE:-}" != 1 ] && [ -n "$SESSION_ID" ] &&

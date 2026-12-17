@@ -1737,7 +1737,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "3c751e19e59fc64ecd316d075361d7890f8120e0c154f231b36750b1c7b39ed3  bin/cs"
+    "07d8aa378848975be04e7645835ac32353b4699725d8a5221f4fdd532c4a7d36  bin/cs"
     "9029840396b3d0f71cb8cdc7ccd43c49be0df3dca20b60da9aff710b5dff889d  bin/cs-secrets"
     "8776c9bfaabe3a895cca78548aea0a703140ecc6358bfc9c857c86c537e2a074  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
@@ -1756,7 +1756,7 @@ CS_PAYLOAD_SHA256=(
     "96456fdef85868b4473ffd483a6ee97a4cede8bdda026d3f67ed431cdab635a3  hooks/unattended-check.sh"
     "dd72bbcb5cb2c36ecac792998272fb6d6c3734939be360f16bfccaa593775de2  hooks/session-start.sh"
     "0454a8461523ad507d90c7e78e18c8c18a21304f13ef22c3345d57963b10e5be  hooks/autosave-commits.sh"
-    "79358f7d482cfdc10f8f6bfab504fc33ab63d8c1d9e4662b265c8f436e8ec36f  hooks/stop-blocks.sh"
+    "bcb170d4ac5f6ec4fafecad260c720a003a28c14d6afef545ba127b550ea08cf  hooks/stop-blocks.sh"
     "e47e04ff9572bc8b2ecaac1e247218b49a863a4c0b9a72609af68b57ebae6df4  hooks/stop-notices.sh"
     "2f256672f347530bc6824c8bc2e6a9f0272dd08b1839e198eff0e1b3d5a787ae  hooks/session-end.sh"
     "bf1cdbf270093f926a8cae23742f24d5b02b44322529cc33f22c7e99a0103bbd  hooks/subagent-context.sh"
