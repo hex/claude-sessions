@@ -3798,4 +3798,106 @@ run_test test_locked_encrypted_session_consumes_no_handoff
 run_test test_rotate_skill_routes_an_encrypted_session_into_the_vault
 run_test test_rotate_skill_arms_the_marker_only_when_cs_vets_the_session
 
+_cost_setup() {
+    cost_dir=$TEST_TMPDIR/demo/.cs/local
+    cost_cache=$HOME/.cache/cs/rotation/400000
+    mkdir -p "$cost_dir" "${cost_cache%/*}"
+}
+
+_cost_run() {
+    CLAUDE_SESSION_META_DIR=${cost_dir%/*} "$BASH" "$SCRIPT_DIR/../skills/rotate/scripts/handoff-cost.sh" "$1"
+}
+
+_cost_pair() {  # growth, optional sid and window
+    echo "$UUID_B 200000" > "$cost_dir/rotate-start" || return 1
+    echo "ok $((200000 + $1)) 168000 228000 328000 ${3:-400000} ${2:-$UUID_B}" > "$cost_dir/context-marks"
+}
+
+test_handoff_cost_start() {
+    local out
+    _cost_setup || return 1
+    assert_eq "Handoff cost not recorded: no context reading." "$(_cost_run start)" "missing reading" || return 1
+    echo "ok 200000 168000 228000 328000 400000 $UUID_B" > "$cost_dir/context-marks" || return 1
+    _cost_run start || return 1
+    assert_eq "$UUID_B 200000" "$(< "$cost_dir/rotate-start")" "baseline" || return 1
+    echo "ok 225000 168000 228000 328000 400000 $UUID_B" > "$cost_dir/context-marks" || return 1
+    out=$(_cost_run arm) || return 1
+    assert_eq "Handoff cost recorded: 25000 tokens; H is now 40000." "$out" "first sample" || return 1
+    assert_eq $'40000\nh 25000' "$(< "$cost_cache")" "cold start" || return 1
+    assert_eq '' "$(find "$cost_dir" -name rotate-start)" "baseline consumed" || return 1
+}
+
+test_handoff_cost_estimate() {
+    local h
+    _cost_setup || return 1
+    for h in 19000 23000 34000 21000 26000; do
+        _cost_pair "$h" || return 1
+        _cost_run arm >/dev/null || return 1
+    done
+    assert_eq 26000 "$(head -1 "$cost_cache")" "lower p90" || return 1
+    printf '40000\nh 10000\nh 10000\nh 10000\nh 10000\n' > "$cost_cache" || return 1
+    _cost_pair 10000 || return 1
+    _cost_run arm >/dev/null || return 1
+    assert_eq 20000 "$(head -1 "$cost_cache")" "floor" || return 1
+}
+
+test_handoff_cost_retention() {
+    local i expected=38000
+    _cost_setup || return 1
+    echo 37000 > "$cost_cache" || return 1
+    for ((i=20; i<=39; i++)); do
+        echo "h ${i}000" >> "$cost_cache" || return 1
+        expected="$expected
+h $((i + 1))000"
+    done
+    _cost_pair 40000 || return 1
+    _cost_run arm >/dev/null || return 1
+    assert_eq "$expected" "$(< "$cost_cache")" "last twenty in order" || return 1
+}
+
+_cost_skip() {
+    local out
+    out=$(_cost_run arm) || return 1
+    assert_eq "Handoff cost not recorded: $1." "$out" "skip reason" || return 1
+    assert_eq unchanged "$(< "$cost_cache")" "cache preserved" || return 1
+    assert_eq '' "$(find "$cost_dir" -name rotate-start)" "skipped baseline consumed" || return 1
+}
+
+test_handoff_cost_skip() {
+    _cost_setup || return 1
+    echo unchanged > "$cost_cache" || return 1
+    _cost_pair 0 || return 1
+    _cost_skip "context did not grow" || return 1
+    _cost_pair -100 || return 1
+    _cost_skip "context did not grow" || return 1
+    _cost_pair 100 "$UUID_A" || return 1
+    _cost_skip "conversation changed" || return 1
+    _cost_pair 100 "$UUID_B" - || return 1
+    _cost_skip "unknown window" || return 1
+}
+
+test_handoff_cost_lock() {
+    local rc=0 out
+    _cost_setup || return 1
+    echo 2147483647 > "$cost_cache.lock" || return 1
+    _cost_pair 25000 || return 1
+    _cost_run arm >/dev/null || return 1
+    assert_eq $'40000\nh 25000' "$(< "$cost_cache")" "dead owner replaced" || return 1
+    assert_eq '' "$(find "${cost_cache%/*}" -name '*.lock')" "lock released" || return 1
+    echo "$$" > "$cost_cache.lock" || return 1
+    _cost_pair 26000 || return 1
+    out=$(_cost_run arm) || rc=$?
+    assert_eq 1 "$rc" "live owner blocks recording" || return 1
+    assert_eq "Handoff cost not recorded: $cost_cache.lock is held by pid $$." "$out" "owner reported" || return 1
+    assert_eq "$$" "$(< "$cost_cache.lock")" "lock preserved" || return 1
+    assert_eq $'40000\nh 25000' "$(< "$cost_cache")" "cache preserved" || return 1
+    assert_eq '' "$(find "$cost_dir" -name rotate-start)" "blocked baseline consumed" || return 1
+}
+
+run_test test_handoff_cost_start
+run_test test_handoff_cost_estimate
+run_test test_handoff_cost_retention
+run_test test_handoff_cost_skip
+run_test test_handoff_cost_lock
+
 report_results
