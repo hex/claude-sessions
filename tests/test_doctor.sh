@@ -2365,6 +2365,14 @@ run_test test_doctor_rotation_authority_switch
 # Hooks install silently and can change what the model sees; a terminal title
 # needs opt-in but a context injection does not. The authority section makes
 # every such injection visible with the switch that turns it off.
+test_doctor_other_sessions_switch() {
+    local output
+    output=$(CS_OTHER_SESSIONS_DISABLE=1 CS_CLAUDE_DIR="$TEST_TMPDIR/claude-auth" "$CS_BIN" -doctor 2>&1) || true
+    assert_eq "off other sessions session-start off: CS_OTHER_SESSIONS_DISABLE=1 (your environment)" \
+        "$(awk '$2 == "other" && $3 == "sessions" {$1=$1; print}' <<< "$output")" "Doctor names the routing switch" || return 1
+}
+run_test test_doctor_other_sessions_switch
+
 test_doctor_lists_every_context_injecting_hook_with_its_switch() {
     local output
     output=$(env -u CS_NO_FUNCTION_HOOKS CS_CLAUDE_DIR="$TEST_TMPDIR/claude-auth" "$CS_BIN" -doctor 2>&1) || true
