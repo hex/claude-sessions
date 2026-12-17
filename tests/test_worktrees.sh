@@ -7163,9 +7163,15 @@ run_test test_stop_hook_runs_staged_retire_under_legacy_locale
 
 test_retire_trashes_ignored_work_when_a_name_does_not_decode_in_the_locale() {
     # A multibyte locale that is not UTF-8 and in which bash still parses cs.
-    local loc
-    loc=$(locale -a 2>/dev/null | grep -m1 -x -e 'zh_CN\.GBK' -e 'ja_JP\.SJIS' -e 'zh_TW\.Big5') || true
-    [ -n "$loc" ] || { echo "    SKIP (no GBK, SJIS or Big5 locale here)"; return 77; }
+    local loc='' candidate locales
+    locales=$(locale -a) || return 1
+    for candidate in zh_CN.GBK ja_JP.SJIS zh_TW.Big5; do
+        grep -Fxq "$candidate" <<< "$locales" || continue
+        env LC_ALL="$candidate" "$BASH" -n "$CS_BIN" 2>/dev/null || continue
+        loc=$candidate
+        break
+    done
+    [ -n "$loc" ] || { echo "    SKIP (no GBK, SJIS or Big5 locale in which bash parses cs)"; return 77; }
     local base_dir="$CS_SESSIONS_ROOT/proj" wt="$CS_SESSIONS_ROOT/proj@t1" sha output status=0
     _ignored_base_with_two_topics
     (cd "$base_dir" && echo 'secret.env' >> .gitignore && git commit -q -am "ignore the env file")
