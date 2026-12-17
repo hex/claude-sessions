@@ -2,9 +2,15 @@
 # ABOUTME: window of the cs tmux session, its own pane first, then a pane for each member not open;
 # ABOUTME: cs -group open <member> splits one more member pane off the group's pane.
 
-# A successful launch closes its pane. On failure the group's pane waits
-# for Enter and a member's pane starts a shell in the split's directory.
-# Pass the caller's root and claude explicitly through the tmux server.
+# The start of the command a pane of a group's window runs: a sh that runs
+# the rest, then env with <marker>, the sessions root and, when set, the
+# claude this cs runs, then this cs by its absolute path. A pane whose open
+# succeeds closes with it. When the open fails, a member's pane (marker
+# CS_UNATTENDED=1) prints the status and starts a shell in the member's
+# folder, where the split started it; the group's pane keeps the failure on
+# screen until Enter, as --remote's window does. tmux starts a pane with the
+# tmux server's environment, not this shell's, so the root and the claude
+# are named here.
 _group_pane_prefix() {  # marker (NAME=value)
     local cmd wrapper
     if [ "$1" = CS_UNATTENDED=1 ]; then
@@ -78,7 +84,8 @@ _group_opens_panes() {  # name, flag (on, off or empty)
 # in roster order, started in the member's folder, so a failed open leaves a
 # shell where the member lives; a member already open gets one line and no
 # pane, and a split tmux refuses costs that member alone. One tiled layout
-# follows the splits. Inside tmux the window is then selected. cs never sends
+# follows the splits; a split refused for want of room is tried once more
+# after tiling (_group_split_member). Inside tmux the window is then selected. cs never sends
 # keys to a pane.
 _group_open_window() {  # group
     local group="$1" pid members m folder wid reason

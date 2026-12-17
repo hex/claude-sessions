@@ -620,8 +620,9 @@ main() {
         panes_flag=off
     fi
     # Set only on the command _group_open_window gives a group's first pane,
-    # and passed only to an update relaunch. That run opens the group in
-    # its pane instead of building another window.
+    # and kept from everything this run starts but the relaunch of an
+    # accepted update: that run opens the group in its pane instead of
+    # building another window.
     local panes_in_window="${CS_PANES_WINDOW:-}"
     unset CS_PANES_WINDOW
 

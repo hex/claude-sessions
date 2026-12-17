@@ -9,9 +9,12 @@ CS_BIN="$SCRIPT_DIR/../bin/cs"
 # The path a pane command names cs by: the running cs's own folder, cd'd into.
 CS_SELF="$(cd "$SCRIPT_DIR/../bin" && pwd)/cs"
 
-# The group waits for Enter on failure. A member starts a shell instead.
+# What the group's pane command starts with: a sh that runs the rest and,
+# when it fails, keeps the pane open on its error until Enter.
 PANE_WRAP='sh -c '\''"$@" || { s=$?; printf "\ncs exited with status %s. Press Enter to close this pane.\n" "$s"; read -r _; exit "$s"; }'\'' cs-pane'
 
+# What a member's pane command starts with: a sh that runs the rest and,
+# when it fails, prints the status and starts a shell in the member's folder.
 MEMBER_WRAP='sh -c '\''"$@" || { s=$?; printf "\ncs exited with status %s. Opening a shell in the member folder.\n" "$s"; exec "${SHELL:-/bin/sh}" -i; }'\'' cs-pane'
 
 setup() {
