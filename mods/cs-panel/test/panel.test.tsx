@@ -1121,7 +1121,7 @@ function gate(): { held: Promise<void>; open: () => void } {
 // ui.open until a ui.close. Nothing answers a dialog: the pane asks in itself.
 function world(on: On, opts: { env?: Record<string, string>; answer?: (argv: readonly string[]) => Answer | Promise<Answer>; version?: Answer; rows?: ConfigRow[] } = {}) {
   const w = {
-    focuses: [] as string[], runs: [] as string[][], toasts: [] as string[], logs: [] as string[], opens: [] as PaneOpenArgs[], sets: [] as { key: string; value: unknown }[],
+    focuses: [] as (string | undefined)[], runs: [] as string[][], toasts: [] as string[], logs: [] as string[], opens: [] as PaneOpenArgs[], sets: [] as { key: string; value: unknown }[],
     rows: opts.rows ?? MOD_ROWS, rowsDeny: undefined as string | undefined,
     setDeny: undefined as string | undefined, openDeny: undefined as string | undefined, lists: 0, isOpen: false, scrolls: 0,
   }
@@ -1152,7 +1152,7 @@ function world(on: On, opts: { env?: Record<string, string>; answer?: (argv: rea
 
 // Older kits refuse plugin focus calls. Check each refusal there and the
 // exact destinations on engines that deliver the focus events.
-function expectFocus(w: { focuses: string[]; logs: string[] }, keys: string[]) {
+function expectFocus(w: { focuses: (string | undefined)[]; logs: string[] }, keys: string[]) {
   if (w.focuses.length) {
     expect(w.focuses).toEqual(keys)
     expect(w.logs).toEqual([])
