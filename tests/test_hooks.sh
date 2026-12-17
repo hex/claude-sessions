@@ -3409,6 +3409,24 @@ test_session_start_honors_machine_and_shell_routing_switches() {
     session_start_teardown
 }
 
+test_session_start_keeps_sessions_after_invalid_utf8() {
+    session_start_setup
+    local context
+    create_sibling_session alpha $'Fix caf\351'
+    create_sibling_session beta "Change the font"
+    printf '\n## Notes\ncaf\351\n' >> "$CS_SESSIONS_ROOT/beta/.cs/README.md"
+    create_sibling_session gamma "Fix the login form"
+    touch -t 202601010300 "$CS_SESSIONS_ROOT/alpha/.cs/local/session.log"
+    touch -t 202601010200 "$CS_SESSIONS_ROOT/beta/.cs/local/session.log"
+    touch -t 202601010100 "$CS_SESSIONS_ROOT/gamma/.cs/local/session.log"
+    context=$(LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 _routing_context startup) || return 1
+    assert_eq "  alpha: Fix caf�
+  beta: Change the font
+  gamma: Fix the login form" "$(grep -E '^  (alpha|beta|gamma):' <<< "$context")" \
+        "Invalid UTF-8 must not truncate the session list" || return 1
+    session_start_teardown
+}
+
 test_session_start_includes_sibling_sessions() {
     session_start_setup
 
@@ -4963,6 +4981,7 @@ run_test test_session_start_reads_only_listed_locks
 run_test test_session_start_excludes_session_aliases
 run_test test_session_start_holds_routing_during_unattended_starts
 run_test test_session_start_honors_machine_and_shell_routing_switches
+run_test test_session_start_keeps_sessions_after_invalid_utf8
 run_test test_session_start_includes_sibling_sessions
 run_test test_session_start_excludes_current_session
 run_test test_session_start_sibling_block_mandates_asking
