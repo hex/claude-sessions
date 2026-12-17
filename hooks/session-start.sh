@@ -995,6 +995,8 @@ if [ "$IS_LEAD" = 1 ] && [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ] \
         done < <(
             # Read bytes so one malformed README cannot stop macOS awk.
             # jq replaces invalid UTF-8 when it reads the resulting lines.
+            # $0 is the current awk record.
+            # shellcheck disable=SC2016
             env LC_ALL=C awk '
                 FNR == 1 { objective = done = 0 }
                 /^## / { objective = /^## Objective/; next }
