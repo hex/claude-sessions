@@ -490,30 +490,32 @@ _request_codec() {
                 my $in=eval { $json->decode($bytes) };
                 reject("invalid request JSON\n") unless ref($in) eq "HASH";
                 reject("foreign request\n") unless $in->{job} eq $job;
-                if ($in->{action} eq "recover") {
+                if (($in->{action} // "") eq "recover") {
                     @r{qw(action job ref oid verb digest)}=@$in{qw(action job ref oid verb digest)};
                     snapshot(@r{qw(ref oid verb)});
                     die "invalid recovery\n" unless $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
-                } else {
-                $r{action}="commit";
-                for my $field (qw(paths leave dirty)) {
-                    my $list=$in->{$field};
-                    die "bad list\n" unless ref($list) eq "ARRAY";
-                    for (@$list) {
-                        die "bad path\n" if ref || !defined || m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+                } elsif (($in->{action} // "") eq "commit") {
+                    $r{action}="commit";
+                    for my $field (qw(paths leave dirty)) {
+                        my $list=$in->{$field};
+                        die "bad list\n" unless ref($list) eq "ARRAY";
+                        for (@$list) {
+                            die "bad path\n" if ref || !defined || m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+                        }
+                        $r{$field}=$list;
                     }
-                    $r{$field}=$list;
-                }
-                for my $field (qw(shared head)) {
-                    die "bad decision\n" unless JSON::PP::is_bool($in->{$field});
-                    $r{$field}=$in->{$field};
-                }
-                $r{job}=$job;
-                $r{message}=$in->{message};
-                $r{digest}=$in->{digest};
-                reject("invalid envelope\n") unless defined $r{message} && !ref($r{message}) &&
-                    $r{message} !~ /\0/ && (length($r{message}) || $r{head}) &&
-                    $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
+                    for my $field (qw(shared head)) {
+                        die "bad decision\n" unless JSON::PP::is_bool($in->{$field});
+                        $r{$field}=$in->{$field};
+                    }
+                    $r{job}=$job;
+                    $r{message}=$in->{message};
+                    $r{digest}=$in->{digest};
+                    reject("invalid envelope\n") unless defined $r{message} && !ref($r{message}) &&
+                        $r{message} !~ /\0/ && (length($r{message}) || $r{head}) &&
+                        $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
+                } else {
+                    die "unsupported action ".$json->encode($in->{action})."\n";
                 }
                 mkdir($op,0700) or -d $op && !-l $op or die;
                 my ($fh,$stage)=tempfile(".accept.XXXXXXXX",DIR=>$op,UNLINK=>1);
