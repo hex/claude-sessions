@@ -1377,12 +1377,60 @@ _read_stdin() {
 }
 
 
+# Only the lead publishes marks. Keep the repaint path in Bash apart from
+# atomic renames and creating the machine cache on its first use.
+_write_context_marks() {  # current tokens
+    local c=$1 sid=$SL_SESSION_ID file=$SL_LOCAL_DIR/context-marks
+    local cache=$HOME/.cache/cs/rotation last="" h="" window verdict
+    local old_sid="" old_c="" old_verdict="" old_window=""
+    local -a history=()
+    case "$sid" in ''|*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-]*) return ;; esac
+    case "$c" in ''|0|*[!0123456789]*) return ;; esac
+    cs_marks_window "$c" "${SL_CTX%%.*}" || return 1
+    window=$_MARKS_WINDOW
+    set --
+    if [ -f "$file" ]; then
+        {
+            read -r old_verdict old_c _ _ _ old_window old_sid || return 1
+            if [ "$old_sid" = "$sid" ]; then
+                read -r -a history || return 1
+                [ "${history[0]:-}" = steps ] || return 1
+                set -- "${history[@]:1}"
+                if [ -z "$window" ] && [ "$old_window" != - ]; then window=$old_window; fi
+            fi
+        } < "$file"
+    fi
+    if [ "$#" -eq 0 ] || [ "${!#}" != "$c" ]; then set -- "$@" "$c"; fi
+    if (( $# > 31 )); then shift "$(( $# - 31 ))"; fi
+    cs_marks_g "$@" || return 1
+    case "$window" in *[!0123456789]*) return 1 ;; esac
+    if [ -n "$window" ] && [ -f "$cache/$window" ]; then
+        IFS= read -r h < "$cache/$window" || :
+        case "$h" in *[!0123456789]*) h="" ;; esac
+    fi
+    cs_marks_compute "$c" "$window" "$h" "$_MARKS_G" || return 1
+    verdict=$_MARKS_VERDICT
+    [ "${CS_ROTATE_DISABLE:-}" != 1 ] || verdict=off
+    if [ "$old_sid" != "$sid" ] || [ "$old_c" != "$c" ] || [ "$old_verdict" != "$verdict" ]; then
+        printf '%s %s %s %s %s %s %s\nsteps %s\n' "$verdict" "$c" "$_MARKS_HEADS_UP" \
+            "$_MARKS_ROTATE" "$_MARKS_FORCED" "${window:--}" "$sid" "$*" > "$file.tmp" &&
+            mv "$file.tmp" "$file" || return 1
+    fi
+    if [ -n "$window" ]; then
+        if [ -f "$cache/last-window" ]; then IFS= read -r last < "$cache/last-window" || :; fi
+        if [ "$last" != "$window" ]; then
+            [ -d "$cache" ] || mkdir -p "$cache" || return 1
+            printf '%s\n' "$window" > "$cache/last-window.tmp" && mv "$cache/last-window.tmp" "$cache/last-window"
+        fi
+    fi
+}
+
 # Extract every field we need in one jq pass, one value per line. Returns
 # non-zero (caller falls back) when jq is missing, stdin is empty, or the JSON
 # does not parse. One value per line (not @tsv) because `read` collapses
 # consecutive tab delimiters, which would drop empty fields and shift values.
 _parse_stdin() {
-    local input="$1" fields
+    local input="$1" fields current_tokens
     command -v jq >/dev/null 2>&1 || return 1
     [ -n "$input" ] || return 1
     SL_LOCAL_DIR=""
@@ -1390,9 +1438,12 @@ _parse_stdin() {
     # A here-string, not a `printf |` pipe: each side of a pipeline is its own
     # process, so the pipe cost two births a render on top of jq's.
     fields=$(jq -r '
-        [ (.session_id // ""),
+        [ (.session_id // "" | tostring | gsub("\n"; "_")),
           (.session_name // ""),
           (.context_window.used_percentage // "" | tostring),
+          (.context_window.current_usage | if type == "object" then
+              ((.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0))
+              else "" end),
           (.model.display_name // ""),
           (.model.id // ""),
           (.effort.level // ""),
@@ -1408,6 +1459,7 @@ _parse_stdin() {
         IFS= read -r SL_SESSION_ID
         IFS= read -r SL_SESSION
         IFS= read -r SL_CTX
+        IFS= read -r current_tokens
         # Stamp context % for the task-queue gate (the Stop hook reads this file).
         # Machine-local, per the .cs/local partition; truncated to an integer.
         # The file is also the liveness heartbeat (its mtime), so every
@@ -1433,6 +1485,7 @@ _parse_stdin() {
             if [ -d "$_pctdir" ] || mkdir "$_pctdir" 2>/dev/null || [ -d "$_pctdir" ]; then
                 _read_state_key "$_pctdir/state" claude_session_id
                 if [ -z "$_STATE_VALUE" ] || [ "$_STATE_VALUE" = "${SL_SESSION_ID:-}" ]; then
+                    _write_context_marks "$current_tokens" 2>/dev/null || :
                     _stamp_due "$_pctdir/context-pct" "${SL_CTX%%.*}"
                     if [ -n "$_STAMP_DUE" ]; then
                         printf '%s\n' "${SL_CTX%%.*}" > "$_pctdir/context-pct.tmp" 2>/dev/null \
