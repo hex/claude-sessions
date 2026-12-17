@@ -3760,6 +3760,9 @@ test_rotate_skill_arms_the_marker_only_when_cs_vets_the_session() {
     dir=$(mktemp -d "${TMPDIR:-/tmp}/rotate-arm.XXXXXX")
     mkdir -p "$dir/s/.cs/local" "$dir/e/.cs/local" "$dir/e/.cs/private" "$dir/bin"
     ln -s "$SCRIPT_DIR/../bin/cs" "$dir/bin/cs"
+    # Step 9 runs the installed handoff-cost script, as an install places it.
+    mkdir -p "$HOME/.claude/skills/rotate/scripts" || return 1
+    cp "$SCRIPT_DIR/../skills/rotate/scripts/handoff-cost.sh" "$HOME/.claude/skills/rotate/scripts/" || return 1
     (cd "$dir/s" && PATH="$dir/bin:$PATH" HANDOFF=2026-01-01-next.md bash -c "$block") \
         || { echo "  FAIL: step 9 failed in a plain session"; rm -rf "$dir"; return 1; }
     assert_eq "2026-01-01-next.md" "$(cat "$dir/s/.cs/local/pending-handoff" 2>/dev/null)" \
