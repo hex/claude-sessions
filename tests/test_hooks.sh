@@ -3394,6 +3394,21 @@ test_session_start_holds_routing_during_unattended_starts() {
     session_start_teardown
 }
 
+test_session_start_honors_machine_and_shell_routing_switches() {
+    session_start_setup
+    local context config="$TEST_TMPDIR/config"
+    create_sibling_session alpha "Fix the login form"
+    context=$(_routing_context startup) || return 1
+    assert_output_contains "$context" "  alpha: Fix the login form" "Routing starts enabled" || return 1
+    context=$(CS_OTHER_SESSIONS_DISABLE=1 _routing_context startup) || return 1
+    assert_output_not_contains "$context" "Other Sessions" "The environment turns off routing" || return 1
+    mkdir -p "$config/cs"
+    echo CS_OTHER_SESSIONS_DISABLE=1 > "$config/cs/config"
+    context=$(XDG_CONFIG_HOME="$config" _routing_context startup) || return 1
+    assert_output_not_contains "$context" "Other Sessions" "The machine configuration turns off routing" || return 1
+    session_start_teardown
+}
+
 test_session_start_includes_sibling_sessions() {
     session_start_setup
 
@@ -4947,6 +4962,7 @@ run_test test_session_start_bounds_other_sessions_words
 run_test test_session_start_reads_only_listed_locks
 run_test test_session_start_excludes_session_aliases
 run_test test_session_start_holds_routing_during_unattended_starts
+run_test test_session_start_honors_machine_and_shell_routing_switches
 run_test test_session_start_includes_sibling_sessions
 run_test test_session_start_excludes_current_session
 run_test test_session_start_sibling_block_mandates_asking
