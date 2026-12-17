@@ -3211,6 +3211,29 @@ test_session_start_routes_on_every_lead_start() {
     session_start_teardown
 }
 
+test_session_start_routes_only_to_active_bases() {
+    session_start_setup
+    local name context
+    export CLAUDE_SESSION_NAME="alpha@work"
+    mv "$CLAUDE_SESSION_DIR" "$CS_SESSIONS_ROOT/$CLAUDE_SESSION_NAME"
+    export CLAUDE_SESSION_DIR="$CS_SESSIONS_ROOT/$CLAUDE_SESSION_NAME"
+    export CLAUDE_SESSION_META_DIR="$CLAUDE_SESSION_DIR/.cs"
+    for name in alpha alpha@work alpha@next beta@task old vault locked empty pending beta; do
+        create_sibling_session "$name" "Objective for $name"
+    done
+    mv "$CS_SESSIONS_ROOT/beta/.cs/local/session.log" "$TEST_TMPDIR/saved-log"
+    touch "$CS_SESSIONS_ROOT/old/.cs/archived"
+    mkdir "$CS_SESSIONS_ROOT/vault/.cs/private"
+    ln -s missing "$CS_SESSIONS_ROOT/locked/.cs/private"
+    create_sibling_session empty "   "
+    create_sibling_session pending "[placeholder]"
+    context=$(_routing_context resume)
+    assert_eq "  beta: Objective for beta" "$(grep '^  .*: Objective for ' <<< "$context")" "Only active public bases outside the current family belong" || return 1
+    assert_output_not_contains "$context" "  pending:" "Skip placeholders" || return 1
+    assert_output_not_contains "$context" "  empty:" "Skip blank objectives" || return 1
+    session_start_teardown
+}
+
 test_session_start_includes_sibling_sessions() {
     session_start_setup
 
@@ -4781,6 +4804,7 @@ run_test test_resume_digest_start_line_ignores_a_head_edit
 run_test test_resume_digest_works_when_the_session_is_a_repo_subdirectory
 run_test test_resume_digest_silent_when_nothing_changed
 run_test test_session_start_routes_on_every_lead_start
+run_test test_session_start_routes_only_to_active_bases
 run_test test_session_start_includes_sibling_sessions
 run_test test_session_start_excludes_current_session
 run_test test_session_start_sibling_block_mandates_asking
