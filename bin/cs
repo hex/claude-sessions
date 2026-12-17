@@ -20996,6 +20996,40 @@ _group_open_window() {  # group
     fi
     info "$group opens in tmux session cs (window $wid). Attach: $(_spawn_attach_hint)"
 }
+
+# cs -group open <member>, which /group open runs in the group's claude:
+# splits one pane for <member> off the group's own pane, the one whose
+# @cs_session option (set on its pane by every cs launch inside tmux) is the
+# group's name, with the command a member's pane of cs <group> --panes runs,
+# started in the member's folder, then tiles that pane's window. Refuses a
+# name that is not on the roster, a member already open, and a group with no
+# pane in tmux; a member cs cannot attach and a split tmux refuses are
+# refused by name too.
+_group_open_pane() {  # member
+    local m="${1:-}" members line found="" pane="" id name folder
+    [ $# -eq 1 ] && [ -n "$m" ] || error "Usage: cs -group open <member>"
+    members=$(_group_members "$_GROUP_DIR") || members=""
+    while IFS= read -r line; do
+        [ "$line" != "$m" ] || found=1
+    done <<< "$members"
+    [ -n "$found" ] || error "cs -group open: $m is not a member of $_GROUP_NAME"
+    ! cs_session_running "$m" || error "$m is already open; no pane for it"
+    command -v "${CS_TMUX_BIN:-tmux}" > /dev/null 2>&1 || error "cs -group open needs tmux"
+    while IFS=' ' read -r id name; do
+        if [ "$name" = "$_GROUP_NAME" ]; then
+            pane="$id"
+            break
+        fi
+    done <<< "$(_tmux list-panes -a -F '#{pane_id} #{@cs_session}' < /dev/null 2> /dev/null || true)"
+    [ -n "$pane" ] \
+        || error "cs -group open: $_GROUP_NAME has no pane in tmux; open the group with cs $_GROUP_NAME --panes"
+    folder=$(_group_member_folder "$m") || error "cs -group open: no pane for $m: $folder"
+    _tmux split-window -d -t "$pane" -c "$folder" "$(_group_member_pane_command "$m")" < /dev/null 2> /dev/null \
+        || error "cs -group open: no pane for $m: tmux split-window failed"
+    _tmux select-layout -t "$pane" tiled < /dev/null \
+        || warn "cs -group open: tmux could not tile the window of pane $pane; its panes keep the sizes they were split at"
+    info "$m opens in a pane beside $_GROUP_NAME"
+}
 # Captured functions here print and return codes and never warn or exit; the
 # caller does.
 
@@ -21053,6 +21087,7 @@ _group_link_only_why_open() {  # name
 # cs -group jobs --porcelain   "<id>\037<member>\037<state>\037<last route or ->\037<outcome or ->"
 # cs -group job-send <id>
 # cs -group job-close <id> --as done|failed|abandoned
+# cs -group open <member>      splits a pane for <member> off the group's pane
 # Hidden: the user-only /group skill and the /job skill run it inside the
 # group's session.
 run_group() {
@@ -21066,7 +21101,8 @@ run_group() {
         job-send) _group_require_current; _job_send "$@" ;;
         jobs) _group_require_current jobs; _job_list "$@" ;;
         job-close) _group_require_current jobs; _job_close_verb "$@" ;;
-        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned" ;;
+        open) _group_require_current; _group_open_pane "$@" ;;
+        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned | open <member>" ;;
     esac
 }
 

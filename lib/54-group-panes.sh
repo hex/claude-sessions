@@ -1,5 +1,6 @@
 # ABOUTME: A group's tmux window: cs <group> --panes, or CS_GROUP_PANES=all, opens the group in one
-# ABOUTME: window of the cs tmux session, its own pane first, then a pane for each member not open.
+# ABOUTME: window of the cs tmux session, its own pane first, then a pane for each member not open;
+# ABOUTME: cs -group open <member> splits one more member pane off the group's pane.
 
 # The start of the command a pane of a group's window runs: a sh that keeps
 # a failed open on screen until Enter, as --remote's window does (a pane whose
@@ -92,4 +93,38 @@ _group_open_window() {  # group
         _tmux select-window -t "$wid" < /dev/null || warn "cs: tmux could not select window $wid"
     fi
     info "$group opens in tmux session cs (window $wid). Attach: $(_spawn_attach_hint)"
+}
+
+# cs -group open <member>, which /group open runs in the group's claude:
+# splits one pane for <member> off the group's own pane, the one whose
+# @cs_session option (set on its pane by every cs launch inside tmux) is the
+# group's name, with the command a member's pane of cs <group> --panes runs,
+# started in the member's folder, then tiles that pane's window. Refuses a
+# name that is not on the roster, a member already open, and a group with no
+# pane in tmux; a member cs cannot attach and a split tmux refuses are
+# refused by name too.
+_group_open_pane() {  # member
+    local m="${1:-}" members line found="" pane="" id name folder
+    [ $# -eq 1 ] && [ -n "$m" ] || error "Usage: cs -group open <member>"
+    members=$(_group_members "$_GROUP_DIR") || members=""
+    while IFS= read -r line; do
+        [ "$line" != "$m" ] || found=1
+    done <<< "$members"
+    [ -n "$found" ] || error "cs -group open: $m is not a member of $_GROUP_NAME"
+    ! cs_session_running "$m" || error "$m is already open; no pane for it"
+    command -v "${CS_TMUX_BIN:-tmux}" > /dev/null 2>&1 || error "cs -group open needs tmux"
+    while IFS=' ' read -r id name; do
+        if [ "$name" = "$_GROUP_NAME" ]; then
+            pane="$id"
+            break
+        fi
+    done <<< "$(_tmux list-panes -a -F '#{pane_id} #{@cs_session}' < /dev/null 2> /dev/null || true)"
+    [ -n "$pane" ] \
+        || error "cs -group open: $_GROUP_NAME has no pane in tmux; open the group with cs $_GROUP_NAME --panes"
+    folder=$(_group_member_folder "$m") || error "cs -group open: no pane for $m: $folder"
+    _tmux split-window -d -t "$pane" -c "$folder" "$(_group_member_pane_command "$m")" < /dev/null 2> /dev/null \
+        || error "cs -group open: no pane for $m: tmux split-window failed"
+    _tmux select-layout -t "$pane" tiled < /dev/null \
+        || warn "cs -group open: tmux could not tile the window of pane $pane; its panes keep the sizes they were split at"
+    info "$m opens in a pane beside $_GROUP_NAME"
 }

@@ -58,6 +58,7 @@ _group_link_only_why_open() {  # name
 # cs -group jobs --porcelain   "<id>\037<member>\037<state>\037<last route or ->\037<outcome or ->"
 # cs -group job-send <id>
 # cs -group job-close <id> --as done|failed|abandoned
+# cs -group open <member>      splits a pane for <member> off the group's pane
 # Hidden: the user-only /group skill and the /job skill run it inside the
 # group's session.
 run_group() {
@@ -71,7 +72,8 @@ run_group() {
         job-send) _group_require_current; _job_send "$@" ;;
         jobs) _group_require_current jobs; _job_list "$@" ;;
         job-close) _group_require_current jobs; _job_close_verb "$@" ;;
-        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned" ;;
+        open) _group_require_current; _group_open_pane "$@" ;;
+        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned | open <member>" ;;
     esac
 }
 
