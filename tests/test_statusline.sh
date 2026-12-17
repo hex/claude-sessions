@@ -6054,4 +6054,104 @@ run_test test_quiet_iterm_single_background_sets_the_theme
 run_test test_quiet_iterm_profile_stands_down
 run_test test_quiet_iterm_profile_inside_tmux_needs_an_iterm_client
 
+_marks_setup() {
+    export CLAUDE_SESSION_NAME=marks
+    sid=22222222-2222-4222-8222-222222222222
+    dir="$CS_SESSIONS_ROOT/marks/.cs/local"
+    marks="$dir/context-marks"
+    cache="$HOME/.cache/cs/rotation"
+    mkdir -p "$dir"
+}
+
+_marks_render() {  # percent usage-json
+    printf '{"session_id":"%s","context_window":{"used_percentage":%s,"current_usage":%s}}\n' "$sid" "$1" "$2" |
+        "$BASH" "$SL" >/dev/null
+}
+
+test_marks_render_usage() {
+    _marks_setup || return 1
+    _marks_render 78 '{"input_tokens":2,"cache_creation_input_tokens":8850,"cache_read_input_tokens":304361}' || return 1
+    assert_eq "rotate 313213 168000 228000 328000 400000 $sid
+steps 313213" "$(cat "$marks")" "sum all three token counts" || return 1
+    assert_eq 400000 "$(cat "$cache/last-window")" "last known window" || return 1
+    _marks_render 82 '{"input_tokens":330000}' || return 1
+    assert_eq "forced 330000 168000 228000 328000 400000 $sid
+steps 313213 330000" "$(cat "$marks")" "append a changed reading" || return 1
+}
+
+test_marks_render_steps() {
+    _marks_setup || return 1
+    printf 'ok 115000 - - - - %s\nsteps 100000 101000 103000 106000 110000 115000\n' "$sid" > "$marks"
+    _marks_render 31.9 '{"input_tokens":121000}' || return 1
+    assert_eq "ok 121000 243000 303000 328000 400000 $sid
+steps 100000 101000 103000 106000 110000 115000 121000" "$(cat "$marks")" "use measured growth" || return 1
+    printf 'ok 120000 168000 228000 328000 400000 %s\nsteps 120000\n' "$sid" > "$marks"
+    _marks_render 20 '{"input_tokens":80000}' || return 1
+    assert_eq "ok 80000 168000 228000 328000 400000 $sid
+steps 120000 80000" "$(cat "$marks")" "retain window after compaction" || return 1
+}
+
+test_marks_render_unknown() {
+    _marks_setup || return 1
+    _marks_render 25 '{"input_tokens":100000}' || return 1
+    assert_eq "ok 100000 - - - - $sid
+steps 100000" "$(cat "$marks")" "wait for reliable percentage" || return 1
+    assert_not_exists "$cache/last-window" "no known window" || return 1
+    local i middle=""
+    for ((i=2; i<=31; i++)); do middle="$middle ${i}000"; done
+    printf 'ok 31000 - - - - %s\nsteps 1000%s\n' "$sid" "$middle" > "$marks"
+    _marks_render 8 '{"input_tokens":32000}' || return 1
+    assert_eq "ok 32000 - - - - $sid
+steps$middle 32000" "$(cat "$marks")" "last 31 only" || return 1
+    printf 'ok 32000 168000 228000 328000 400000 other\nsteps 31000 32000\n' > "$marks"
+    _marks_render 8 '{"input_tokens":32000}' || return 1
+    assert_eq "ok 32000 - - - - $sid
+steps 32000" "$(cat "$marks")" "new conversation resets history" || return 1
+}
+
+test_marks_render_cache() {
+    _marks_setup || return 1
+    mkdir -p "$cache"
+    printf '30000\nh 25000\n' > "$cache/400000"
+    _marks_render 78 '{"input_tokens":313213}' || return 1
+    assert_eq "rotate 313213 178000 238000 338000 400000 $sid
+steps 313213" "$(cat "$marks")" "read learned handoff" || return 1
+    rm "$cache/400000"
+    printf 'rotate 313213 168000 228000 328000 400000 %s\nsteps 1 2 313213\n' "$sid" > "$marks"
+    ln "$marks" "$dir/original"
+    _marks_render 78 '{"input_tokens":313213}' || return 1
+    assert_eq "rotate 313213 168000 228000 328000 400000 $sid
+steps 1 2 313213" "$(cat "$marks")" "deduplicate" || return 1
+    [ "$marks" -ef "$dir/original" ] || return 1
+    CS_ROTATE_DISABLE=1 _marks_render 78 '{"input_tokens":313213}' || return 1
+    assert_eq "off 313213 168000 228000 328000 400000 $sid
+steps 1 2 313213" "$(cat "$marks")" "disable at same count" || return 1
+}
+
+test_marks_render_guards() {
+    _marks_setup || return 1
+    local usage='{"input_tokens":313213}'
+    _marks_render 78 null || return 1
+    _marks_render 78 '{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}' || return 1
+    sid='' _marks_render 78 "$usage" || return 1
+    sid='bad/id' _marks_render 78 "$usage" || return 1
+    printf 'claude_session_id: other\n' > "$dir/state"
+    _marks_render 78 "$usage" || return 1
+    : > "$dir/state"
+    mkdir -p "$HOME/.cache/cs/tracked"
+    : > "$HOME/.cache/cs/tracked/marks"
+    _marks_render 78 "$usage" || return 1
+    rm "$HOME/.cache/cs/tracked/marks"
+    unset CLAUDE_SESSION_NAME
+    _marks_render 78 "$usage" || return 1
+    assert_not_exists "$marks" "only a valid lead reading writes marks" || return 1
+    assert_not_exists "$cache/last-window" "ignored renders leave no window" || return 1
+}
+
+run_test test_marks_render_usage
+run_test test_marks_render_steps
+run_test test_marks_render_unknown
+run_test test_marks_render_cache
+run_test test_marks_render_guards
+
 report_results
