@@ -398,7 +398,8 @@ export CS_NO_FUNCTION_HOOKS="1"
 # session, the group's own pane first and a pane for each member that is not
 # open, as cs <group> --panes does. none, the default, opens the group in the
 # terminal you typed in, and cs <group> --no-panes does that for one open.
-# Read when a group opens; a session with no members opens as always.
+# Read when a group opens; a session with no members, an open with --remote,
+# --force, --resume or -finish, and one in a window cs opened open as always.
 export CS_GROUP_PANES="all"
 
 # Override the tmux binary cs -spawn, cs <name> --remote, cs <group> --panes

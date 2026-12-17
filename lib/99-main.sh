@@ -612,6 +612,13 @@ main() {
         [ -z "$force_flag$resume_flag$merge_feature" ] \
             || error "--panes cannot be used with --force, --resume or -finish: the group opens in its own pane of the window, which asks as any open does."
     fi
+    # CS_GROUP_PANES=all makes --panes the default of a plain open alone: an
+    # open with a flag of an open in this terminal, and a launch in a window
+    # cs opened itself (CS_UNATTENDED, read before the launch drops it),
+    # open as with --no-panes, so no flag and no spawn's seed is dropped.
+    if [ -z "$panes_flag" ] && [ -n "$remote_flag$force_flag$resume_flag$merge_feature${CS_UNATTENDED:-}" ]; then
+        panes_flag=off
+    fi
     # Set only on the command _group_open_window gives a group's first pane,
     # and kept from everything this run starts: that run opens the group in
     # its pane instead of building another window.
