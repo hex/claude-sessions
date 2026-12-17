@@ -53,6 +53,7 @@ _group_opens_panes() {  # name, flag (on, off or empty)
             case "$name" in
                 *@*) error "cs $name --panes: $name is a feature; a group is a base session" ;;
             esac
+            is_session_dir "$SESSIONS_ROOT/$name" || error "No such session: $name"
             _group_members "$SESSIONS_ROOT/$name" > /dev/null \
                 || error "cs $name --panes: $name has no members; add one with /group add <member> in $name"
             return 0
