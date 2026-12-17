@@ -3375,6 +3375,25 @@ test_session_start_excludes_session_aliases() {
     session_start_teardown
 }
 
+test_session_start_holds_routing_during_unattended_starts() {
+    session_start_setup
+    local run="$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME" source state context
+    create_sibling_session alpha "Fix the login form"
+    mkdir -p "$run"
+    for source in startup clear compact; do
+        for state in running verifying parked; do
+            printf '%s\n' "$state" > "$run/state"
+            context=$(_routing_context "$source") || return 1
+            if [ "$state" = parked ]; then
+                assert_output_contains "$context" "  alpha: Fix the login form" "$source after parking" || return 1
+            else
+                assert_output_not_contains "$context" "Other Sessions" "$source while $state" || return 1
+            fi
+        done
+    done
+    session_start_teardown
+}
+
 test_session_start_includes_sibling_sessions() {
     session_start_setup
 
@@ -4927,6 +4946,7 @@ run_test test_session_start_lists_twenty_recent_goals
 run_test test_session_start_bounds_other_sessions_words
 run_test test_session_start_reads_only_listed_locks
 run_test test_session_start_excludes_session_aliases
+run_test test_session_start_holds_routing_during_unattended_starts
 run_test test_session_start_includes_sibling_sessions
 run_test test_session_start_excludes_current_session
 run_test test_session_start_sibling_block_mandates_asking
