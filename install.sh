@@ -1739,7 +1739,7 @@ CS_KNOWN_SHA256=(
 CS_PAYLOAD_SHA256=(
     "0acfc4726b77811831f47f92794f39a1088ee52664f84c7a1cfc4cd38c0b65c4  bin/cs"
     "9029840396b3d0f71cb8cdc7ccd43c49be0df3dca20b60da9aff710b5dff889d  bin/cs-secrets"
-    "243e19530721b32b18baa4523d3add362087b5bf4e4ad78a7a5ce1c0ca4c1722  bin/cs-statusline"
+    "c28b98383d92b99e7c17d84a6eda29a741554e98bdfc220ef6b3155553e35bff  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
     "c5f1bc89537b5d417e8be2d1d131f8f240578f10fb6f2753ff099ed964a7e2ed  hooks/cs-shared.sh"
