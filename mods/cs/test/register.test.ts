@@ -864,6 +864,12 @@ test('context marks: the button uses percent without a matching reading', async 
   expect(findButton(await keys())?.props.label).toBe('rotate')
 })
 
+test('context marks: CS_ROTATE_DISABLE hides the fallback rotate button', async () => {
+  envVars.CS_ROTATE_DISABLE = '1'
+  percent = 40
+  expect(await keys()).toBe(HINT_DRAWN)
+})
+
 test('context marks: forced runs once and stamps the lead', async () => {
   percent = 10
   setMarks('forced', 330000)
