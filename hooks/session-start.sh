@@ -1005,8 +1005,9 @@ if [ "$IS_LEAD" = 1 ] && [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ] \
                 }
             ' "${readmes[@]}" 2>/dev/null | jq -Rr '
                 index("\t") as $i |
+                # Include unassigned slots in the Tags block (U+E0000 through U+E007F).
                 .[:$i+1] + (.[$i+1:] |
-                    gsub("[\u0000-\u0008\u000b-\u001f\u007f]"; "") |
+                    gsub("[\u0000-\u0008\u000b-\u001f\u007f\\p{Cf}\udb40\udc00-\udb40\udc7f]"; "") |
                     gsub("[\u0080-\u009f\u2028\u2029]"; " ") | .[:200])
             ' || true
         )
