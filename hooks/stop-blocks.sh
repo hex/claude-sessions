@@ -1614,17 +1614,20 @@ _context_check() {
 # A matching verdict owns the decision. Without one, use the same
 # percentage fallback as the mod. All three rotation blocks quote the
 # reading that triggered the decision, independent of the context breaker.
+# Past the rotate mark a drain carries on until the context breaker would
+# park it, and rotates there instead: a forced mark can sit above
+# CS_QUEUE_MAX_CTX, so waiting for it could park a run that can rotate.
 # Either way rotation needs a conversation id to tell the fresh conversation
 # by, this conversation not declined, and the wake after /clear not turned
 # off (CS_NO_ROTATION_WAKE, read as session-start.sh reads it), without which
 # nothing starts the fresh conversation and the drain would wait behind its
 # own rotation.
 _rotation_allowed() {
-    local verdict c _hu _ro forced _win sid="" extra
+    local verdict c _hu rotate forced _win sid="" extra
     [ "${CS_ROTATE_DISABLE:-}" != 1 ] && [ -n "$SESSION_ID" ] &&
         [ -z "${CS_NO_ROTATION_WAKE:-}" ] && ! _rotation_declined || return 1
     if [ -f "$LOCAL/context-marks" ] &&
-        { read -r verdict c _hu _ro forced _win sid extra 2>/dev/null < "$LOCAL/context-marks" || [ -n "$sid" ]; } &&
+        { read -r verdict c _hu rotate forced _win sid extra 2>/dev/null < "$LOCAL/context-marks" || [ -n "$sid" ]; } &&
         [ -z "$extra" ] && [ "$sid" = "$SESSION_ID" ] && [[ $c =~ ^[0-9]+$ ]]; then
         case "$verdict" in
             forced)
@@ -1634,7 +1637,15 @@ _rotation_allowed() {
                 fi
                 return 0
                 ;;
-            ok|off|heads-up|rotate) return 1 ;;
+            rotate)
+                _context_check > /dev/null || return 1
+                ROTATION_CONTEXT="context is at $((10#$c / 1000))k tokens"
+                if [[ $rotate =~ ^[0-9]+$ ]]; then
+                    ROTATION_CONTEXT="$ROTATION_CONTEXT (rotate mark $((10#$rotate / 1000))k)"
+                fi
+                return 0
+                ;;
+            ok|off|heads-up) return 1 ;;
         esac
     fi
     CTX=$(_ctx_reading)
