@@ -25,6 +25,19 @@ _group_member_pane_command() {  # member
     printf '%s %s --resume' "$(_group_pane_prefix CS_UNATTENDED=1)" "$(_sq "$1")"
 }
 
+# A detached window can still have room in its other panes when the
+# target has become too short. Redistribute that space and try once more.
+_group_split_member() {  # target, folder, member
+    local target="$1" reason
+    set -- -d -t "$1" -c "$2" "$(_group_member_pane_command "$3")"
+    reason=$(_tmux split-window "$@" < /dev/null 2>&1) && return 0
+    if [[ "$reason" == *"no space for "*pane* ]] && _tmux select-layout -t "$target" tiled < /dev/null > /dev/null; then
+        reason=$(_tmux split-window "$@" < /dev/null 2>&1) && return 0
+    fi
+    printf 'tmux split-window failed%s' "${reason:+: $reason}"
+    return 1
+}
+
 # Whether this open of <name> builds a group's window: --panes (on) says yes
 # and refuses a session that is no group, --no-panes (off) says no, and with
 # neither CS_GROUP_PANES does, all for yes and none (its default) for no. A
@@ -65,7 +78,7 @@ _group_opens_panes() {  # name, flag (on, off or empty)
 # follows the splits. Inside tmux the window is then selected. cs never sends
 # keys to a pane.
 _group_open_window() {  # group
-    local group="$1" pid members m folder wid
+    local group="$1" pid members m folder wid reason
     pid=$(live_lock_pid "$SESSIONS_ROOT/$group/.cs")
     [ -z "$pid" ] \
         || error "Session $group is live (PID $pid); cs $group --panes opens only a group that is not live. Close it first."
@@ -84,8 +97,7 @@ _group_open_window() {  # group
             warn "cs: no pane for $m: $folder"
             continue
         fi
-        _tmux split-window -d -t "$wid" -c "$folder" "$(_group_member_pane_command "$m")" < /dev/null 2> /dev/null \
-            || warn "cs: no pane for $m: tmux split-window failed"
+        reason=$(_group_split_member "$wid" "$folder" "$m") || warn "cs: no pane for $m: $reason"
     done 3<<< "$members"
     _tmux select-layout -t "$wid" tiled < /dev/null \
         || warn "cs: tmux could not tile window $wid; its panes keep the sizes they were split at"
@@ -104,7 +116,7 @@ _group_open_window() {  # group
 # pane in tmux; a member cs cannot attach and a split tmux refuses are
 # refused by name too.
 _group_open_pane() {  # member
-    local m="${1:-}" members line found="" pane="" id name folder
+    local m="${1:-}" members line found="" pane="" id name folder reason
     [ $# -eq 1 ] && [ -n "$m" ] || error "Usage: cs -group open <member>"
     members=$(_group_members "$_GROUP_DIR") || members=""
     while IFS= read -r line; do
@@ -122,8 +134,7 @@ _group_open_pane() {  # member
     [ -n "$pane" ] \
         || error "cs -group open: $_GROUP_NAME has no pane in tmux; open the group with cs $_GROUP_NAME --panes"
     folder=$(_group_member_folder "$m") || error "cs -group open: no pane for $m: $folder"
-    _tmux split-window -d -t "$pane" -c "$folder" "$(_group_member_pane_command "$m")" < /dev/null 2> /dev/null \
-        || error "cs -group open: no pane for $m: tmux split-window failed"
+    reason=$(_group_split_member "$pane" "$folder" "$m") || error "cs -group open: no pane for $m: $reason"
     _tmux select-layout -t "$pane" tiled < /dev/null \
         || warn "cs -group open: tmux could not tile the window of pane $pane; its panes keep the sizes they were split at"
     info "$m opens in a pane beside $_GROUP_NAME"
