@@ -951,31 +951,38 @@ fi
 SESSIONS_ROOT="${CS_SESSIONS_ROOT:-$HOME/.claude-sessions}"
 if [ "$IS_LEAD" = 1 ] && [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ]; then
     _NL=$'\n'
-    SIBLINGS=""
-    SIBLING_COUNT=0
+    # Take the newest log for each base. A session can have both log
+    # layouts during migration. Sessions without a log follow in name order.
+    readmes=()
     seen_siblings=""
-    # Logs first, then sessions without logs in name order.
-    while IFS= read -r log_file; do
-        sibling_dir=${log_file%/.cs/*}
-        [ -d "$sibling_dir/.cs" ] || continue
-        sibling_name=$(basename "$sibling_dir")
+    while IFS= read -r path; do
+        sibling_dir=${path%/.cs/*}
+        sibling_name=${sibling_dir##*/}
         case "$sibling_name" in *@*|"${CLAUDE_SESSION_NAME%%@*}") continue ;; esac
-        [ ! -f "$sibling_dir/.cs/archived" ] || continue
-        if [ -L "$sibling_dir/.cs/private" ] || [ -e "$sibling_dir/.cs/private" ]; then continue; fi
-        # The glob lists both .cs/local/ and .cs/logs/ logs, so a session
-        # mid-migration (both present) surfaces twice — skip repeats.
         case " $seen_siblings " in *" $sibling_name "*) continue ;; esac
         seen_siblings="$seen_siblings $sibling_name"
-        sibling_obj=$(sed -n '/^## Objective/,/^## /{/^## Objective/d;/^## /d;/^[[:space:]]*$/d;p;}' "$sibling_dir/.cs/README.md" 2>/dev/null | head -1 || true)
-        [ -z "$sibling_obj" ] && continue
-        [[ "$sibling_obj" == "["*"]" ]] && continue
-        SIBLINGS="${SIBLINGS}  ${sibling_name}: ${sibling_obj}${_NL}"
-        SIBLING_COUNT=$((SIBLING_COUNT + 1))
-        [ "$SIBLING_COUNT" -ge 5 ] && break
+        if [ -L "$sibling_dir/.cs/private" ] || [ -e "$sibling_dir/.cs/private" ]; then continue; fi
+        [ ! -f "$sibling_dir/.cs/archived" ] || continue
+        readme="$sibling_dir/.cs/README.md"
+        [ -f "$readme" ] && [ -r "$readme" ] && [ ! -L "$readme" ] || continue
+        readmes+=("$readme")
     done < <(
-        ls -t "$SESSIONS_ROOT"/*/.cs/local/session.log "$SESSIONS_ROOT"/*/.cs/logs/session.log 2>/dev/null || true
+        ls -td "$SESSIONS_ROOT"/*/.cs/local/session.log "$SESSIONS_ROOT"/*/.cs/logs/session.log 2>/dev/null || true
         printf '%s\n' "$SESSIONS_ROOT"/*/.cs/README.md
     )
+    SIBLINGS=""
+    if [ "${#readmes[@]}" -gt 0 ]; then
+        SIBLINGS=$(awk '
+            FNR == 1 { objective = done = 0 }
+            /^## / { objective = /^## Objective/; next }
+            objective && !done && /[^[:space:]]/ {
+                done = 1
+                if (/^[[:space:]]*\[.*\][[:space:]]*$/) next
+                n = split(FILENAME, parts, "/")
+                print "  " parts[n-2] ": " $0
+            }
+        ' "${readmes[@]}" 2>/dev/null || true)
+    fi
     if [ -n "$SIBLINGS" ]; then
         # The send form is spelled out rather than named. Inbound mail is
         # already pushed here on every prompt by scope-prompt.sh's digest;
@@ -984,7 +991,7 @@ if [ "$IS_LEAD" = 1 ] && [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ]; then
         # supplying it, which costs a help call every time it is used. This
         # block is already conditional on siblings existing, so it appears
         # exactly when there is somewhere to send to.
-        ROUTING="Other Sessions — when a request substantially matches one of these objectives, not merely its vocabulary, ask via AskUserQuestion whether to hand it over before starting the work here. Offer both: do it here, or send it there. Be picky, the way the wrap-up cue is: a request that only brushes a sibling's subject belongs here, and a prompt that fires on every overlap becomes the block nobody reads.${_NL}${SIBLINGS}To hand one a task or note: cs -msg <session> \"<body>\"${_NL}Add --kind notify|task|text|result (default text; a task waits in that session's mailbox until its user accepts it with cs -queue accept <id>).${_NL}"
+        ROUTING="Other Sessions — when a request substantially matches one of these objectives, not merely its vocabulary, ask via AskUserQuestion whether to hand it over before starting the work here. Offer both: do it here, or send it there. Be picky, the way the wrap-up cue is: a request that only brushes a sibling's subject belongs here, and a prompt that fires on every overlap becomes the block nobody reads.${_NL}${SIBLINGS}${_NL}To hand one a task or note: cs -msg <session> \"<body>\"${_NL}Add --kind notify|task|text|result (default text; a task waits in that session's mailbox until its user accepts it with cs -queue accept <id>).${_NL}"
         CONTEXT="${CONTEXT}
 
 $(printf '%s' "$ROUTING" | env LC_ALL=C tr -d '\000-\010\013-\037\177')"
