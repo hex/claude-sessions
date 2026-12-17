@@ -341,6 +341,47 @@ test_launch_dir_names_a_group_only_when_it_opens_here() {
     assert_not_exists "$TEST_TMPDIR/argv" "and starts no claude" || return 1
 }
 
+# /group open <member> runs cs -group open <member> in the group's claude. It
+# finds the group's pane by the @cs_session option a cs launch sets on its
+# pane, an exact match, splits one pane there for the member with the
+# command a member's pane of cs <group> --panes runs, started in the
+# member's folder, and tiles that window.
+test_group_open_splits_one_pane_beside_the_groups_pane() {
+    local out rc=0
+    _studio_with game art || return 1
+    printf '%s\n' '%1 other' '%2 studios' '%4 studio' '%7 ' > "$FAKE_TMUX_DIR/panes"
+    out=$(_in_group studio open game 2>&1) || rc=$?
+    assert_eq "0|game opens in a pane beside studio" "$rc|$out" "the member's pane is split" || return 1
+    assert_eq "$(_call list-panes -a -F '#{pane_id} #{@cs_session}'
+        _call split-window -d -t %4 -c "$CS_SESSIONS_ROOT/game" "$(_member_pane_command game)"
+        _call select-layout -t %4 tiled)" "$(cat "$FAKE_TMUX_DIR/log")" \
+        "one split off the group's own pane, then its window tiled" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "no claude started in the caller" || return 1
+}
+
+# cs -group open refuses, saying why, a name that is not on the roster, a
+# member already open, and a group with no pane in tmux, and splits nothing.
+test_group_open_refuses_a_stranger_an_open_member_and_a_group_without_a_pane() {
+    local out rc
+    _studio_with game || return 1
+    create_test_session art > /dev/null
+    printf '%s\n' '%4 studio' > "$FAKE_TMUX_DIR/panes"
+    rc=0; out=$(_in_group studio open 2>&1) || rc=$?
+    assert_eq "1|Error: Usage: cs -group open <member>" "$rc|$out" "no member named" || return 1
+    rc=0; out=$(_in_group studio open art 2>&1) || rc=$?
+    assert_eq "1|Error: cs -group open: art is not a member of studio" "$rc|$out" "not on the roster" || return 1
+    printf '%s\n' "claude --name game" > "$TEST_TMPDIR/ps-lines"
+    rc=0; out=$(_in_group studio open game 2>&1) || rc=$?
+    assert_eq "1|Error: game is already open; no pane for it" "$rc|$out" "the member is open" || return 1
+    : > "$TEST_TMPDIR/ps-lines"
+    printf '%s\n' '%1 other' '%2 studios' > "$FAKE_TMUX_DIR/panes"
+    rc=0; out=$(_in_group studio open game 2>&1) || rc=$?
+    assert_eq "1|Error: cs -group open: studio has no pane in tmux; open the group with cs studio --panes" "$rc|$out" \
+        "no pane carries the group's name" || return 1
+    assert_eq "$(_call list-panes -a -F '#{pane_id} #{@cs_session}')" "$(cat "$FAKE_TMUX_DIR/log")" \
+        "only the last refusal asked tmux, and nothing was split" || return 1
+}
+
 # Real tmux on a private server, so the developer's own server is never
 # touched. TMPDIR is the test's own directory, which teardown removes: tmux
 # keeps it for the panes, and the window titles take lock files under it.
@@ -412,6 +453,8 @@ run_test test_panes_inside_tmux_select_the_window
 run_test test_the_pane_commands_open_the_group_once_and_keep_a_failed_member_open_readable
 run_test test_panes_refuse_what_is_no_group
 run_test test_launch_dir_names_a_group_only_when_it_opens_here
+run_test test_group_open_splits_one_pane_beside_the_groups_pane
+run_test test_group_open_refuses_a_stranger_an_open_member_and_a_group_without_a_pane
 run_test test_panes_in_real_tmux_make_one_window_with_a_pane_per_member
 
 report_results
