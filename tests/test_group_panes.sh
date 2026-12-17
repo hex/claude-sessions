@@ -357,6 +357,14 @@ STUB
     assert_eq "--add-dir=$CS_SESSIONS_ROOT/game" "$(sed -n 1p "$TEST_TMPDIR/argv")" "the group opened in its pane" || return 1
 }
 
+test_panes_refuse_a_missing_session() {
+    local rc=0 out
+    out=$("$CS_BIN" nosuch --panes < /dev/null 2>&1) || rc=$?
+    assert_eq "1|Error: No such session: nosuch" "$rc|$out" "a missing session gets the usual refusal" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/nosuch" "the open created no session" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "the open made no tmux call" || return 1
+}
+
 # --panes opens a group: a session with no members, a feature, --remote,
 # --no-panes and the flags of an open in this terminal are refused by name
 # before anything opens.
@@ -525,6 +533,7 @@ run_test test_the_setting_leaves_an_open_with_its_own_flags_or_in_a_window_cs_op
 run_test test_panes_inside_tmux_select_the_window
 run_test test_the_pane_commands_open_the_group_once_and_keep_a_failed_member_open_readable
 run_test test_group_pane_survives_an_update
+run_test test_panes_refuse_a_missing_session
 run_test test_panes_refuse_what_is_no_group
 run_test test_launch_dir_names_a_group_only_when_it_opens_here
 run_test test_group_open_splits_one_pane_beside_the_groups_pane
