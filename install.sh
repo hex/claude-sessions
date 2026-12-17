@@ -1742,7 +1742,7 @@ CS_PAYLOAD_SHA256=(
     "243e19530721b32b18baa4523d3add362087b5bf4e4ad78a7a5ce1c0ca4c1722  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "334f92abd9da57df4e92d053a348f55300fecd94ebbbd69ba9b157f5ef498749  hooks/cs-shared.sh"
+    "c5f1bc89537b5d417e8be2d1d131f8f240578f10fb6f2753ff099ed964a7e2ed  hooks/cs-shared.sh"
     "cb179511fb3e295bbbee8c3706066e51ea4ec2025bc40db9bdbdaf7d0a076565  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "a211c66c4e84e38230eeec676e0a473e275438616f416254f256e9f8fcd29465  hooks/memory-index-guard.sh"
