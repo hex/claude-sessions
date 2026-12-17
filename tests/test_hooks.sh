@@ -3317,6 +3317,20 @@ test_session_start_lists_twenty_recent_goals() {
     session_start_teardown
 }
 
+test_session_start_bounds_other_sessions_words() {
+    session_start_setup
+    local context goal expected
+    goal=$(printf '界%.0s' {1..288})
+    create_sibling_session alpha $'\033[31m\302\233A\302\205B\342\200\250C\342\200\251'"$goal"
+    create_sibling_session "bad name" "Do not list this"
+    context=$(LC_ALL=C _routing_context startup)
+    expected="  alpha: [31m A B C $(printf '界%.0s' {1..189})"
+    assert_eq "$expected" "$(grep '^  alpha:' <<< "$context")" "Keep 200 clean characters of the goal" || return 1
+    assert_output_not_contains "$context" "Do not list this" "Skip names that need rewriting" || return 1
+    assert_eq "End of other sessions' words." "$(grep -A1 '^  alpha:' <<< "$context" | tail -1)" "Close the data after the last goal" || return 1
+    session_start_teardown
+}
+
 test_session_start_includes_sibling_sessions() {
     session_start_setup
 
@@ -4866,6 +4880,7 @@ run_test test_session_start_frames_other_sessions_as_data
 run_test test_session_start_offers_to_open_other_sessions
 run_test test_session_start_other_sessions_switch
 run_test test_session_start_lists_twenty_recent_goals
+run_test test_session_start_bounds_other_sessions_words
 run_test test_session_start_includes_sibling_sessions
 run_test test_session_start_excludes_current_session
 run_test test_session_start_sibling_block_mandates_asking
