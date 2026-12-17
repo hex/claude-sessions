@@ -52,172 +52,173 @@ _CS_LOCAL_NAMES='
  _fresh_default _handoff_default _handoff_dir _has_brief _hf _i _items _known
  _legacy_color _legacy_uuid _line _lineno _mark _marker _marker_dir _mod_withheld
  _n _name _new_color _newest _nf _now _origin _over
- _pad _payload _proj _qdir _queued _resume_default _row _seed
- _seed_has_job _seed_job _seed_taken _seed_token _seg_ctx _seg_secrets _self_dir _shown
- _shown_spawner _shown_tasks _skipped _spawn_token _spawner _state _t _tab
- _take_rec _tasks _transcript _unattended _work a abandoned above
- accept_head accept_shared account_word action active actor actor_raw actor_slug
- actual actual_sha added adds_only adopt_objective adopt_proj adopt_uuid adopted
- advice after again age age_bin age_dir age_err age_output
- age_state_left age_stderr age_tmp agent ahead alias aliases all
- all_flag allow_unsigned allowed ancestor answer answer_file any apart_out
- apart_status append arch arch_dir arch_root archive archived_kb archived_only
- arg args arm artifacts_dir as aside ask asked
- asker asset assume_yes at attempt attempts attrs avail
- b b4 b64 back backend_line backup bad_record bar_idx
- bar_w bare_value bars base base_branch base_dir base_dirty base_head
- base_index base_name bash_completion_dir beat before began behind below
- bg bin bin_mode bin_mode_from blanks blob blocked blocks
- body bookkeeping bound branch brew brief brief_kept broken
- bucket budget build by_hand byte bytes c cache
- cache_dir cache_fresh cache_time cached_version caller cand candidate candidate_file
- candidates cap capability capl capr caps caps_file capsgr
- captured card_w carried carried_paths carries cc5 cdir cells
- certified cfg ch chains changed changelog changes char
- chars check checked checkout checkpoint_path checkpoints_dir checksumfile child
- chipbg chipfg choice chunk chunk_rel chunk_tmp ci_green claim
- claim_file claim_rc claims classic claude_dir claude_links_dir claude_local claude_md
- claude_md_p9 claude_name claude_session_color claude_session_id clean cleanup close closed
- cmd code codes collisions color color_arg colours cols
- commands commands_bound commands_dir commit commits common compact compact_body
- complete config confirm confirmed conflict conflicts consent consent_file
- container content control_mode copied copy count counts create_confirmed
- create_status created created_date creds crit critbg critchip critfg
- cs cs_base cs_bin cs_own csi ctop ctx ctx_crit
- ctx_heat ctx_pct ctx_warn cur current cut cwd cwds
- d d_real dangling dark dash data day_dir dead
- deadline declined decrypted default_name deferred delete_files delete_flag delete_source
- deleted deleted_count deleted_path delivered denies deny deploy_root deployed
- deployed_version depth derived desc dest dest_dev dest_space destination
- diagrams_off die differing digest digits dim_esc dir dir_p
- direct dirs dirt disabled_all disc disc_body discard dispatch
- dispatcher do_redact dog done_len drifted drop drop_age_state dry_run
- dst dstlog due_at dump e earlier edits effect
- elapsed empty enc_dir enc_output enc_tmp encoded_path encrypt_to encrypted
- encryption_keys end endopts entries entry entry_real entry_seen env_count
- ep epoch err esc escaped escaping event everywhere
- ex except exclude exclude_note excluded existing existing_canon existing_content
- existing_link existing_name expected expected_sha exps ext extra f
- f1 f2 f3 f4 fable fact facts facts_kept
- failed fails family feat feature feature_index features fenced
- fenced_job fetch fetched ff ff_err ff_status fields file
- file_had_secrets file_slug filename filepath files files_updated fill filled
- fillsgr filter finder fingerprint first first_head_line first_line first_sentinel
- fiveh fixed fixed_bytes flag flagged fmt fname fold
- fold_date folded folder folders force force_flag force_word forced
- foreign foreign_line foreign_listing fork format formatted found free
- from from_remote from_version fs full_cache g g4 ga
- gap gaps gate gate_dirt gate_head gate_skipped gating gdir
- gen generation gh_status gid git_cmd git_dir git_head git_raw
- git_slug git_status_lines gitdir gitignore gitlinks given glob glob_was_off
- glyph gold_esc gone got grace group group_gone group_rc
- gtop guard h h1 h2 h3 had_e had_recipients
- handoff handoff_arg have havepat hdr head head_branch head_end
- head_ok head_text header headings healthy held held_at held_by
- helper here hex hidden hidden_archived hits holder home_p
- hook hook_dir hooks_count hooks_dir hooks_parent_dir hops host hosts
- how i icon id id_file ident identity identity_args
- ids idx ignored import_dest import_notice import_record imported in5
- in_l in_sum inbox inchip include_archived incoming indent index
- index_ok indicator_len info_dir initial_scan ink inner input input_dir
- inputs inq inside install_dir installed installer is_lib is_new
- is_upgrade island iso item item_ended items j job
- jobdir jobs join joined json k kc_new kc_old
- keep kept kept_hup kept_int kept_term key key_body key_type
- keydir keygen keygen_notes keys kib kind known l
- label lacks landed landing last launch launch_argv launch_dir_only
- launch_prompt launch_unattended layout lead leaf leave left leftover
- legacy len letter level lib light limit line
- line1 line2 line_digest line_max line_path lineno lines lines_read
- lines_to_append link linked links list listed listing literal
- live live_pid live_sessions local_entry local_md local_owned local_path lock
- lock_file lock_meta lock_pid lock_rc lock_session lock_why locked log
- log_dir log_file log_files log_mtimes logdir logged logged_files long_valued
- longer lost lower lum m m1 m2 m3
- machine_id made made_cs made_info made_local mail_secs maildir mailed
- major malformed managed manager mark marked marker marks
- matches max max_5h max_attempts max_ctx max_fail max_len mb
- mcps_count mdir measure mem mem_dir member member_id members
- memo memory_path merge merge_feature merge_kick merge_status merged merged_names
- meta meta_dir meta_real metas mid migrated mine minor
- misplaced missing mlabel mnt mod mod_file mod_srcs mode
- model modified more mounted move_rc moved moves msg
- mtime mutex n n1 n2 n_after n_differing n_done
- n_inbox n_items n_merged n_open n_parked name named names
- namespace narrative nc_esc nclaims near need nested new
- new_age new_canon new_content new_enc new_json new_uuid new_version newer
- newest newline next nl no_create_question no_hooks no_lock non_exec
- nonce not_integrated not_offered not_offered_file not_open not_utf8 note notes
- notes_cache notes_kept notice noun now now_kb nowref nsum
- nver o occupied off offers_worktree offset oid old
- old_age old_enc old_head old_ifs old_memory_dir old_tools old_tree old_uuid
- one op open opened order org origin origin_file
- original_backend orphan orphans os other other_top others ours
- out out5 out_l out_sum outcome output outside over
- overwrites own own_key own_part own_rest owned_dir owner owns_base
- p pad pad_len padding page pair pane parent
- parent_proj parents parsed part password past_frontmatter path paths
- paths_check pattern patterns payload pb pct peer peer_writes
- peers pending pending_handoff pending_ver perms_count person phys pid
- pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders plain
- plan platform porcelain pos pq pre prefix prefix_real
- present preserved prev prev_org prior prior_binding prior_color private
- probe probe_rc probe_status prog program proj proj_dir project
- prompt prompted prune ps_out pubfile public_handoff publication_lock published
- purge_err purge_rc qdir qualified query question queued quoted
- r r4 ra ran raw rc rc_file read_kc
- readable reading readme real real_dir real_path real_pwd real_root
- real_target reason reasons rec recipient_args recipient_digest recipients_dir record
- record_path recorded records redact_keys redact_values ref references refs
- refusal refuse refused regenerable registered rel relative releases_url
- relpath rem remaining remedy remote remote_flag remote_in_window remote_mode
- remote_version remove remove_err removed repair reply reply_parent reply_thread
- repo repo_name rerun reset reset_epoch resolved response rest
- restore result results resume resume_flag resume_id retired revocation_args
- rewrite rewritten rg rgb rgbs role root root_known
- root_p root_seen roots roster rot_id rotations rounds route
- row rows rpath rule rules run runs s
- said salt salt_tmp same saved sb scope script
- script_dir scrub sdir sealed search_files search_globs sec second
- secret_count secret_counts secret_indicator secret_word secrets secrets_json secrets_script secs
- section sections seed seen seen_names seen_vars seg segments
- segs selected self self_bin sender sent sentence sep
- seq service service_word session session_color session_dir session_link session_name
- session_real session_reals sessions sessions_root set sets settings settings_file
- settings_lock settled sha sha7 shadow_sha shared shell shell_config
- shift should_store shown sid sig_tmp since size sizes
- skill skills_dir skip skipped slabel slrc slug snap
- snapshot snapshot_dir sorted source source_backend sources space span
- spare spawn spawn_dir spawn_kick spawner spec spelled spid
- split split_line sq src src_dev src_space src_version srclog
- srv stage staged staging stale stale_record stalls stamp
- stamped start start5 started startgone startref startw state
- state_file statements states status status_icon status_text statuses stayed
- staying stem step stop stops store store_real stored
- stored_names strip_name stripped stuck sub subbin subfolder submodules
- subrc suffix sum sums switched system sz t
- tab table tag tag_filter tags tail taken taker
- tampered tarball target target_backend target_dir target_files targets task
- task_branch task_count tasks text them theme thread through
- tid tier timeline timeline_branch timeline_file timeout timer tip
- tips_rc title tmp tmpdir to todo tok token
- token_id tokens toks tool tools top total tracked
- tracked_tree_is_ours trailers transcript transcripts trash_cmd trash_err trash_paths trashed
- tree tries trimmed trip trusted try ts tty
- tui_bin tui_flags tui_output typed unattended unchanged uncopied unpinned
- unpinned_files unread unreadable unresolved unruled unsigned untargeted until
- untracked untracked_count untracked_listing untrusted unusable_age up update_arg update_cache_dir
- updated upper upto url usage use_age used user
- users_copies utf8_rc uuid v v1 v2 val value
- value_max valued var var_name vault vault_locked ver verb
- verdict version via via_tmux w w1 w2 w3
- w5 wait waited wakes want warn was weight
- what when where wholesale why width window with_sig
- within witness witness_file wk woke word words wrap_w
- wrc writer writes written wt wt_base wt_base_dir wt_base_name
- wt_branch wt_common wt_count wt_dir wt_dirty wt_json wt_listing wt_name
- wt_real wt_root wt_shown wt_task wt_them wt_top wt_untracked x
- xy y y1 y2 yes zsh_completion_dirs zsh_dir
+ _pad _payload _proj _qdir _queued _resume_default _retire_git_locale _row
+ _seed _seed_has_job _seed_job _seed_taken _seed_token _seg_ctx _seg_secrets _self_dir
+ _shown _shown_spawner _shown_tasks _skipped _spawn_token _spawner _state _t
+ _tab _take_rec _tasks _transcript _unattended _work a abandoned
+ above accept_head accept_shared account_word action active actor actor_raw
+ actor_slug actual actual_sha added adds_only adopt_objective adopt_proj adopt_uuid
+ adopted advice after again age age_bin age_dir age_err
+ age_output age_state_left age_stderr age_tmp agent ahead alias aliases
+ all all_flag allow_unsigned allowed ancestor answer answer_file any
+ apart_out apart_status append arch arch_dir arch_root archive archived_kb
+ archived_only arg args arm artifacts_dir as aside ask
+ asked asker asset assume_yes at attempt attempts attrs
+ avail b b4 b64 back backend_line backup bad_record
+ bar_idx bar_w bare_value bars base base_branch base_dir base_dirty
+ base_head base_index base_name bash_completion_dir beat before began behind
+ below bg bin bin_mode bin_mode_from blanks blob blocked
+ blocks body bookkeeping bound branch brew brief brief_kept
+ broken bucket budget build by_hand byte bytes c
+ cache cache_dir cache_fresh cache_time cached_version caller cand candidate
+ candidate_file candidates cap capability capl capr caps caps_file
+ capsgr captured card_w carried carried_paths carries cc5 cdir
+ cells certified cfg ch chains changed changelog changes
+ char chars check checked checkout checkpoint_path checkpoints_dir checksumfile
+ child chipbg chipfg choice chunk chunk_rel chunk_tmp ci_green
+ claim claim_file claim_rc claims classic claude_dir claude_links_dir claude_local
+ claude_md claude_md_p9 claude_name claude_session_color claude_session_id clean cleanup close
+ closed cmd code codes collisions color color_arg colours
+ cols commands commands_bound commands_dir commit commits common compact
+ compact_body complete config confirm confirmed conflict conflicts consent
+ consent_file container content control_mode copied copy count counts
+ create_confirmed create_status created created_date creds crit critbg critchip
+ critfg cs cs_base cs_bin cs_own csi ctop ctx
+ ctx_crit ctx_heat ctx_pct ctx_warn cur current cut cwd
+ cwds d d_real dangling dark dash data day_dir
+ dead deadline declined decrypted default_name deferred delete_files delete_flag
+ delete_source deleted deleted_count deleted_path delivered denies deny deploy_root
+ deployed deployed_version depth derived desc dest dest_dev dest_space
+ destination diagrams_off die differing digest digits dim_esc dir
+ dir_p direct dirs dirt disabled_all disc disc_body discard
+ dispatch dispatcher do_redact dog done_len dotgit drifted drop
+ drop_age_state dry_run dst dstlog due_at dump e earlier
+ edits effect elapsed empty enc_dir enc_output enc_tmp encoded_path
+ encrypt_to encrypted encryption_keys end endopts entries entry entry_real
+ entry_seen env_count ep epoch err esc escaped escaping
+ event everywhere ex except exclude exclude_note excluded existing
+ existing_canon existing_content existing_link existing_name expected expected_sha exps ext
+ extra f f1 f2 f3 f4 fable fact
+ facts facts_kept failed fails family feat feature feature_index
+ features fenced fenced_job fetch fetched ff ff_err ff_status
+ fields file file_had_secrets file_slug filename filepath files files_updated
+ fill filled fillsgr filter finder fingerprint first first_head_line
+ first_line first_sentinel fiveh fixed fixed_bytes flag flagged fmt
+ fname fold fold_date folded folder folders force force_flag
+ force_word forced foreign foreign_line foreign_listing fork format formatted
+ found free from from_remote from_version fs full_cache g
+ g4 ga gap gaps gate gate_dirt gate_head gate_skipped
+ gating gdir gen generation gh_status gid git_cmd git_dir
+ git_head git_raw git_slug git_status_lines gitdir gitignore gitlinks given
+ glob glob_was_off glyph gold_esc gone got grace group
+ group_gone group_rc gtop guard h h1 h2 h3
+ had_e had_recipients handoff handoff_arg have havepat hdr head
+ head_branch head_end head_ok head_text header headings healthy held
+ held_at held_by helper here hex hidden hidden_archived hits
+ holder home_p hook hook_dir hooks_count hooks_dir hooks_parent_dir hops
+ host hosts how i icon id id_file ident
+ identity identity_args ids idx ignored import_dest import_notice import_record
+ imported in5 in_l in_sum inbox inchip include_archived incoming
+ indent index index_ok indicator_len info_dir initial_scan ink inner
+ input input_dir inputs inq inside install_dir installed installer
+ is_lib is_new is_upgrade island iso item item_ended items
+ j job jobdir jobs join joined json k
+ kc_new kc_old keep kept kept_hup kept_int kept_term key
+ key_body key_type keydir keygen keygen_notes keys kib kind
+ known l label lacks landed landing last launch
+ launch_argv launch_dir_only launch_prompt launch_unattended layout lead leaf leave
+ left leftover legacy len letter level lib light
+ limit line line1 line2 line_digest line_max line_path lineno
+ lines lines_read lines_to_append link linked links list listed
+ listing literal live live_pid live_sessions local_entry local_md local_owned
+ local_path lock lock_file lock_meta lock_pid lock_rc lock_session lock_why
+ locked log log_dir log_file log_files log_mtimes logdir logged
+ logged_files logrel long_valued longer lost lower lum m
+ m1 m2 m3 machine_id made made_cs made_info made_local
+ mail_secs maildir mailed major malformed managed manager mark
+ marked marker marks matches max max_5h max_attempts max_ctx
+ max_fail max_len mb mcps_count mdir measure mem mem_dir
+ member member_id members memo memory_path merge merge_feature merge_kick
+ merge_status merged merged_names meta meta_dir meta_real metas mid
+ migrated mine minor misplaced missing mlabel mnt mod
+ mod_file mod_srcs mode model modified more mounted move_rc
+ moved moves msg mtime mutex n n1 n2
+ n_after n_differing n_done n_inbox n_items n_merged n_open n_parked
+ name named names namespace narrative narratives nc_esc nclaims
+ near need nested new new_age new_canon new_content new_enc
+ new_json new_uuid new_version newer newest newline next nl
+ no_create_question no_hooks no_lock non_exec nonce not_integrated not_offered not_offered_file
+ not_open not_utf8 note notes notes_cache notes_kept notice noun
+ now now_kb nowref nsum nver o occupied off
+ offers_worktree offset oid old old_age old_enc old_head old_ifs
+ old_memory_dir old_tools old_tree old_uuid one op open opened
+ order org origin origin_file original_backend orphan orphans os
+ other other_top others ours out out5 out_l out_sum
+ outcome output outside over overwrites own own_key own_part
+ own_rest owned_dir owner owns_base p pad pad_len padding
+ page pair pane parent parent_proj parents parsed part
+ password past_frontmatter path paths paths_check pattern patterns payload
+ pb pct peer peer_writes peers pending pending_handoff pending_ver
+ perms_count person phys pid pidlist pinned pinned_keys placeholder_bytes
+ placeholder_fill placeholder_open placeholders plain plan platform pointer porcelain
+ pos pq pre prefix prefix_real present preserved prev
+ prev_org prior prior_binding prior_color private probe probe_rc probe_status
+ prog program proj proj_dir project prompt prompted prune
+ ps_out pubfile public_handoff publication_lock published purge_err purge_rc qdir
+ qualified query question queued quoted r r4 ra
+ ran raw rc rc_file read_kc readable reading readme
+ real real_dir real_path real_pwd real_root real_target reason reasons
+ rec recipient_args recipient_digest recipients_dir record record_path recorded records
+ redact_keys redact_values ref references refs refusal refuse refused
+ regenerable registered rel relative releases_url relpath rem remaining
+ remedy remote remote_flag remote_in_window remote_mode remote_version remove remove_err
+ removed repair reply reply_parent reply_thread repo repo_name rerun
+ reset reset_epoch resolved response rest restore result results
+ resume resume_flag resume_id retired revocation_args rewrite rewritten rg
+ rgb rgbs role root root_known root_p root_seen roots
+ roster rot_id rotations rounds route row rows rpath
+ rule rules run runs s said salt salt_tmp
+ same saved sb scope script script_dir scrub sdir
+ sealed search_files search_globs sec second secret_count secret_counts secret_indicator
+ secret_word secrets secrets_json secrets_script secs section sections seed
+ seen seen_names seen_vars seg segments segs selected self
+ self_bin sender sent sentence sep seq service service_word
+ session session_color session_dir session_link session_name session_real session_reals sessions
+ sessions_root set sets settings settings_file settings_lock settled sha
+ sha7 shadow_sha shared shell shell_config shift should_store shown
+ sid sig_tmp since size sizes skill skills_dir skip
+ skipped slabel slrc slug snap snapshot snapshot_dir sorted
+ source source_backend sources space span spare spawn spawn_dir
+ spawn_kick spawner spec spelled spid split split_line sq
+ src src_dev src_space src_version srclog srv stage staged
+ staging stale stale_record stalls stamp stamped start start5
+ started startgone startref startw state state_file statements states
+ status status_icon status_text statuses stayed staying stem step
+ stop stops store store_real stored stored_names strip_name stripped
+ stuck sub subbin subfolder submodules subrc suffix sum
+ sums switched system sz t tab table tag
+ tag_filter tags tail taken taker tampered tarball target
+ target_backend target_dir target_files targets task task_branch task_count tasks
+ text them theme thread through tid tier timeline
+ timeline_branch timeline_file timeout timer tip tips_rc title tmp
+ tmpdir to todo tok token token_id tokens toks
+ tool tools top total tracked tracked_tree_is_ours trailers transcript
+ transcripts trash_cmd trash_err trash_paths trashed tree tries trimmed
+ trip trusted try ts tty tui_bin tui_flags tui_output
+ typed unattended unchanged uncopied unpinned unpinned_files unread unreadable
+ unresolved unruled unsigned untargeted until untracked untracked_count untracked_listing
+ untrusted unusable_age up update_arg update_cache_dir updated upper upto
+ url usage use_age used user users_copies utf8_rc uuid
+ v v1 v2 val value value_max valued var
+ var_name vault vault_locked ver verb verdict version via
+ via_tmux w w1 w2 w3 w5 wait waited
+ wakes want warn was weight what when where
+ wholesale why width window with_sig within witness witness_file
+ wk woke word words wrap_w wrc writer writes
+ written wt wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count
+ wt_dir wt_dirty wt_json wt_listing wt_name wt_real wt_root wt_shown
+ wt_task wt_them wt_top wt_untracked x xy y y1
+ y2 yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -1940,10 +1941,17 @@ cs_local_dir() {  # meta_dir
 _cs_git_at() {  # dir, git arguments...
     local dir="$1"
     shift
+    # Retirement also calls this for settings and vault checks. Preserve
+    # its caller locale even when Git launches a hook.
+    set -- git -c core.fsmonitor= -C "$dir" "$@"
+    case ${_retire_git_locale[0]:-} in
+        LC_ALL=*) set -- "${_retire_git_locale[0]}" "$@" ;;
+        -u) set -- -u LC_ALL "$@" ;;
+        *) set -- -u LANGUAGE LC_ALL=C "$@" ;;
+    esac
     env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY \
         -u GIT_CEILING_DIRECTORIES -u GIT_LITERAL_PATHSPECS -u GIT_GLOB_PATHSPECS \
-        -u GIT_NOGLOB_PATHSPECS -u GIT_ICASE_PATHSPECS -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS \
-        -u LANGUAGE LC_ALL=C git -c core.fsmonitor= -C "$dir" "$@"
+        -u GIT_NOGLOB_PATHSPECS -u GIT_ICASE_PATHSPECS -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS "$@"
 }
 
 # On a Mac, /usr/bin/git is a stub that asks which Xcode is selected and starts
@@ -1968,6 +1976,12 @@ _cs_use_direct_git() {
     git() { "$_CS_GIT" "$@"; }
 }
 
+# Called only inside the retire subshell. Like _cs_git_at, launch Git
+# through env so the shell handling paths never switches back and forth.
+_cs_use_retire_git() {
+    git() { env "${_retire_git_locale[@]}" git "$@"; }
+}
+
 # The directory git's own search would take for the repository by its HEAD,
 # looking up from <dir>; fails when the search ends without one. git, asked
 # about a directory, takes the nearest directory at or above it that holds a
@@ -1990,17 +2004,23 @@ _cs_use_direct_git() {
 # session's name in another case (pwd -P keeps the case a link spells) still
 # names it inside; otherwise its whole path is printed.
 _cs_head_on_git_walk() {  # physical dir, session_dir
-    local d="$1" up
+    local d="$1" up dotgit head
     while :; do
-        [ ! -e "$d/.git" ] || return 1
-        if [ -e "$d/HEAD" ] || [ -L "$d/HEAD" ]; then
+        dotgit=$d/.git
+        head=$d/HEAD
+        [ ! -e "$dotgit" ] || return 1
+        if [ -e "$head" ] || [ -L "$head" ]; then
             break
         fi
         [ -n "$d" ] || return 1
-        d=${d%/*}
+        _cs_parent_path "$d" d || return 1
     done
-    if up=$(_cs_spelling_of_ancestor "${d%/*}" "$2"); then
-        printf '%s\n' "${d#"$up"/}"
+    local parent
+    _cs_parent_path "$d" parent || return 1
+    if up=$(_cs_spelling_of_ancestor "$parent" "$2"); then
+        up=$up/
+        _cs_drop_prefix "$d" "$up" d || return 1
+        printf '%s\n' "$d"
     else
         printf '%s\n' "${d:-/}"
     fi
@@ -2016,7 +2036,7 @@ _cs_spelling_of_ancestor() {  # dir, ancestor
             printf '%s\n' "$d"
             return 0
         fi
-        d=${d%/*}
+        _cs_parent_path "$d" d || return 1
     done
     return 1
 }
@@ -2512,7 +2532,8 @@ _cs_lock_open_error() {  # lock file
 
 # Print the PID recorded in a session's lock file (empty if none). Arg: meta_dir.
 read_lock_pid() {  # meta_dir
-    local f="$1/session.lock"
+    local f
+    f=$1/session.lock
     [ -f "$f" ] || return 0
     cat "$f" 2>/dev/null || true
 }
@@ -2615,9 +2636,64 @@ _cs_file_mode() {  # path
 # file removed, and returns the failing status. Callers that want a message
 # add it: hooks source this file, and `error` is cs's alone.
 # Usage: cs_write_atomic <dest> <command> [args...]
-# What dirname and basename print for a path, without starting either: every
-# write a hook makes asks both, more than once.
+# Bash trims paths byte-exactly in C, POSIX and UTF-8. In other locales
+# (notably SJIS and GBK) it can insert escape bytes. Give only the child
+# utility a byte locale: changing locale in a forked bash can crash libintl.
+_cs_can_use_path_builtins() {
+    case ${LC_ALL:-${LC_CTYPE:-${LANG:-C}}} in
+        C|POSIX|[Uu][Tt][Ff]-8|[Uu][Tt][Ff]8|*.[Uu][Tt][Ff]-8|*.[Uu][Tt][Ff]8) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# NUL delimiters on the child path preserve trailing newlines.
+_cs_split_first() {  # text delimiter left_var right_var
+    if _cs_can_use_path_builtins; then
+        printf -v "$3" '%s' "${1%%"$2"*}"
+        printf -v "$4" '%s' "${1#*"$2"}"
+    else
+        { IFS= read -r -d '' "$3" && IFS= read -r -d '' "$4"; } < <(
+            env LC_ALL=C perl -e '
+                my ($s,$sep)=@ARGV;
+                my $i=index($s,$sep);
+                print join("\0", $i<0 ? ($s,$s) : (substr($s,0,$i),substr($s,$i+length $sep))), "\0";
+            ' -- "$1" "$2"
+        )
+    fi
+}
+
+_cs_next_component() {  # path head_var tail_var
+    case "$1" in */*) _cs_split_first "$1" / "$2" "$3" ;; *) return 1 ;; esac
+}
+
+_cs_parent_path() {  # path out_var
+    if _cs_can_use_path_builtins; then
+        printf -v "$2" '%s' "${1%/*}"
+    else
+        IFS= read -r -d '' "$2" < <(env LC_ALL=C perl -e '
+            $ARGV[0] =~ s{/[^/]*\z}{};
+            print $ARGV[0], "\0";
+        ' -- "$1")
+    fi
+}
+
+_cs_drop_prefix() {  # path prefix out_var
+    if _cs_can_use_path_builtins; then
+        printf -v "$3" '%s' "${1#"$2"}"
+    else
+        IFS= read -r -d '' "$3" < <(env LC_ALL=C perl -e '
+            print (index($ARGV[0],$ARGV[1])==0 ? substr($ARGV[0],length $ARGV[1]) : $ARGV[0]);
+            print "\0";
+        ' -- "$1" "$2")
+    fi
+}
+
+# Avoid starting dirname and basename on each write in C, POSIX and UTF-8.
 _cs_path_dir() {  # path
+    if ! _cs_can_use_path_builtins; then
+        env LC_ALL=C dirname -- "$1"
+        return
+    fi
     local p="$1"
     while [ "$p" != "${p%/}" ] && [ -n "${p%/}" ]; do p=${p%/}; done
     case "$p" in
@@ -2630,6 +2706,10 @@ _cs_path_dir() {  # path
     printf '%s\n' "${p:-/}"
 }
 _cs_path_base() {  # path
+    if ! _cs_can_use_path_builtins; then
+        env LC_ALL=C basename -- "$1"
+        return
+    fi
     local p="$1"
     while [ "$p" != "${p%/}" ] && [ -n "${p%/}" ]; do p=${p%/}; done
     case "$p" in
@@ -2658,7 +2738,7 @@ _cs_write_target() {  # path
         link=${link%x}
         case "$link" in
             /*) dest="$link" ;;
-            *) dest="$(_cs_path_dir "$dest")/$link" ;;
+            *) dest=$(_cs_path_dir "$dest")/$link ;;
         esac
         case "$dest" in *"$nl"/*|*"$nl") return 3 ;; esac
         hops=$((hops + 1))
@@ -2757,7 +2837,7 @@ _cs_write_leaves_session() {  # root, path
             *) return 1 ;;
         esac
     }
-    case "$real/" in
+    case $real/ in
         "$root_p"/*) return 1 ;;
     esac
     if [ -n "$via" ]; then
@@ -2782,22 +2862,23 @@ _cs_write_leaves_session() {  # root, path
 # (cs-secrets --session) or one made with the variable unset is checked against
 # the session it lands in. Fails for a path in no session.
 _cs_session_root_of() {  # path
-    local d stop="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}" root="" linked=""
-    case "$1" in
-        /*) d="${1%/*}" ;;
-        *) d="$PWD/$1"; d="${d%/*}" ;;
-    esac
+    local d stop root="" linked="" parent meta
+    stop=${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}
+    case "$1" in /*) d=$1 ;; *) d=$PWD/$1 ;; esac
+    _cs_parent_path "$d" d || return 1
     while [ -n "$d" ] && [ "$d" != "$stop" ]; do
-        case "$d/" in
+        meta=$d/.cs
+        case $d/ in
             */.cs/*) ;;
-            *) if [ -d "$d/.cs" ] && { [ -z "$root" ] || [ -n "$linked" ]; }; then
+            *) if [ -d "$meta" ] && { [ -z "$root" ] || [ -n "$linked" ]; }; then
                    root="$d" linked=""
                fi ;;
         esac
-        if [ -L "$d" ] && [ "${d%/*}" != "$stop" ]; then
+        _cs_parent_path "$d" parent || return 1
+        if [ -L "$d" ] && [ "$parent" != "$stop" ]; then
             linked=1
         fi
-        d="${d%/*}"
+        d=$parent
     done
     [ -n "$root" ] || return 1
     printf '%s\n' "$root"
@@ -2847,11 +2928,13 @@ cs_append_inside() {  # file, command [args...]
 # its directories before it makes them (the retire's record fuse) asks the
 # same question.
 _cs_mkdir_spelling_refused() {  # dir, nearest existing level
-    case "$2/" in
+    local suffix
+    case $2/ in
         */.cs/*) ;;
         *) return 0 ;;
     esac
-    case "${1#"$2"}/" in
+    _cs_drop_prefix "$1" "$2" suffix || return 0
+    case $suffix/ in
         */.cs/*) return 0 ;;
     esac
     return 1
@@ -2892,7 +2975,7 @@ cs_mkdir_inside() {  # dir
     case "$dir" in /*) ;; *) dir="$PWD/$dir" ;; esac
     e="$dir"
     while [ -n "$e" ] && [ ! -e "$e" ] && [ ! -L "$e" ]; do
-        e="${e%/*}"
+        _cs_parent_path "$e" e || return 1
     done
     if [ "$e" != "$dir" ] && _cs_mkdir_spelling_refused "$dir" "$e"; then
         e=""
@@ -2909,13 +2992,12 @@ cs_mkdir_inside() {  # dir
         [ -n "${CS_WRITE_QUIET:-}" ] || echo "cs_mkdir_inside: $dir is not a directory" >&2
         return 1
     fi
-    rest="${dir#"$e"}"
+    _cs_drop_prefix "$dir" "$e" rest || return 1
     while [ -n "$rest" ]; do
-        rest="${rest#/}"
-        part="${rest%%/*}"
-        rest="${rest#"$part"}"
+        _cs_drop_prefix "$rest" / rest || return 1
+        if ! _cs_next_component "$rest" part rest; then part="$rest"; rest=""; fi
         [ -n "$part" ] || continue
-        e="$e/$part"
+        e=$e/$part
         if [ -n "${CS_WRITE_QUIET:-}" ]; then
             mkdir "$e" 2>/dev/null || [ -d "$e" ] || return 1
         else
@@ -2958,7 +3040,7 @@ cs_write_atomic() {  # dest, command [args...]
             link=${link%x}
             case "$link" in
                 /*) dest="$link" ;;
-                *) dest="$(_cs_path_dir "$dest")/$link" ;;
+                *) dest=$(_cs_path_dir "$dest")/$link ;;
             esac
             hops=$((hops + 1))
         done
@@ -2967,7 +3049,8 @@ cs_write_atomic() {  # dest, command [args...]
             exit 1
         fi
         dir=$(_cs_path_dir "$dest")
-        tmp=$(mktemp "$dir/.cs-tmp.$(_cs_path_base "$dest").XXXXXX") || exit 1
+        tmp=$dir/.cs-tmp.$(_cs_path_base "$dest").XXXXXX || exit 1
+        tmp=$(mktemp "$tmp") || exit 1
         trap 'rm -f "$tmp"' EXIT
         "$@" > "$tmp" || exit $?
         if [ -f "$dest" ]; then
@@ -5706,6 +5789,7 @@ _copy_base_context() {  # base_meta wt_meta
 # _CS_INHERITED_RECORD rather than printing it, since $( ) would drop a
 # trailing newline from a name.
 _inherited_record_path() {  # meta rel
+    local LC_ALL=C
     case "$2" in
         memory/*/*) _CS_INHERITED_RECORD="$1/local/inherited/$2" ;;
         memory/*) _CS_INHERITED_RECORD="$1/local/inherited-topics/${2#memory/}" ;;
@@ -5874,12 +5958,10 @@ _hidden_tracked_edits() {  # checkout_dir [prefix]
         return 1
     fi
     while IFS= read -r -d '' entry; do
-        tag="${entry%% *}"
-        entry="${entry#* }"
-        mode="${entry%% *}"
-        entry="${entry#* }"
-        oid="${entry%% *}"
-        path="${entry#*$'\t'}"
+        _cs_split_first "$entry" " " tag entry
+        _cs_split_first "$entry" " " mode entry
+        _cs_split_first "$entry" " " oid entry
+        _cs_split_first "$entry" $'\t' entry path
         if [ "$mode" = 160000 ]; then
             [ -e "$1/$path/.git" ] || continue
             _hidden_tracked_edits "$1/$path" "${2:-}$(_printable_name "$path")/" || { rm -f "$flagged"; return 1; }
@@ -5976,7 +6058,7 @@ _submodule_others() {  # checkout_dir prefix
         return 1
     fi
     while IFS= read -r -d '' entry; do
-        sub="${entry#*$'\t'}"
+        _cs_split_first "$entry" $'\t' entry sub
         if [ ! -e "$1/$sub/.git" ]; then
             [ -d "$1/$sub" ] && [ ! -L "$1/$sub" ] || continue
             at=$(printf '%s\0' "$sub" | _names_as_lines) || { rm -f "$gitlinks"; return 1; }
@@ -6013,7 +6095,7 @@ _submodule_dirs() {  # checkout_dir prefix
     git -C "$1" ls-files -s -z > /dev/null 2>&1 || return 1
     while IFS= read -r -d '' entry; do
         case "$entry" in 160000\ *) ;; *) continue ;; esac
-        sub="${entry#*$'\t'}"
+        _cs_split_first "$entry" $'\t' entry sub
         at=$(printf '%s\0' "$sub" | _names_as_lines) || return 1
         printf '%s%s/\n' "$2" "$at"
         [ -e "$1/$sub/.git" ] || continue
@@ -6102,6 +6184,12 @@ _mark_base_held() {  # wt_dir base_dir
             printf 'other %s\n' "$line"
         fi
     done
+}
+
+_retire_trash_name() {  # count<TAB>path, sets the caller's name
+    local LC_ALL=C
+    local path="${1#*$'\t'}"
+    printf -v name '%b' "${path%/}"
 }
 
 # The system trash command, one word per line: macOS's trash, else GLib's
@@ -6569,6 +6657,7 @@ confirm_clean_worktree_base() {
 # the new worktree path.
 # Whether a component of the relative path, under the root, is a link.
 _path_goes_through_a_link() {  # root, relative path
+    local LC_ALL=C
     local at="$1" rest="$2" part
     while :; do
         part=${rest%%/*}
@@ -7073,8 +7162,7 @@ ${listing#*"$nl"}"
     # An entry is a line of _names_as_lines: the trash command gets the name
     # it stands for, as it is on disk.
     while IFS= read -r entry; do
-        entry="${entry#*$'\t'}"
-        printf -v name '%b' "${entry%/}"
+        _retire_trash_name "$entry"
         targets+=("$wt_dir/$name")
     done <<< "$entries"
     # The trash command gets the entries over as many calls as keep each
@@ -7230,7 +7318,7 @@ _worktree_is_checkout() {  # dir
 # 2 when no second copy can be made, which says nothing of what the worktree
 # holds: where git reads no checkout, or a record there now refuses the fuse.
 _retire_copy_is_spare() {  # wt_dir base_meta task aside
-    local again file status=0
+    local again file relative status=0
     [ -d "$1/.cs" ] || return 1
     again=$(mktemp -d "${TMPDIR:-/tmp}/cs-retire-copy.XXXXXX") || return 2
     if ! _capture_tracked_records "$1" "$2" "$3" "$again" > /dev/null 2>&1; then
@@ -7238,11 +7326,20 @@ _retire_copy_is_spare() {  # wt_dir base_meta task aside
         return 2
     fi
     while IFS= read -r -d '' file; do
-        cmp -s "$file" "$again/cs/${file#"$4/cs/"}" || status=1
+        _cs_drop_prefix "$file" "$4/cs/" relative
+        cmp -s "$file" "$again/cs/$relative" || status=1
     done < <(find "$4/cs" -type f -print0 2>/dev/null)
     rm -rf "$again"
     return "$status"
 }
+
+# Keep the seed globs relative: Bash 3.2 can miss every match when the
+# absolute sessions root contains bytes outside the caller locale.
+_retire_discard_seeds() (
+    cd -P -- "$SESSIONS_ROOT" || return 1
+    SESSIONS_ROOT=.
+    _spawn_discard_seeds "$1"
+)
 
 # Retire an integrated feature worktree: fuse its session records into the
 # base (ignored mode), remove the worktree and delete its branch. Backs the
@@ -7254,7 +7351,15 @@ _retire_copy_is_spare() {  # wt_dir base_meta task aside
 # on GitHub's evidence that the PR merged, since the branch is then never an
 # ancestor — and every other refusal still applies. Every refusal names what
 # the user has to do next, in their own words; the skill prints them verbatim.
-retire_feature_worktree() {  # base_name task sha [--force] [--staged]
+retire_feature_worktree() (  # base_name task sha [--force] [--staged]
+    # Even a quoted path joined to a slash can acquire escape bytes in
+    # SJIS. Keep the whole retire (including its EXIT cleanup) in C.
+    # Only LC_ALL changes. Restore its exact value or absence for Git,
+    # including calls via _cs_git_at. The subshell scopes the git wrapper.
+    local -a _retire_git_locale=(-u LC_ALL)
+    if [ "${LC_ALL+x}" ]; then _retire_git_locale=("LC_ALL=$LC_ALL"); fi
+    local -x LC_ALL=C
+    _cs_use_retire_git
     local usage="Usage: cs <base> -retire-feature <task> <sha> [--force] [--staged]"
     [ $# -ge 3 ] || error "$usage"
     local base_name="$1" task="$2" sha="$3" force="" staged=""
@@ -7561,7 +7666,7 @@ $(_retire_shown rule "$missing")"
             # holds every one; what is left of the worktree takes none back,
             # since no /finish fuses from there again; nor does one remove
             # the run folder, whose files the retire kept.
-            _spawn_discard_seeds "$wt_name"
+            _retire_discard_seeds "$wt_name"
             error "git worktree remove failed for $wt_dir after deleting part of it, and what is left is no git checkout, so /finish $task cannot run again. The feature's session records are all at $aside/cs, where cs set them aside before the removal, and the base's records are as they were. Fuse into $base_dir/.cs by hand what $aside/cs holds and $lacks, then delete $aside and what is left of $wt_dir. $by_hand
 $remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
         elif [ "$mode" = "ignored" ]; then
@@ -7577,7 +7682,7 @@ $remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
             # still holds reaches the base by hand or not at all.
             local held="$aside/cs holds"
             [ ! -d "$wt_dir/.cs" ] || held="$aside/cs or $wt_dir/.cs holds"
-            _spawn_discard_seeds "$wt_name"
+            _retire_discard_seeds "$wt_name"
             error "git worktree remove failed for $wt_dir after deleting part of it, and what is left is no git checkout, so /finish $task cannot run again and cs cannot tell which of the session records the feature left uncommitted are still there. The copy cs made of them is at $aside/cs, and the base's records are as they were. Fuse into $base_dir/.cs by hand what $held and $lacks, then delete $aside and what is left of $wt_dir. $by_hand
 $remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
         else
@@ -7609,7 +7714,7 @@ $remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
     # named now, before a step below can fail, and the run folder, whose
     # files it holds, goes with the worktree.
     _retire_print_kept
-    _spawn_discard_seeds "$wt_name"
+    _retire_discard_seeds "$wt_name"
     ( fuse_session_records "$aside/cs" "$base_dir/.cs" "$task" ) \
         || error "The worktree $wt_dir is removed, but its session records could not be fused into $base_dir/.cs: they are at $aside/cs. Fuse what is missing by hand, $(_hand_fuse_rules "$base_dir" "$task"), then delete that directory.${trashed:+$nl$trashed}"
     rm -rf "$aside"
@@ -7632,7 +7737,7 @@ $remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
     # the outcome and drops it; a direct retire has no hook behind it.
     [ -n "$staged" ] || rm -f "$stage"
     printf 'retired %s %s\n' "$task" "$sha"
-}
+)
 
 # Record a retire the base's Stop hook finishes once the feature conversation
 # closes: the captured commit and whether --force applied. Backs the stage
@@ -7640,7 +7745,9 @@ $remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
 _write_retire_stage() {  # stage_path sha force
     local force=0
     [ -z "$3" ] || force=1
-    cs_mkdir_inside "${1%/*}" || return 1
+    local parent
+    _cs_parent_path "$1" parent
+    cs_mkdir_inside "$parent" || return 1
     cs_write_atomic "$1" printf 'sha: %s\nforce: %s\n' "$2" "$force"
 }
 
@@ -8366,7 +8473,9 @@ _blank_line_then_cat() {  # file
 # Fails, appending nothing, when a link takes the base index out of its
 # session: a feature can commit MEMORY.md as a link, and a merge installs it.
 _append_missing_memory_pointers() {  # feature_index base_index
-    local src="$1" dst="$2" have="$2" archive="${2%/*}/reference_memory_archive.md" missing
+    local src="$1" dst="$2" have="$2" archive missing dir target pointer
+    _cs_parent_path "$dst" dir
+    archive="$dir/reference_memory_archive.md"
     [ -f "$src" ] || { printf '0'; return 0; }
     [ -f "$dst" ] || have=/dev/null
     [ -f "$archive" ] || archive=/dev/null
@@ -8384,8 +8493,9 @@ _append_missing_memory_pointers() {  # feature_index base_index
     local entry kept="" tab="	"
     while IFS= read -r entry; do
         [ -n "$entry" ] || continue
-        [ -f "${dst%/*}/${entry%%"$tab"*}" ] || continue
-        kept="$kept${entry#*"$tab"}"$'\n'
+        _cs_split_first "$entry" "$tab" target pointer
+        [ -f "$dir/$target" ] || continue
+        kept="$kept$pointer"$'\n'
     done <<< "$missing"
     missing=$(printf '%s' "$kept")
     [ -n "$missing" ] || { printf '0'; return 0; }
@@ -8405,10 +8515,10 @@ _inherited_sum() {  # feature_meta rel
     _inherited_record_path "$1" "$2"
     record="$_CS_INHERITED_RECORD"
     dir="$1/local"
-    rest="${record#"$dir"/}"
-    while case "$rest" in */*) true ;; *) false ;; esac; do
-        dir="$dir/${rest%%/*}"
-        rest="${rest#*/}"
+    _cs_drop_prefix "$record" "$dir/" rest
+    local part
+    while _cs_next_component "$rest" part rest; do
+        dir="$dir/$part"
         [ -e "$dir" ] || [ -L "$dir" ] || return 0
         [ -d "$dir" ] && [ -r "$dir" ] && [ -x "$dir" ] || return 1
     done
@@ -8471,9 +8581,9 @@ _record_verdict() {  # feature_meta base_meta rel was [delivered]
 # say) is a directory like any other.
 _fuse_path_blocked() {  # base_meta rel
     local dir="$1" rest="$2" near="$1" linked="" missing=""
-    while case "$rest" in */*) true ;; *) false ;; esac; do
-        dir="$dir/${rest%%/*}"
-        rest="${rest#*/}"
+    local part
+    while _cs_next_component "$rest" part rest; do
+        dir="$dir/$part"
         [ ! -L "$dir" ] || linked=1
         if [ -e "$dir" ]; then
             [ -d "$dir" ] || return 0
@@ -8485,7 +8595,8 @@ _fuse_path_blocked() {  # base_meta rel
             break
         fi
     done
-    if [ -n "$missing" ] && _cs_mkdir_spelling_refused "$1/${2%/*}" "$near"; then
+    _cs_parent_path "$2" part
+    if [ -n "$missing" ] && _cs_mkdir_spelling_refused "$1/$part" "$near"; then
         return 0
     fi
     [ -n "$linked" ] && _cs_refuses_write cs_mkdir_inside "$1/$2" "$near" 2>/dev/null
@@ -8512,6 +8623,7 @@ CS_FUSED_LOGS="logs/session.log local/session.log"
 # _fuse_plan checks apart: the fuse appends it to the base's machine-local
 # log, not to the same path.
 _fuse_walk_skips() {  # rel
+    local LC_ALL=C
     case "$1" in
         local/*|session.lock|session.mutex.lock|.narrative-reminder-cooldown) return 0 ;;
         logs/session.log|.DS_Store|*/.DS_Store) return 0 ;;
@@ -8535,6 +8647,7 @@ _hand_fuse_rules() {  # base_dir task
 # same path of the base's by a rule of its own: the timeline, the narratives,
 # the memory index and the memory archive.
 _fuse_merged_record() {  # rel
+    local LC_ALL=C
     case "$1" in
         timeline.jsonl|memory/MEMORY.md|memory/reference_memory_archive.md) return 0 ;;
         memory/narrative.*.md)
@@ -8618,7 +8731,7 @@ _prose_verdict() {  # feature_meta base_meta rel task was
 # empty path. Links are listed, never followed. Fails, naming the file, when
 # one cannot be classified, and when the walk fails.
 _fuse_plan() {  # feature_meta base_meta out task
-    local list rel verdict logdir
+    local list rel verdict logdir logrel
     : > "$3" || return 1
     [ -d "$1" ] && [ ! -L "$1" ] || return 0
     if [ -e "$1/.git" ] || [ -L "$1/.git" ]; then
@@ -8633,9 +8746,10 @@ _fuse_plan() {  # feature_meta base_meta out task
     # machine-local one. A locked vault has no machine-local log to check
     # against; the retire refuses it by name.
     if logdir=$(cs_private_dir "$2"); then
+        _cs_drop_prefix "$logdir" "$2/" logrel
         for rel in $CS_FUSED_LOGS; do
             [ -e "$1/$rel" ] || [ -L "$1/$rel" ] || continue
-            if _fuse_merge_blocked "$1" "$2" "$rel" "${logdir#"$2"/}/session.log"; then
+            if _fuse_merge_blocked "$1" "$2" "$rel" "$logrel/session.log"; then
                 printf 'conflict %s\0' "$rel" >> "$3"
             fi
         done
@@ -8651,7 +8765,7 @@ _fuse_plan() {  # feature_meta base_meta out task
         return 1
     fi
     while IFS= read -r -d '' rel; do
-        rel="${rel#./}"
+        _cs_drop_prefix "$rel" ./ rel
         if [ -d "$1/$rel" ] && [ ! -L "$1/$rel" ]; then
             printf 'conflict %s/\0' "$rel" >> "$3"
             continue
@@ -8706,11 +8820,12 @@ _fuse_conflicts() {  # feature_meta base_meta task
 # a retire, one per line as "<verdict> .cs/<rel>", sorted, each name as a
 # message prints it (_printable_name).
 _plan_refusal_lines() {  # plan_file
-    local entry out=""
+    local entry out="" verdict rel
     while IFS= read -r -d '' entry; do
         case "$entry" in
             "conflict "*|"blocked "*|"deleted "*|"rewritten "*)
-                out="$out${entry%% *} .cs/$(_printable_name "${entry#* }")"$'\n' ;;
+                _cs_split_first "$entry" " " verdict rel
+                out="$out$verdict .cs/$(_printable_name "$rel")"$'\n' ;;
         esac
     done < "$1"
     [ -z "$out" ] || printf '%s' "$out" | env LC_ALL=C sort
@@ -8800,14 +8915,16 @@ _tracked_record_dirt() {  # wt_dir out
         return 1
     fi
     while IFS= read -r -d '' status && IFS= read -r -d '' path; do
-        printf '%s\t%s\0' "$status" "${path#.cs/}" >> "$2"
+        _cs_drop_prefix "$path" .cs/ path
+        printf '%s\t%s\0' "$status" "$path" >> "$2"
     done < "$raw"
     if ! git -C "$1" ls-files -z --others --exclude-standard -- .cs > "$raw" 2>/dev/null; then
         rm -f "$raw"
         return 1
     fi
     while IFS= read -r -d '' path; do
-        printf '?\t%s\0' "${path#.cs/}" >> "$2"
+        _cs_drop_prefix "$path" .cs/ path
+        printf '?\t%s\0' "$path" >> "$2"
     done < "$raw"
     rm -f "$raw"
 }
@@ -8885,8 +9002,7 @@ _tracked_record_plan() {  # wt_dir base_meta task out [delivered]
         return 1
     fi
     while IFS= read -r -d '' entry; do
-        status="${entry%%"$tab"*}"
-        rel="${entry#*"$tab"}"
+        _cs_split_first "$entry" "$tab" status rel
         kind=$(_tracked_record_kind "$rel")
         [ "$kind" != bookkeeping ] || continue
         verdict=$(_tracked_record_verdict "$1" "$2" "$3" "$status" "$rel" "$kind" "${5:-}") || {
@@ -8994,7 +9110,7 @@ _stage_log_delta() {  # wt_dir rel out
 # Returns 2, having copied nothing, when a record now refuses the retire (it
 # changed after the retire checked), 1 when a copy fails.
 _capture_tracked_records() {  # wt_dir base_meta task aside
-    local staged="$4/cs" plan entry verdict rel was status=0
+    local staged="$4/cs" plan entry verdict rel was parent status=0
     : > "$4/copy" || return 1
     mkdir "$staged" || return 1
     plan=$(mktemp "${TMPDIR:-/tmp}/cs-record-plan.XXXXXX") || return 1
@@ -9007,10 +9123,10 @@ _capture_tracked_records() {  # wt_dir base_meta task aside
         return 2
     fi
     while IFS= read -r -d '' entry; do
-        verdict="${entry%% *}"
-        rel="${entry#* }"
+        _cs_split_first "$entry" " " verdict rel
         [ "$verdict" != skip ] || continue
-        case "$rel" in */*) mkdir -p "$staged/${rel%/*}" || { status=1; break; } ;; esac
+        _cs_parent_path "$staged/$rel" parent
+        mkdir -p "$parent" || { status=1; break; }
         if [ "$verdict" = append ]; then
             _stage_log_delta "$1" "$rel" "$staged/$rel" || { status=1; break; }
             continue
@@ -9019,12 +9135,18 @@ _capture_tracked_records() {  # wt_dir base_meta task aside
         was=$(_head_blob_sum "$1" "$rel") || { status=1; break; }
         [ -n "$was" ] || continue
         _inherited_record_path "$staged" "$rel"
-        mkdir -p "${_CS_INHERITED_RECORD%/*}" \
+        _cs_parent_path "$_CS_INHERITED_RECORD" parent
+        mkdir -p "$parent" \
             && printf '%s\n' "$was" > "$_CS_INHERITED_RECORD" \
             || { status=1; break; }
     done < "$plan"
     rm -f "$plan"
     return "$status"
+}
+
+_fuse_narratives() {
+    local LC_ALL=C
+    narratives=("$1"/memory/narrative.*.md)
 }
 
 # Fuse session records from a worktree .cs into the base .cs: all of an
@@ -9078,10 +9200,12 @@ fuse_session_records() {  # feature_meta base_meta task
     # .cs/memory is made for a narrative to merge and for nothing else:
     # _fuse_plan checks the path of each it will merge, and a feature with
     # none must not fail on a base whose .cs/memory is a file.
-    for f in "$src"/memory/narrative.*.md; do
+    local -a narratives
+    _fuse_narratives "$src"
+    for f in "${narratives[@]}"; do
         [ -f "$f" ] || continue
         cs_mkdir_inside "$dst/memory" || return 1
-        base=$(basename "$f")
+        base=$(_cs_path_base "$f") || return 1
         if [ -f "$dst/memory/$base" ]; then
             # Append the body past the closing --- of the YAML frontmatter.
             # A file not opening with --- has no frontmatter (whole file is
@@ -9106,8 +9230,7 @@ fuse_session_records() {  # feature_meta base_meta task
         return 1
     fi
     while IFS= read -r -d '' entry; do
-        verdict="${entry%% *}"
-        rel="${entry#* }"
+        _cs_split_first "$entry" " " verdict rel
         case "$verdict" in
             skip) continue ;;
             carry|restore|replace) ;;
@@ -9128,8 +9251,7 @@ fuse_session_records() {  # feature_meta base_meta task
                 rm -f "$plan"
                 return 1 ;;
         esac
-        parent="$dst"
-        case "$rel" in */*) parent="$dst/${rel%/*}" ;; esac
+        _cs_parent_path "$dst/$rel" parent
         if ! { cs_mkdir_inside "$parent" && cs_write_atomic "$dst/$rel" cat "$src/$rel"; }; then
             rm -f "$plan"
             return 1

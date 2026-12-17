@@ -7070,10 +7070,97 @@ test_retire_ignored_mode_refuses_when_the_inherited_directory_cannot_be_searched
 
 run_test test_retire_ignored_mode_refuses_when_the_inherited_directory_cannot_be_searched
 
+# Run the helpers in the selected shell itself. The cs shebang finds
+# /bin/bash first on the test PATH even when the suite runs under Bash 5.
+test_retire_name_helpers_keep_bytes() {
+    local loc locales name path got checked=0
+    locales=$(locale -a) || return 1
+    name=$(printf '\342\230\203')
+    path="dir/$name/$name.md///"
+    for loc in ja_JP.SJIS zh_CN.GBK zh_TW.Big5; do
+        grep -Fxq "$loc" <<< "$locales" || continue
+        env LC_ALL="$loc" "$BASH" -n "$SCRIPT_DIR/../hooks/cs-shared.sh" 2>/dev/null || continue
+        got=$(env LC_ALL="$loc" "$BASH" -c '
+            source "$1" || exit 1
+            _cs_path_dir "$2" && _cs_path_base "$2" &&
+                _cs_parent_path "$2" parent && _cs_drop_prefix "$2" dir/ rest &&
+                _cs_split_first "$2" / head tail &&
+                printf "%s\n" "$parent" "$rest" "$head|$tail" "$LC_ALL"
+        ' bash "$SCRIPT_DIR/../hooks/cs-shared.sh" "$path") || return 1
+        assert_eq "dir/$name
+$name.md
+dir/$name/$name.md//
+$name/$name.md///
+dir|$name/$name.md///
+$loc" "$got" "$loc: directory, leaf, parent, prefix, first component and caller locale survive" || return 1
+        checked=1
+    done
+    [ "$checked" = 1 ] || return 77
+}
+
+run_test test_retire_name_helpers_keep_bytes
+
 # The list of files a removal would destroy is read as bytes. In a locale
 # that cannot decode a name, a failed conversion must never read as "nothing
 # to lose": the retire would force-remove the worktree and the user's
 # ignored file with it instead of moving it to the trash.
+test_retire_preserves_git_hook_locale() {
+    local base task sha output expected rc=0
+    base=$(create_test_session_with_git myproj) || return 1
+    mkdir -p "$base/.git/hooks" || return 1
+    cat > "$base/.git/hooks/reference-transaction" <<'HOOK'
+#!/bin/sh
+if [ "$1" = committed ] && grep -q ' refs/heads/cs/' ; then
+    printf '%s|%s|%s\n' "${LC_ALL-unset}" "${LC_CTYPE-unset}" "${LANG-unset}" > .git/hook-locale
+fi
+HOOK
+    chmod +x "$base/.git/hooks/reference-transaction" || return 1
+    for task in defined absent; do
+        cs_launch "myproj@$task"
+        sha=$(land_feature myproj "$task") || return 1
+        : > "$base/.git/hook-locale"
+        if [ "$task" = defined ]; then
+            expected='en_US.UTF-8|C|en_US.UTF-8'
+            output=$(env LC_ALL=en_US.UTF-8 LC_CTYPE=C LANG=en_US.UTF-8 "$BASH" "$CS_BIN" myproj -retire-feature "$task" "$sha" 2>&1) || { echo "$output"; return 1; }
+        else
+            expected='unset|unset|unset'
+            output=$(env -u LC_ALL -u LC_CTYPE -u LANG "$BASH" "$CS_BIN" myproj -retire-feature "$task" "$sha" 2>&1) || { echo "$output"; return 1; }
+        fi
+        assert_eq "$expected" "$(cat "$base/.git/hook-locale")" "reference-transaction locale ($task)" || rc=1
+    done
+    return "$rc"
+}
+
+test_stop_hook_runs_staged_retire_under_legacy_locale() {
+    local hook="$SCRIPT_DIR/../hooks/stop-blocks.sh" loc locales out base stage
+    local bin="$TEST_TMPDIR/staged-bin" root="$CS_SESSIONS_ROOT/"$'\342\230\203'
+    locales=$(locale -a) || return 1
+    for loc in ja_JP.SJIS zh_CN.GBK; do
+        grep -Fxq "$loc" <<< "$locales" || continue
+        env LC_ALL="$loc" "$BASH" -n "$hook" 2>/dev/null || continue
+        base="$root/myproj"
+        stage="$base/.cs/local/retire-staged/fix-auth"
+        mkdir -p "$base/.cs/local/retire-staged" "$root/myproj@fix-auth/.cs" "$bin" || return 1
+        printf 'sha: abc123\nforce: 0\n' > "$stage"
+        cat > "$bin/cs" <<'STUB'
+#!/bin/sh
+[ "$*" = "myproj -retire-feature fix-auth abc123 --staged" ] || exit 1
+echo 'retired fix-auth abc123'
+STUB
+        chmod +x "$bin/cs" || return 1
+        out=$(printf '{}\n' | env LC_ALL="$loc" CLAUDE_SESSION_NAME=myproj CLAUDE_SESSION_DIR="$base" \
+            CLAUDE_SESSION_META_DIR="$base/.cs" CS_LEAD_PID=$$ CLAUDE_PID=$$ CS_SESSIONS_ROOT="$root" \
+            PATH="$bin:$PATH" "$BASH" "$hook" | jq -r '.reason // .systemMessage // ""')
+        assert_output_contains "$out" 'retired fix-auth abc123' "run staged retire under $loc" || return 1
+        assert_not_exists "$stage" "consume the exact stage path" || return 1
+        return 0
+    done
+    return 77
+}
+
+run_test test_retire_preserves_git_hook_locale
+run_test test_stop_hook_runs_staged_retire_under_legacy_locale
+
 test_retire_trashes_ignored_work_when_a_name_does_not_decode_in_the_locale() {
     # A multibyte locale that is not UTF-8 and in which bash still parses cs.
     local loc
@@ -7086,6 +7173,11 @@ test_retire_trashes_ignored_work_when_a_name_does_not_decode_in_the_locale() {
     echo "done" > "$wt/result.txt"
     (cd "$wt" && git add result.txt && git commit -q -m "task")
     echo "snow" > "$wt/.cs/memory/$(printf '\342\230\203').md"
+    local snow
+    snow=$(printf '\342\230\203')
+    mkdir "$wt/.cs/memory/$snow" || return 1
+    echo nested > "$wt/.cs/memory/$snow/$snow.md"
+    echo narrative > "$wt/.cs/memory/narrative.$snow.md"
     # The records fused at retire are UTF-8 whatever the locale: a pointer
     # and a narrative note holding a character GBK cannot decode.
     printf -- '- [Snow \342\200\224 notes](snow.md): a topic\n' >> "$wt/.cs/memory/MEMORY.md"
@@ -7102,6 +7194,9 @@ test_retire_trashes_ignored_work_when_a_name_does_not_decode_in_the_locale() {
     assert_eq "0" "$status" "the retire proceeds: $output" || return 1
     assert_eq "$wt/secret.env" "$(cat "$TEST_TMPDIR/trash.log")" "the ignored file goes to the trash" || return 1
     assert_eq "valuable" "$(cat "$TEST_TMPDIR/trash-bin/1-secret.env")" "intact" || return 1
+    assert_eq snow "$(cat "$base_dir/.cs/memory/$snow.md")" "the topic keeps its name" || return 1
+    assert_eq nested "$(cat "$base_dir/.cs/memory/$snow/$snow.md")" "both path components survive" || return 1
+    assert_eq narrative "$(cat "$base_dir/.cs/memory/narrative.$snow.md")" "the narrative glob finds the name" || return 1
     assert_eq "- [Snow $(printf '\342\200\224') notes](snow.md): a topic" "$(tail -n 1 "$base_dir/.cs/memory/MEMORY.md")" \
         "the feature's pointer reaches the base index" || return 1
     assert_eq "---
