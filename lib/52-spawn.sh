@@ -289,17 +289,24 @@ _spawn_window() {  # name, token
 # holding it at that window for good.
 _CS_TMUX_WID=""
 _cs_tmux_window() {  # window, cmd
-    local cmd="env CS_UNATTENDED=1 $2"
+    _cs_tmux_new_window "$1" "env CS_UNATTENDED=1 $2"
+}
+
+# Open a window named <window> running <cmd> as it is given in the cs-owned
+# tmux session, and leave its id in _CS_TMUX_WID, as _cs_tmux_window does. A
+# group's window (cs <group> --panes) opens its first pane through it, since
+# the group's own open there is one a person sits at.
+_cs_tmux_new_window() {  # window, cmd
     # Try to create the cs session outright: tmux rejects a duplicate -s name,
     # so "already exists" and "a concurrent spawner just created it" collapse
     # into the same fallthrough to new-window.
-    if _CS_TMUX_WID=$(_tmux new-session -d -s cs -n "$1" -P -F '#{window_id}' "$cmd" 2>/dev/null); then
+    if _CS_TMUX_WID=$(_tmux new-session -d -s cs -n "$1" -P -F '#{window_id}' "$2" 2>/dev/null); then
         # Plain target: tmux 3.6a rejects '=' anchors on the options commands;
         # exact 'cs' was just created by new-session, so this cannot misfire.
         _tmux set-option -t cs @cs_managed 1
         return 0
     fi
-    _CS_TMUX_WID=$(_tmux new-window -t =cs -n "$1" -P -F '#{window_id}' "$cmd") \
+    _CS_TMUX_WID=$(_tmux new-window -t =cs -n "$1" -P -F '#{window_id}' "$2") \
         || error "tmux new-window failed for $1"
 }
 

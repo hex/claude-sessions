@@ -7,6 +7,7 @@ All notable changes to cs are documented here. Release notes are also available 
 ## Unreleased
 
 ### Features
+- `cs <group> --panes` opens a group in one window of the cs tmux session: the group's own pane, then a pane for each member that is not open, each resuming its member's conversation. `CS_GROUP_PANES=all` makes it the default, and `--no-panes` opens the group in this terminal for one open. cs refuses a live group before it builds any window, and a member already open gets one line and no pane.
 - Enable `CS_STOP_QUESTIONS` to have Claude ask multiple questions or direct requests for input through AskUserQuestion. A single question still passes. The check skips code, quoted examples and table rows that start with `|`, and keeps only the last 32 reminders per session.
 - Set `CS_TEST_ONLY` to run named tests in a shell suite. An unknown name fails the suite.
 - Fenced commits retain receipts after close, repair interrupted fact writes and require HEAD review when a commit has no recorded result.
