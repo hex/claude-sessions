@@ -252,6 +252,28 @@ test_the_setting_opens_panes_and_no_panes_keeps_the_plain_open() {
     assert_eq "--add-dir=$CS_SESSIONS_ROOT/game" "$(sed -n 1p "$TEST_TMPDIR/argv")" "--no-panes opens the group here" || return 1
 }
 
+# CS_GROUP_PANES=all makes --panes the default of a plain open only. An open
+# that carries a flag of an open in this terminal (--resume, --force) opens
+# here as always, and so does a launch in a window cs opened itself
+# (CS_UNATTENDED), such as cs -spawn's, so no flag and no seed is dropped
+# on the way to a pane.
+test_the_setting_leaves_an_open_with_its_own_flags_or_in_a_window_cs_opened_here() {
+    local out rc
+    _studio_with game || return 1
+    printf 'CS_GROUP_PANES=all\n' > "$CS_SESSIONS_ROOT/studio/.cs/local/config"
+    out=$("$CS_BIN" studio --resume < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "--add-dir=$CS_SESSIONS_ROOT/game" "$(sed -n 1p "$TEST_TMPDIR/argv")" "--resume opens the group here" || return 1
+    rm -f "$TEST_TMPDIR/argv"
+    out=$("$CS_BIN" studio --force <<< n 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "--add-dir=$CS_SESSIONS_ROOT/game" "$(sed -n 1p "$TEST_TMPDIR/argv")" "--force opens the group here" || return 1
+    rm -f "$TEST_TMPDIR/argv"
+    out=$(CS_UNATTENDED=1 "$CS_BIN" studio <<< n 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "--add-dir=$CS_SESSIONS_ROOT/game" "$(sed -n 1p "$TEST_TMPDIR/argv")" "a window cs opened opens the group there" || return 1
+    rc=0; out=$("$CS_BIN" -launch-dir studio --resume 2>/dev/null) || rc=$?
+    assert_eq "0|$CS_SESSIONS_ROOT/studio" "$rc|$out" "-launch-dir names the folder of an open with --resume" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "no tmux call was made" || return 1
+}
+
 # Inside tmux the window is built the same way and then selected, and the
 # hint says to switch the client to the cs session.
 test_panes_inside_tmux_select_the_window() {
@@ -449,6 +471,7 @@ run_test test_panes_open_one_window_with_a_pane_per_member_not_open
 run_test test_a_failing_split_names_its_member_and_the_others_get_theirs
 run_test test_panes_refuse_a_live_group_before_any_tmux_call
 run_test test_the_setting_opens_panes_and_no_panes_keeps_the_plain_open
+run_test test_the_setting_leaves_an_open_with_its_own_flags_or_in_a_window_cs_opened_here
 run_test test_panes_inside_tmux_select_the_window
 run_test test_the_pane_commands_open_the_group_once_and_keep_a_failed_member_open_readable
 run_test test_panes_refuse_what_is_no_group
