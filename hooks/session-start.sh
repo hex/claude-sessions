@@ -960,9 +960,10 @@ if [ "$IS_LEAD" = 1 ] && [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ] \
     while IFS= read -r path; do
         sibling_dir=${path%/.cs/*}
         sibling_name=${sibling_dir##*/}
-        case "$sibling_name" in *@*) continue ;; esac
+        # Match validate_session_name before recording space-separated names.
+        # A leading hyphen would make cs interpret a name as a command.
+        case "$sibling_name" in ''|.*|-*|*[!a-zA-Z0-9._-]*) continue ;; esac
         if [ "$sibling_dir" -ef "$SESSION_DIR" ] || [ "$sibling_dir" -ef "$routing_base" ]; then continue; fi
-        [[ "$sibling_name" != *$'\t'* ]] || continue
         case " $seen_siblings " in *" $sibling_name "*) continue ;; esac
         seen_siblings="$seen_siblings $sibling_name"
         if [ -L "$sibling_dir/.cs/private" ] || [ -e "$sibling_dir/.cs/private" ]; then continue; fi
