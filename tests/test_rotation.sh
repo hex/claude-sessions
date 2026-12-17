@@ -2816,7 +2816,7 @@ _warning_text() {  # reading, heads-up and rotate in thousands
 _assert_nudge() {  # output, uuid, delivery, tokens, mark, verdict, transcript
     local path=${7:-$CLAUDE_SESSION_DIR/transcript-$2.jsonl} offset
     # _stop_with_ctx appends the delivery after Stop takes the snapshot.
-    if [ -n "${7:-}" ]; then offset=$(wc -c < "$path")
+    if [ -n "${7:-}" ]; then offset=$(perl -ne '$n += length if /\n$/; END { print $n || 0 }' "$path")
     else offset=$(sed '$d' "$path" | wc -c); fi
     local notice token epoch record expected identity reading mark pattern
     notice=$(stop_notice_text "$1") || return 1
@@ -3594,6 +3594,71 @@ test_stop_claims_and_forced() {
     out=$(_stop_with_ctx_and_transcript "forced 330000" "$UUID_B" "$t") || return 1
     _assert_nudge "$out" "$UUID_B" 1 330000 328000 forced "$t" || return 1
 }
+
+_fallback_stop() {
+    jq -nc --arg s "$UUID_B" --arg t "$TEST_TMPDIR/usage.jsonl" \
+        '{session_id:$s,transcript_path:$t}' | "$BASH" "$HOOKS_DIR/stop-notices.sh"
+}
+
+_fallback_setup() {
+    _rot_hook_session rot-fallback || return 1
+    cp "$SCRIPT_DIR/fixtures/rotation/stop-fallback-usage.jsonl" "$TEST_TMPDIR/usage.jsonl" || return 1
+    mkdir -p "$HOME/.cache/cs/rotation"
+}
+
+test_stop_fallback_window() {
+    local out cache="$HOME/.cache/cs/rotation"
+    _fallback_setup || return 1
+    echo 300000 > "$cache/last-window"
+    out=$(_fallback_stop) || return 1
+    assert_eq "$(_warning_text 168 135 195)" "$(stop_notice_text "$out")" "fallback heads-up" || return 1
+    echo 200000 > "$cache/last-window"
+    out=$(_fallback_stop) || return 1
+    _assert_nudge "$out" "$UUID_B" 1 168499 144000 forced "$TEST_TMPDIR/usage.jsonl" || return 1
+}
+
+test_stop_fallback_guards() {
+    local out
+    _fallback_setup || return 1
+    out=$(_fallback_stop) || return 1
+    assert_eq "" "$out" "below quality marks" || return 1
+    _seed_ctx "rotate 240000" "$UUID_A" || return 1
+    echo 300000 > "$HOME/.cache/cs/rotation/last-window"
+    out=$(CS_ROTATE_DISABLE=1 _fallback_stop) || return 1
+    assert_eq "" "$out" "rotation disabled" || return 1
+    out=$(CLAUDE_PID=999999 _fallback_stop) || return 1
+    assert_eq "" "$out" "teammate" || return 1
+    mkdir -p "$HOME/.cache/cs/tracked" || return 1
+    touch "$HOME/.cache/cs/tracked/$CLAUDE_SESSION_NAME" || return 1
+    out=$(_fallback_stop) || return 1
+    assert_eq "" "$out" "tracked" || return 1
+    rm -f "$HOME/.cache/cs/tracked/$CLAUDE_SESSION_NAME" || return 1
+    out=$(_fallback_stop) || return 1
+    assert_eq "$(_warning_text 168 135 195)" "$(stop_notice_text "$out")" "ignore another conversation's marks" || return 1
+}
+
+# Check the intermediate values too: the notice rounds to thousands.
+test_stop_fallback_history() {
+    local history
+    _fallback_setup || return 1
+    sed -n '/^_context_history() {/,/^}/p' "$HOOKS_DIR/stop-notices.sh" > "$TEST_TMPDIR/history.sh" || return 1
+    # shellcheck source=/dev/null
+    . "$TEST_TMPDIR/history.sh" || return 1
+    # shellcheck source=/dev/null
+    . "$SCRIPT_DIR/../lib/04-context-marks.sh" || return 1
+    history=$(_context_history "$TEST_TMPDIR/usage.jsonl") || return 1
+    assert_eq "47556 105513 120932 122262 124537 128343 132325 134800 137466 140915 147383 151923 160083 163069 163952 166171 168499" "$history" "distinct message readings" || return 1
+    local -a samples
+    read -r -a samples <<< "$history" || return 1
+    cs_marks_g "${samples[@]}" || return 1
+    assert_eq 8160 "$_MARKS_G" "fixture growth" || return 1
+    cs_marks_compute 168499 300000 "" "$_MARKS_G" || return 1
+    assert_eq "135200 195200 236000" "$_MARKS_HEADS_UP $_MARKS_ROTATE $_MARKS_FORCED" "unrounded marks" || return 1
+}
+
+run_test test_stop_fallback_window
+run_test test_stop_fallback_guards
+run_test test_stop_fallback_history
 
 run_test test_stop_claims_and_forced
 run_test test_nudge_carries_reading
