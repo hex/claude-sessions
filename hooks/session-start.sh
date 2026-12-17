@@ -975,7 +975,9 @@ $(printf '%s' "$DYNAMIC" | env LC_ALL=C tr -d '\000-\010\013-\037\177')"
     fi
 fi
 
-# Fenced workers cannot ask the routing question or send mail to a sibling.
+# List other sessions only when someone can answer the question.
+# A fenced worker gets none: its guard denies AskUserQuestion, and its fence
+# denies the sibling's .cs that the cs -msg it names writes to.
 # A going unattended run gets none: the block asks the user whether to hand
 # a request over, and a run may not send the cs -msg it names.
 SESSIONS_ROOT="${CS_SESSIONS_ROOT:-$HOME/.claude-sessions}"
