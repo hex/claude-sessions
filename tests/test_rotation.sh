@@ -3515,48 +3515,55 @@ _gate_fixture() {
     _rot_hook_session gate || return 1
     printf 'claude_session_id: %s\n' "$UUID_A" > "$CLAUDE_SESSION_META_DIR/local/state"
     _gate_boundary "$UUID_A" > "$TEST_TMPDIR/gate.jsonl" || return 1
-    _stop_with_ctx_and_transcript "rotate 270000" "$UUID_A" "$TEST_TMPDIR/gate.jsonl"
+    local out
+    out=$(_stop_with_ctx_and_transcript "rotate 270000" "$UUID_A" "$TEST_TMPDIR/gate.jsonl") || return 1
+    _assert_nudge "$out" "$UUID_A" 1 270000 228000 rotate "$TEST_TMPDIR/gate.jsonl" || return 1
+    gate_arg=$(stop_notice_text "$out") || return 1
+    gate_arg=--nudge=${gate_arg#*--nudge=}
+    gate_arg=${gate_arg%% *}
 }
 
 test_nudge_carries_reading() {
-    local out file="$TEST_TMPDIR/gate.jsonl" record
-    _gate_fixture > "$TEST_TMPDIR/notice" || return 1
-    out=$(cat "$TEST_TMPDIR/notice")
-    _assert_nudge "$out" "$UUID_A" 1 270000 228000 rotate "$file" || return 1
+    _gate_fixture || return 1
 }
 
 test_nudge_gate_mark() {
-    local arg="--nudge=$UUID_A.1700000000.1" pct
-    _gate_fixture >/dev/null || return 1
-    pct="$CLAUDE_SESSION_META_DIR/local/context-pct"
-    echo 69 > "$pct"
-    echo '1700000001 69' > "$pct.at"
-    _gate_expect 1 "Rotation refused. Context is 69%, below the 70% nudge mark." "$arg" || return 1
-    echo 70 > "$pct"
-    _gate_expect 2 "Rotation deferred. The context reading is inconsistent." "$arg" || return 1
-    echo '1700000002 70' > "$pct.at"
-    _gate_expect 0 "Rotation allowed. The nudge still applies." "$arg" || return 1
+    local record
+    _gate_fixture || return 1
+    _gate_expect 0 "Rotation allowed. The nudge still applies." "$gate_arg" || return 1
+    _seed_ctx "ok 227999" "$UUID_A" || return 1
+    _gate_expect 1 "Rotation refused. Context is 227k tokens, below the 228k rotate mark." "$gate_arg" || return 1
+    _seed_ctx "rotate 228000" "$UUID_A" || return 1
+    _gate_expect 0 "Rotation allowed. The nudge still applies." "$gate_arg" || return 1
+    _seed_ctx "ok 150000" "$UUID_B" || return 1
+    _gate_expect 0 "Rotation allowed. The nudge still applies." "$gate_arg" || return 1
+    _seed_ctx "" "$UUID_A" || return 1
+    _gate_expect 0 "Rotation allowed. The nudge still applies." "$gate_arg" || return 1
+    record="$CLAUDE_SESSION_META_DIR/local/rotate-nudge.${gate_arg#--nudge=}.json"
+    jq '.mark = .tokens + 1' "$record" > "$record.tmp" && mv "$record.tmp" "$record" || return 1
+    _gate_expect 2 "Rotation deferred. The nudge record is missing or invalid." "$gate_arg" || return 1
+    jq 'del(.tokens) | .pct = 75 | .mark = 70' "$record" > "$record.tmp" && mv "$record.tmp" "$record" || return 1
+    _gate_expect 2 "Rotation deferred. The nudge record is missing or invalid." "$gate_arg" || return 1
 }
 
 test_nudge_gate_boundary() {
-    local arg="--nudge=$UUID_A.1700000000.1" file="$TEST_TMPDIR/gate.jsonl"
-    _gate_fixture >/dev/null || return 1
+    local file="$TEST_TMPDIR/gate.jsonl"
+    _gate_fixture || return 1
     _gate_boundary "$UUID_B" >> "$file" || return 1
-    _gate_expect 0 "Rotation allowed. The nudge still applies." "$arg" || return 1
+    _gate_expect 0 "Rotation allowed. The nudge still applies." "$gate_arg" || return 1
     printf '%s' "$(_gate_boundary "$UUID_A")" >> "$file"
-    _gate_expect 2 "Rotation deferred. The transcript is incomplete or unreadable." "$arg" || return 1
+    _gate_expect 2 "Rotation deferred. The transcript is incomplete or unreadable." "$gate_arg" || return 1
     printf '\n' >> "$file"
-    _gate_expect 1 "Rotation refused. The conversation was compacted after the nudge." "$arg" || return 1
+    _gate_expect 1 "Rotation refused. The conversation was compacted after the nudge." "$gate_arg" || return 1
     : > "$file"
-    _gate_expect 2 "Rotation deferred. The transcript is incomplete or unreadable." "$arg" || return 1
+    _gate_expect 2 "Rotation deferred. The transcript is incomplete or unreadable." "$gate_arg" || return 1
 }
 
 test_nudge_gate_identity() {
-    local arg="--nudge=$UUID_A.1700000000.1"
-    _gate_fixture >/dev/null || return 1
-    _gate_expect 2 "Rotation deferred. The nudge record is missing or invalid." "--nudge=$UUID_A.1700000000.2" || return 1
+    _gate_fixture || return 1
+    _gate_expect 2 "Rotation deferred. The nudge record is missing or invalid." "${gate_arg%.*}.2" || return 1
     printf 'claude_session_id: %s\n' "$UUID_B" > "$CLAUDE_SESSION_META_DIR/local/state"
-    _gate_expect 2 "Rotation deferred. The nudge belongs to another conversation." "$arg" || return 1
+    _gate_expect 2 "Rotation deferred. The nudge belongs to another conversation." "$gate_arg" || return 1
 }
 
 test_nudge_gate_exemptions() {
