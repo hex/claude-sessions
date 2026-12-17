@@ -1403,12 +1403,15 @@ _write_context_marks() {  # current tokens
         printf '%s %s %s %s %s %s %s\nsteps %s\n' "$verdict" "$c" "$_MARKS_HEADS_UP" \
             "$_MARKS_ROTATE" "$_MARKS_FORCED" "${window:--}" "$sid" "$*" > "$file.tmp" &&
             mv "$file.tmp" "$file" || return 1
-    fi
-    if [ -n "$window" ]; then
-        if [ -f "$cache/last-window" ]; then IFS= read -r last < "$cache/last-window" || :; fi
-        if [ "$last" != "$window" ]; then
-            [ -d "$cache" ] || mkdir -p "$cache" || return 1
-            printf '%s\n' "$window" > "$cache/last-window.tmp" && mv "$cache/last-window.tmp" "$cache/last-window"
+        # The last known window belongs to the session whose line changed
+        # last: written only here, two open sessions with different windows
+        # do not take turns rewriting it on every repaint.
+        if [ -n "$window" ]; then
+            if [ -f "$cache/last-window" ]; then IFS= read -r last < "$cache/last-window" || :; fi
+            if [ "$last" != "$window" ]; then
+                [ -d "$cache" ] || mkdir -p "$cache" || return 1
+                printf '%s\n' "$window" > "$cache/last-window.tmp" && mv "$cache/last-window.tmp" "$cache/last-window"
+            fi
         fi
     fi
 }
