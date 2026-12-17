@@ -6154,4 +6154,34 @@ run_test test_marks_render_unknown
 run_test test_marks_render_cache
 run_test test_marks_render_guards
 
+_render_ctx_marks() {  # percentage, current input tokens
+    printf '{"session_id":"%s","session_name":"s","workspace":{"current_dir":"/none"},"context_window":{"used_percentage":%s,"current_usage":{"input_tokens":%s}}}' \
+        "$sid" "$1" "$2" | COLORTERM=truecolor "$BASH" "$SL"
+}
+
+test_ctx_colours_follow_marks() {
+    local out
+    _marks_setup || return 1
+    out=$(_render_ctx_marks 41 164000) || return 1
+    assert_eq "[48;2;229;229;229;38;2;125;125;125;22m41%" "$(ctx_num_run "$out" 41)" "41% stays neutral below the 42% heads-up mark" || return 1
+    assert_output_contains_f "$out" "◔ ctx" "quarter pie below heads-up" || return 1
+    out=$(_render_ctx_marks 58 232000) || return 1
+    assert_output_contains_f "$out" "[49;38;2;215;0;21m${CAPL}" "58% inverts the capsule above the 57% rotate mark" || return 1
+    assert_output_contains_f "$out" "48;2;215;0;21;38;2;255;255;255;1m◕ ctx" "crit pie and label" || return 1
+    assert_eq "[48;2;215;0;21;38;2;255;255;255;1m58%" "$(ctx_num_run "$out" 58)" "crit number" || return 1
+}
+
+test_ctx_colours_without_marks() {
+    local out
+    _marks_setup || return 1
+    out=$(_render_ctx_marks 25 100000) || return 1
+    assert_eq "[48;2;229;229;229;38;2;125;125;125;22m25%" "$(ctx_num_run "$out" 25)" "unknown window stays neutral at 25%" || return 1
+    unset CLAUDE_SESSION_NAME
+    out=$(_render_ctx_marks 45 180000) || return 1
+    assert_eq "[48;2;229;229;229;38;2;180;83;9;1m45%" "$(ctx_num_run "$out" 45)" "outside a session 45% stays amber" || return 1
+}
+
+run_test test_ctx_colours_follow_marks
+run_test test_ctx_colours_without_marks
+
 report_results
