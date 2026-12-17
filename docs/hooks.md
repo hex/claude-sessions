@@ -324,7 +324,7 @@ Runs after any file modification (Write or Edit), providing crash recovery for a
 - Runs in background to avoid blocking the session
 - In an unattended run's worktree, runs git on the git folders the run's first start recorded (`run/gitdir` and `run/common` in its run folder), never through the worktree's `.git` file, which the run's shell can rewrite to lead to a config naming a filter or fsmonitor program; a run whose records cs cannot trust (missing, through a link, or a `commondir` naming another folder) gets no snapshot
 
-## `session-history-mirror.sh` (`PostToolUse`)
+## session-history-mirror.sh (PostToolUse)
 
 The `*` matcher runs the hook after every tool call. It checks context on each call in the lead conversation. Only Grep and Bash can trigger a search of earlier conversations.
 
