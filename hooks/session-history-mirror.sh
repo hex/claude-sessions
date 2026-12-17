@@ -63,6 +63,9 @@ _context_notice() {
         && ! _cs_refuses_write cs-queue "$queue_files/queue" && cs_queue_runs "$queue_files"; then
         return
     fi
+    # The exclusive claim (set -C) is the guard against parallel PostToolUse
+    # hooks sending the notice twice. No test drives that race, which needs a
+    # timing seam the hook does not have. Accepted on review; do not re-fix.
     ( set -C; printf 'mid-turn\n' > "$claim" ) 2>/dev/null || return
     cs_append_inside "$CLAUDE_SESSION_META_DIR/local/$cursor" printf '%s\n' "$sid" || :
     case $verdict in

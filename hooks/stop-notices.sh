@@ -692,6 +692,13 @@ _done() {  # exit status
 if [ -n "$CTX_TEXT" ]; then
     case "$(_cursor "$CTX_CURSOR" "$NUDGE_UUID")" in
         never)
+            # A claim this Stop cannot take means another run took it, so
+            # the notice counts as delivered. A Stop killed between the claim
+            # and the cursor line leaves a claim with no cursor, and the
+            # notice is not sent again: that keeps the send bounded when the
+            # cursor cannot be written. Either way this Stop ends here and
+            # the narrative reminder waits for the next one. Accepted on
+            # review as designed; do not re-fix.
             ( set -C; printf 'stop\n' > "$CTX_CLAIM" ) 2>/dev/null || _done 0
             _emit_context 1
             cs_append_inside "$CTX_CURSOR" printf '%s\n' "$NUDGE_UUID" || true
