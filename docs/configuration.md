@@ -317,7 +317,8 @@ export CS_QUEUE_MAX_CTX="85"
 export CS_QUEUE_MAX_5H="85"
 
 # The queue rotates between tasks at the forced mark in .cs/local/context-marks
-# or at 80% without a matching line. CS_QUEUE_MAX_CTX still stops a run
+# or at 80% without a matching line. At CS_QUEUE_MAX_CTX (default 85%), the
+# queue also rotates on a rotate verdict. The breaker stops only a run
 # that cannot rotate. The deadline sets how long the queue waits for /clear
 # before continuing in the same conversation. The /clear's countdown lasts 20 seconds, so a deadline that
 # short ends every rotation before its /clear.
