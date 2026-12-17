@@ -1737,13 +1737,13 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "055112642c3ff167669034c60e557b8d5dae72fc01221dd4490275403e03d484  bin/cs"
+    "5b1e5cf1dc17d9bafde654cc936a48e6c6780cd50a12d145ef172f0afdbf95f8  bin/cs"
     "9029840396b3d0f71cb8cdc7ccd43c49be0df3dca20b60da9aff710b5dff889d  bin/cs-secrets"
-    "faa624cfe4e1516e3ea43afc53069577c51d160a39ac5d4f7d1b6691a3c4e46d  bin/cs-statusline"
+    "ad9cd7fabeb34a57c02df8542d31f9fd3bc2d2ae28f7950d34a0ee453e106ef2  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "a406cff6e13490c0618c23a832edb12b6bc2e8d75e2133bcb92c8013a16f33c8  hooks/cs-shared.sh"
-    "2b1a238dddf010222a2a1f2e179b33d6823ff5a6115f4694e5d6fb6b9e934631  hooks/cs-config.sh"
+    "03952d034b406d1e59df9057699536a43e5788c88100def47335859bbc347085  hooks/cs-shared.sh"
+    "b984b14a32303d06b030710fdab3113b17e26dfb88d1bdf1c0e4f4a380e45069  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "a211c66c4e84e38230eeec676e0a473e275438616f416254f256e9f8fcd29465  hooks/memory-index-guard.sh"
     "0202455687b8c8a584cfc1ecf0439de03e8f70fcb0062e479484fdfeb4b83147  hooks/prompt-rewriter.sh"
@@ -1754,7 +1754,7 @@ CS_PAYLOAD_SHA256=(
     "06efed15f49c97a46ebb6401fffaf39e74964d2b01427c26c5a2be853218cd3e  hooks/unattended-guard.sh"
     "b1092bad7ccb756c224d455d70565f284d04ba0a7914261a91591ee0b47d613f  hooks/unattended-policy.md"
     "96456fdef85868b4473ffd483a6ee97a4cede8bdda026d3f67ed431cdab635a3  hooks/unattended-check.sh"
-    "dd72bbcb5cb2c36ecac792998272fb6d6c3734939be360f16bfccaa593775de2  hooks/session-start.sh"
+    "cc4c704e471652f84f8ec52900c0051f91befcc3beea3cbf36312741e136c50b  hooks/session-start.sh"
     "0454a8461523ad507d90c7e78e18c8c18a21304f13ef22c3345d57963b10e5be  hooks/autosave-commits.sh"
     "2a5ce4824d80d3f16dce92ef4a0c471e88822bc4b427535ac5c125eb0a8edaa5  hooks/stop-blocks.sh"
     "9eac68311449aef5ca0fcae07031bf6aac20ecc50bf81b872417ff05bbfc06f1  hooks/stop-notices.sh"

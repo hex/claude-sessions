@@ -205,6 +205,10 @@ export CS_DATE_REMINDER_DISABLE="1"
 # Skip a single turn instead with a leading ~ .
 export CS_CLARIFY_DISABLE="1"
 
+# Hide Other Sessions at startup, resume, /clear and compaction.
+# By default Claude asks where to work if another session's goal matches.
+export CS_OTHER_SESSIONS_DISABLE="1"
+
 # Opt a session out of the narrative line: the one sentence scope-prompt adds to
 # the lead's every prompt, asking Claude to note a finding in its own narrative
 # before its final answer (see hooks.md).
@@ -521,6 +525,7 @@ stays with its session.
 | `CS_OBJECTIVE_CAPTURE_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
 | `CS_DATE_REMINDER_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
 | `CS_CLARIFY_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
+| `CS_OTHER_SESSIONS_DISABLE` | `1` (on) or `0` (off) | off | at the next SessionStart |
 | `CS_NARRATIVE_PROMPT_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
 | `CS_HISTORY_PROMPT_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
 | `CS_HISTORY_MIRROR_DISABLE` | `1` (on) or `0` (off) | off | at the next search of the notes |
