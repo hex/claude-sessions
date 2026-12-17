@@ -157,6 +157,79 @@ test_request_unknown_action() (
 
 run_test test_request_unknown_action
 
+_load_runner() {
+    sed '$d' "$CS_BIN" > "$TEST_TMPDIR/runner.sh" || return 1
+    source "$TEST_TMPDIR/runner.sh"
+}
+
+_report_cli() {
+    "$BASH" "$CS_BIN" -msg "$@"
+}
+
+_check_report() {
+    jq -es --arg body "$1" 'length==1 and (.[0] |
+        .kind=="result" and .body==$body and .job=="paint" and .from=="game" and .to=="studio")' \
+        "$SESSIONS_ROOT/studio/.cs/local/mail/new/"*.json >/dev/null
+}
+
+test_request_report() (
+    _worker_fixture || return 1
+    local out
+    out=$(_report_cli studio -k result "paint: landed art" 2>&1) || :
+    assert_eq queued "$out" "queue result" || return 1
+    assert_not_exists "$SESSIONS_ROOT/studio/.cs/local/mail" "only runner delivers" || return 1
+    jq -e '.action=="report" and .job=="studio/paint"' "$slot/launch.1" >/dev/null || return 1
+    out=$(CLAUDE_SESSION_NAME=art _worker_run) || return 1
+    jq -e '.state=="completed" and .exit==0 and .operation=="launch.1" and (has("commit")|not)' <<< "$out" >/dev/null || return 1
+    assert_eq "$out" "$(_worker_run)" "repeat returns receipt" || return 1
+    _check_report "paint: landed art"
+)
+
+test_request_report_interrupt() (
+    _worker_fixture || return 1
+    local rc=0 text=$'  paint\n'
+    assert_eq queued "$(_report_cli studio --kind result "$text" 2>&1)" "queue before interruption" || return 1
+    # Interrupt the runner at the next write after delivery.
+    (
+        _load_runner || return 1
+        _request_finish() { exit 143; }
+        _request_run game
+    ) || rc=$?
+    assert_eq 143 "$rc" "stop before report receipt" || return 1
+    _check_report "$text" || return 1
+    _expect_request_error 1 "uncertain operation launch.1 requires review" _worker_run || return 1
+    _check_report "$text"
+)
+
+test_request_report_literal() (
+    _worker_fixture || return 1
+    _load_runner || return 1
+    local rc=0
+    ( _MAIL_JOB_ID=paint _mail_send studio -k result --reply ) >/dev/null 2>&1 || rc=$?
+    assert_eq 0 "$rc" "report body is not a mail option" || return 1
+    _check_report --reply
+)
+
+test_request_report_invalid() (
+    _worker_fixture || return 1
+    local reason='-msg: use cs -msg studio -k result "<text>" (1 to 2048 bytes)' long
+    long=$(printf '%02047d' 0)é
+    _expect_request_error 1 "$reason" _report_cli game hi || return 1
+    _expect_request_error 1 "$reason" _report_cli studio hi || return 1
+    _expect_request_error 1 "$reason" _report_cli game -k result hi || return 1
+    _expect_request_error 1 "$reason" _report_cli studio -k task hi || return 1
+    _expect_request_error 1 "$reason" _report_cli studio -k result hi art || return 1
+    _expect_request_error 1 "$reason" _report_cli studio -k result "$long" || return 1
+    _expect_request_error 1 "$reason" _report_cli studio -k result "" || return 1
+    assert_eq "" "$(ls -A "$slot")" "no submission" || return 1
+    assert_not_exists "$SESSIONS_ROOT/studio/.cs/local/mail" "no direct delivery" || return 1
+)
+
+run_test test_request_report
+run_test test_request_report_interrupt
+run_test test_request_report_literal
+run_test test_request_report_invalid
+
 test_request_cli() (
     [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 0
     local out rc=0
