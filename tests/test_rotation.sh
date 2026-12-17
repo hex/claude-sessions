@@ -3622,6 +3622,11 @@ test_stop_fallback_window() {
     echo 200000 > "$cache/last-window"
     out=$(_fallback_stop) || return 1
     _assert_nudge "$out" "$UUID_B" 1 168499 144000 forced "$TEST_TMPDIR/usage.jsonl" || return 1
+    # A learned handoff cost for the window moves every mark.
+    echo 300000 > "$cache/last-window"
+    printf '30000\nh 30000\n' > "$cache/300000"
+    out=$(_fallback_stop) || return 1
+    assert_eq "$(_warning_text 168 145 205)" "$(stop_notice_text "$out")" "fallback reads the window's handoff cost" || return 1
 }
 
 test_stop_fallback_guards() {
@@ -3659,6 +3664,8 @@ test_stop_fallback_history() {
     read -r -a samples <<< "$history" || return 1
     cs_marks_g "${samples[@]}" || return 1
     assert_eq 8160 "$_MARKS_G" "fixture growth" || return 1
+    history=$(_context_history "$SCRIPT_DIR/fixtures/rotation/stop-fallback-usage-long.jsonl") || return 1
+    assert_eq "359832 369191 373187 377431 380330 384503 385850 388358 391865 392950 394887 396229 399654 400616 403408 405555 408312 411768 413161 415746 417298 418144 421351 426302 427534 428414 431432 432620 435908 436929 441011" "$history" "the last 31 distinct readings of a longer tail" || return 1
     cs_marks_compute 168499 300000 "" "$_MARKS_G" || return 1
     assert_eq "135200 195200 236000" "$_MARKS_HEADS_UP $_MARKS_ROTATE $_MARKS_FORCED" "unrounded marks" || return 1
 }
