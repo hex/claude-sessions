@@ -42,8 +42,10 @@ session starts again.
 
 ## /group list
 
-Run `cs -group list --porcelain`. Each line holds three fields separated by
+Run `cs -group list --porcelain`. Each line holds four fields separated by
 the unit separator (`\037`): the member, `yes` or `no` for its consent,
-and `attached` or `not attached: <why>`. Show them as a short table. For
-a member cs cannot attach, say why, and that `/group remove <member>`
-takes it off the roster.
+`attached` or `not attached: <why>`, and its live state: `busy`,
+`waiting` or `idle` as Claude Code reports the member's claude, `running`
+when it runs with another state or none, or `closed`. Show them as a short
+table. For a member cs cannot attach, say why, and that
+`/group remove <member>` takes it off the roster.
