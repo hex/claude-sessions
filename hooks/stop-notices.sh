@@ -254,10 +254,10 @@ _emit_context() {  # delivery number
             dest="$LOCAL/rotate-nudge.$token.json"
             if [ -e "$dest" ] || [ -L "$dest" ] || ! cs_write_atomic "$dest" jq -nc \
                 --arg session "$NUDGE_UUID" --arg path "$TRANSCRIPT" --arg identity "${NUDGE_POSITION% *}" \
-                --argjson offset "${NUDGE_POSITION##* }" --argjson pct "$NUDGE_PCT" \
-                --argjson mark "$NUDGE_CTX" --argjson epoch "$NUDGE_EPOCH" \
+                --argjson offset "${NUDGE_POSITION##* }" --argjson tokens "$NUDGE_TOKENS" \
+                --argjson mark "$NUDGE_MARK" --argjson epoch "$NUDGE_EPOCH" \
                 '{session_id:$session, transcript_path:$path, identity:$identity, offset:$offset,
-                  pct:$pct, mark:$mark, epoch:$epoch}'; then
+                  tokens:$tokens, mark:$mark, epoch:$epoch}'; then
                 token=invalid
             fi
         fi
@@ -274,44 +274,45 @@ _emit_context() {  # delivery number
 # CTX_TEXT is the notice, CTX_CURSOR its cursor file, CTX_MARK the text the
 # transcript records when it was delivered.
 CTX_TEXT=""; CTX_CURSOR=""; CTX_MARK=""
-NUDGE_CTX=$(_num_or "${CS_ROTATE_NUDGE_CTX:-}" 60)
-NUDGE_PCT=$(cat "$LOCAL/context-pct" 2>/dev/null | tr -d '[:space:]' || true)
-case "$NUDGE_PCT" in ''|*[!0-9]*) NUDGE_PCT="";; esac
-# The file holds the LEAD's reading only: the status line writes it for the
-# launched conversation alone. A teammate's Stop acting on it announces
-# someone else's context as its own, so for any other claude both tiers
-# below see no reading at all.
-cs_is_lead || NUDGE_PCT=""
-# The notices arrive with the user's next prompt, not at the end of the turn
-# that raised them, and their wording says so: the reading is the one the
-# previous turn ended on, and the request below is answered.
-#
-# Rotation nudge: suggestion to rotate when context runs hot, once per
-# conversation (twice when the transcript does not record the first). The
-# queue gate above stands down for an armed or draining queue, so the drain's
-# context breaker owns hot-context handling during walk-away runs. Cursor:
-# .cs/local/rotate-nudged.
-if [ -n "$NUDGE_PCT" ] && [ -n "$NUDGE_UUID" ] && [ "$NUDGE_PCT" -ge "$NUDGE_CTX" ]; then
-    CTX_CURSOR="$LOCAL/rotate-nudged"
-    NUDGE_EPOCH=0
-    NUDGE_POSITION=$(_nudge_position 2>/dev/null) || NUDGE_POSITION=""
-    _stamp=$(cat "$LOCAL/context-pct.at" 2>/dev/null) || _stamp=""
-    if [[ "${_stamp% *}" =~ ^[1-9][0-9]{0,14}$ && "$_stamp" = "${_stamp% *} $NUDGE_PCT" ]]; then
-        NUDGE_EPOCH=${_stamp% *}
-    fi
-    CTX_MARK="consider rotating this conversation"
-    CTX_TEXT="Context was at ${NUDGE_PCT}% when your previous turn ended, so consider rotating this conversation; this note is carried over with the request below. Tell the user in one line, then answer the request. Once it is answered, or before it if it is large enough to need the headroom, invoke the rotate skill with argument --nudge=NudgeToken to distill a handoff and arm it; the user then runs /clear to continue in a fresh conversation, without leaving Claude Code. Sent once for this conversation; if now is a bad time, simply continue."
-fi
-# Context warning: heads-up when context crosses the wind-down band [warn,
-# nudge), once per conversation (twice when the transcript does not record
-# the first). At or above the nudge threshold the rotation nudge owns the
-# notice; this tier never fires there. Cursor: .cs/local/ctx-warned.
-WARN_CTX=$(_num_or "${CS_CTX_WARN_CTX:-}" 40)
-if [ -n "$NUDGE_PCT" ] && [ -n "$NUDGE_UUID" ] \
-    && [ "$NUDGE_PCT" -ge "$WARN_CTX" ] && [ "$NUDGE_PCT" -lt "$NUDGE_CTX" ]; then
-    CTX_CURSOR="$LOCAL/ctx-warned"
-    CTX_MARK="past the comfortable-headroom mark"
-    CTX_TEXT="Context was at ${NUDGE_PCT}% when your previous turn ended, past the comfortable-headroom mark; this note is carried over with the request below. Tell the user in one line, so they can steer toward a natural stopping point or plan a rotation, then answer the request; the rotate nudge follows at ${NUDGE_CTX}%. Sent once for this conversation; no other action is needed."
+_context_tier() {
+    local verdict c hu ro fo _win sid
+    [ -f "$LOCAL/context-marks" ] && read -r verdict c hu ro fo _win sid < "$LOCAL/context-marks" &&
+        [ "$sid" = "$NUDGE_UUID" ] || return 0
+    [[ $c =~ ^[0-9]+$ ]] || return 0
+    case $verdict in
+        heads-up)
+            [[ $hu =~ ^[0-9]+$ && $ro =~ ^[0-9]+$ ]] || return 0
+            CTX_CURSOR="$LOCAL/ctx-warned"
+            CTX_CLAIM="$LOCAL/ctx-notice.heads-up.$NUDGE_UUID"
+            CTX_MARK="past the comfortable-headroom mark"
+            CTX_TEXT="Context was at $((10#$c / 1000))k tokens when your previous turn ended, past the comfortable-headroom mark ($((10#$hu / 1000))k); this note is carried over with the request below. Tell the user in one line, so they can steer toward a natural stopping point or plan a rotation, then answer the request; the rotate nudge follows at $((10#$ro / 1000))k tokens. Sent once for this conversation; no other action is needed."
+            ;;
+        rotate|forced)
+            if [ "$verdict" = forced ]; then
+                [[ $fo =~ ^[0-9]+$ ]] || return 0
+                NUDGE_MARK=$((10#$fo))
+                CTX_TEXT="Context was at $((10#$c / 1000))k tokens when your previous turn ended, past this conversation's last safe mark for a handoff ($((10#$fo / 1000))k), so consider rotating this conversation now; this note is carried over with the request below. Tell the user in one line, then invoke the rotate skill with argument --nudge=NudgeToken before any other large step, to distill a handoff and arm it; the user then runs /clear to continue in a fresh conversation, without leaving Claude Code. Sent once for this conversation."
+            else
+                [[ $ro =~ ^[0-9]+$ ]] || return 0
+                NUDGE_MARK=$((10#$ro))
+                CTX_TEXT="Context was at $((10#$c / 1000))k tokens when your previous turn ended, past this conversation's rotate mark ($((10#$ro / 1000))k), so consider rotating this conversation; this note is carried over with the request below. Tell the user in one line, then answer the request. Once it is answered, or before it if it is large enough to need the headroom, invoke the rotate skill with argument --nudge=NudgeToken to distill a handoff and arm it; the user then runs /clear to continue in a fresh conversation, without leaving Claude Code. Sent once for this conversation; if now is a bad time, simply continue."
+            fi
+            CTX_CURSOR="$LOCAL/rotate-nudged"
+            CTX_CLAIM="$LOCAL/ctx-notice.rotate.$NUDGE_UUID"
+            CTX_MARK="consider rotating this conversation"
+            NUDGE_TOKENS=$((10#$c))
+            NUDGE_EPOCH=$(date +%s)
+            NUDGE_POSITION=$(_nudge_position 2>/dev/null) || NUDGE_POSITION=""
+            ;;
+    esac
+}
+
+if cs_is_lead && [[ $NUDGE_UUID =~ ^[a-zA-Z0-9_-]+$ ]]; then
+    for claim in "$LOCAL"/ctx-notice.*.*; do
+        [ -f "$claim" ] || continue
+        [ "${claim##*.}" = "$NUDGE_UUID" ] || rm -f "$claim" || :
+    done
+    _context_tier
 fi
 
 # --- The narrative reminder ---------------------------------------------------
@@ -629,21 +630,23 @@ _done() {  # exit status
 # A context notice goes out at most twice for a conversation: once, and once
 # more on a later Stop where it still applies and the transcript does not
 # record the first (lost at exit, or still to be read: nothing here can tell
-# the two apart). The first print is followed by its cursor line, so a notice
-# lost at exit is one the cursor does not count as sent, and a cursor that
-# cannot be written costs no notice. The repeat is preceded by its "again"
+# the two apart). The first print is followed by its cursor line.
+# The claim prevents a competing first send even if the cursor write fails.
+# The repeat is preceded by its "again"
 # line, and goes out only once that line is written: a repeat the cursor
 # cannot record would come back on every Stop, and a lost repeat costs less
 # than an unbounded one.
 if [ -n "$CTX_TEXT" ]; then
     case "$(_cursor "$CTX_CURSOR" "$NUDGE_UUID")" in
         never)
+            ( set -C; printf 'stop\n' > "$CTX_CLAIM" ) 2>/dev/null || _done 0
             _emit_context 1
             cs_append_inside "$CTX_CURSOR" printf '%s\n' "$NUDGE_UUID" || true
             _done 0
             ;;
         once)
-            if ! _delivered "$CTX_MARK"; then
+            # The mirror's synchronous delivery leaves no async transcript entry.
+            if ! { [ -f "$CTX_CLAIM" ] && [ "$(< "$CTX_CLAIM")" = mid-turn ]; } && ! _delivered "$CTX_MARK"; then
                 cs_append_inside "$CTX_CURSOR" printf '%s again\n' "$NUDGE_UUID" || _done 0
                 _emit_context 2
                 _done 0
