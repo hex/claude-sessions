@@ -3354,6 +3354,27 @@ EOF
     session_start_teardown
 }
 
+test_session_start_excludes_session_aliases() {
+    session_start_setup
+    local context
+    create_sibling_session beta "Change the font"
+    ln -s "$CLAUDE_SESSION_DIR" "$CS_SESSIONS_ROOT/alias"
+    context=$(_routing_context startup)
+    assert_output_contains "$context" "  beta: Change the font" "Keep unrelated sessions" || return 1
+    assert_output_not_contains "$context" "  alias:" "Skip an alias of the current session" || return 1
+
+    export CLAUDE_SESSION_NAME="current-session@work"
+    create_sibling_session "$CLAUDE_SESSION_NAME" "Fix the form"
+    export CLAUDE_SESSION_DIR="$CS_SESSIONS_ROOT/$CLAUDE_SESSION_NAME"
+    export CLAUDE_SESSION_META_DIR="$CLAUDE_SESSION_DIR/.cs"
+    ln -s "$CLAUDE_SESSION_DIR" "$CS_SESSIONS_ROOT/work-link"
+    context=$(_routing_context startup)
+    assert_output_contains "$context" "  beta: Change the font" "Keep unrelated sessions from a feature" || return 1
+    assert_output_not_contains "$context" "  alias:" "Skip an alias of the base" || return 1
+    assert_output_not_contains "$context" "  work-link:" "Skip an alias of the feature" || return 1
+    session_start_teardown
+}
+
 test_session_start_includes_sibling_sessions() {
     session_start_setup
 
@@ -4905,6 +4926,7 @@ run_test test_session_start_other_sessions_switch
 run_test test_session_start_lists_twenty_recent_goals
 run_test test_session_start_bounds_other_sessions_words
 run_test test_session_start_reads_only_listed_locks
+run_test test_session_start_excludes_session_aliases
 run_test test_session_start_includes_sibling_sessions
 run_test test_session_start_excludes_current_session
 run_test test_session_start_sibling_block_mandates_asking
