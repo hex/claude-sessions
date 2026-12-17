@@ -572,10 +572,13 @@ Claude Code ships more often than cs. Once the release is out, read what
 changed in Claude Code since the last check, so the next cycle starts with it.
 This step never holds a release: it runs after Step 10.
 
-1. Read the last version checked, a Claude Code version such as `2.1.351`:
-   `cat .claude/claude-code-changelog-read`.
-2. Read https://claude.com/changelog and take every entry newer than that
-   version, up to the installed one (`claude --version`).
+1. Read the date of the last entry checked, such as `2026-12-16`:
+   `cat .claude/claude-changelog-read`.
+2. Read https://claude.com/changelog and take every entry dated after it.
+   The page covers every Claude product and dates its entries rather than
+   naming Claude Code versions, so read every entry, not only those tagged
+   Claude Code: a weekly roundup under another tag can carry a Claude Code
+   change. Go by the dates on the page; its feed shows republish times.
 3. Keep an entry only when cs could use it (a hook event or field, a setting,
    a mod API, a flag that replaces a workaround in cs) or when it could break
    cs (a hook field, setting, flag or output format that cs reads, renamed,
@@ -589,11 +592,10 @@ This step never holds a release: it runs after Step 10.
    entry, its Claude Code version, what cs would change, and the bundle
    evidence. Ask the user about a breaking change at once with
    **AskUserQuestion**: installed copies of cs already meet it.
-6. Write the installed Claude Code version to
-   `.claude/claude-code-changelog-read` and commit it on `main`. Git ignores
-   the `.claude/` folder, so add it with `git add -f`. It ships with the next
-   release; do not push it on its own.
-7. Report the versions read, the entries kept and dropped with the reason, and
+6. Write the date of the newest entry read to `.claude/claude-changelog-read`
+   and commit it on `main`. Git ignores the `.claude/` folder, so add it with
+   `git add -f`. It ships with the next release; do not push it on its own.
+7. Report the dates read, the entries kept and dropped with the reason, and
    the tasks created.
 
 ## Signed Releases
