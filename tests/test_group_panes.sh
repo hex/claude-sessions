@@ -453,11 +453,17 @@ test_group_open_refuses_a_stranger_an_open_member_and_a_group_without_a_pane() {
 # keeps it for the panes, and the window titles take lock files under it.
 PT_NAME=""
 PT_SOCK=""
-_pt() { tmux -L "$PT_NAME" "$@"; }
+# A private directory keeps the socket name short enough for macOS.
+# Record the path before startup so teardown needs no live server query.
+_pt_prepare() {
+    PT_NAME="p$$"
+    PT_SOCK="$TEST_TMPDIR/tmux-$(id -u)/$PT_NAME"
+}
+_pt() { TMUX_TMPDIR="$TEST_TMPDIR" tmux -L "$PT_NAME" -f /dev/null "$@"; }
 # Stops the private server and removes its socket, which tmux leaves in its
 # socket folder when the server is killed.
 _pt_stop() {
-    tmux -L "$PT_NAME" kill-server 2>/dev/null || true
+    _pt kill-server 2>/dev/null || true
     [ -z "$PT_SOCK" ] || rm -f "$PT_SOCK"
     PT_NAME="" PT_SOCK=""
 }
@@ -474,6 +480,16 @@ _pt_stop_on_signal() {  # signal
 trap '_pt_stop_on_signal HUP' HUP
 trap '_pt_stop_on_signal INT' INT
 trap '_pt_stop_on_signal TERM' TERM
+
+test_private_socket_cleanup_before_any_lookup() {
+    require_tool tmux || return $?
+    _pt_prepare
+    local sock="$PT_SOCK"
+    _pt new-session -d -s cs 'sleep 60' || return 1
+    [ -S "$sock" ] || { echo "  FAIL: private socket absent at $sock"; return 1; }
+    _pt_stop
+    assert_not_exists "$sock" "cleanup removes the socket without a lookup" || return 1
+}
 
 # Every claude the window started has made its mark.
 _pt_all_started() {
@@ -492,7 +508,7 @@ test_panes_in_real_tmux_make_one_window_with_a_pane_per_member() {
     local out rc=0 real
     real=$(command -v tmux)
     _studio_with game art music film sound || return 1
-    PT_NAME="cs-test-panes-$$-$RANDOM"
+    _pt_prepare
     printf '#!/bin/sh\nexec %s -L %s -f /dev/null "$@"\n' "'$real'" "'$PT_NAME'" > "$TEST_TMPDIR/private-tmux"
     chmod +x "$TEST_TMPDIR/private-tmux"
     cat > "$TEST_TMPDIR/claude-waits" << STUB
@@ -505,10 +521,10 @@ n=0
 while [ ! -e "$TEST_TMPDIR/release" ] && [ "\$n" -lt 600 ]; do sleep 0.1; n=\$((n + 1)); done
 STUB
     chmod +x "$TEST_TMPDIR/claude-waits"
-    out=$(TMPDIR="$TEST_TMPDIR" CS_TMUX_BIN="$TEST_TMPDIR/private-tmux" CLAUDE_CODE_BIN="$TEST_TMPDIR/claude-waits" \
+    out=$(TMPDIR="$TEST_TMPDIR" TMUX_TMPDIR="$TEST_TMPDIR" CS_TMUX_BIN="$TEST_TMPDIR/private-tmux" CLAUDE_CODE_BIN="$TEST_TMPDIR/claude-waits" \
         "$CS_BIN" studio --panes < /dev/null 2>&1) || rc=$?
     assert_eq "0" "$rc" "the window is built: $out" || return 1
-    PT_SOCK=$(_pt display-message -p '#{socket_path}') || return 1
+    assert_eq "$PT_SOCK" "$(_pt display-message -p '#{socket_path}')" "the socket path matches the teardown path" || return 1
     assert_eq "6" "$(_pt list-panes -s -t cs -F '#{pane_id}' | wc -l | tr -d ' ')" "one pane per member plus the group: $out" || return 1
     wait_until _pt_all_started || {
         local f started=""
@@ -538,6 +554,7 @@ run_test test_panes_refuse_what_is_no_group
 run_test test_launch_dir_names_a_group_only_when_it_opens_here
 run_test test_group_open_splits_one_pane_beside_the_groups_pane
 run_test test_group_open_refuses_a_stranger_an_open_member_and_a_group_without_a_pane
+run_test test_private_socket_cleanup_before_any_lookup
 run_test test_panes_in_real_tmux_make_one_window_with_a_pane_per_member
 
 report_results
