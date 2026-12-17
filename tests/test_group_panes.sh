@@ -299,8 +299,9 @@ test_the_pane_commands_open_the_group_once_and_keep_a_failed_member_open_readabl
     assert_eq "game" "$(grep -A1 -x -- --name "$TEST_TMPDIR/argv" | sed -n 2p)" "the member's claude started under its name" || return 1
 }
 
-# --panes opens a group: a session with no members, a feature, and --remote
-# are refused by name before anything opens.
+# --panes opens a group: a session with no members, a feature, --remote,
+# --no-panes and the flags of an open in this terminal are refused by name
+# before anything opens.
 test_panes_refuse_what_is_no_group() {
     local out rc
     _studio_with game || return 1
@@ -311,6 +312,11 @@ test_panes_refuse_what_is_no_group() {
     assert_eq "1|Error: --panes cannot be used with --remote: a served session opens no window of panes." "$rc|$out" "--remote" || return 1
     rc=0; out=$("$CS_BIN" studio --panes --no-panes < /dev/null 2>&1) || rc=$?
     assert_eq "1|Error: --panes and --no-panes cannot be used together." "$rc|$out" "both flags" || return 1
+    rc=0; out=$("$CS_BIN" studio --panes --resume < /dev/null 2>&1) || rc=$?
+    assert_eq "1|Error: --panes cannot be used with --force, --resume or -finish: the group opens in its own pane of the window, which asks as any open does." \
+        "$rc|$out" "--resume, which the group's own pane does not carry" || return 1
+    rc=0; out=$("$CS_BIN" studio@art --panes < /dev/null 2>&1) || rc=$?
+    assert_eq "1|Error: cs studio@art --panes: studio@art is a feature; a group is a base session" "$rc|$out" "a feature" || return 1
     assert_not_exists "$FAKE_TMUX_DIR/log" "no tmux call was made" || return 1
     assert_not_exists "$TEST_TMPDIR/argv" "and no claude started" || return 1
 }
