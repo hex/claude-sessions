@@ -92,8 +92,7 @@ teardown() {
         kill "$pid" 2>/dev/null || true
     done
     if [ -n "${PT_NAME:-}" ]; then
-        tmux -L "$PT_NAME" kill-server 2>/dev/null || true
-        PT_NAME=""
+        _pt_stop
     fi
     [ -n "${TEST_TMPDIR:-}" ] && [ -d "$TEST_TMPDIR" ] && rm -rf "$TEST_TMPDIR"
     unset CS_SESSIONS_ROOT CLAUDE_CODE_BIN CS_TRANSCRIPTS_DIR CS_NO_UPDATE_CHECK CS_NO_ITERM2 CS_TMUX_BIN FAKE_TMUX_DIR \
@@ -408,13 +407,21 @@ test_group_open_refuses_a_stranger_an_open_member_and_a_group_without_a_pane() {
 # touched. TMPDIR is the test's own directory, which teardown removes: tmux
 # keeps it for the panes, and the window titles take lock files under it.
 PT_NAME=""
+PT_SOCK=""
 _pt() { tmux -L "$PT_NAME" "$@"; }
+# Stops the private server and removes its socket, which tmux leaves in its
+# socket folder when the server is killed.
+_pt_stop() {
+    tmux -L "$PT_NAME" kill-server 2>/dev/null || true
+    [ -z "$PT_SOCK" ] || rm -f "$PT_SOCK"
+    PT_NAME="" PT_SOCK=""
+}
 # A suite stopped by a signal runs no teardown, and the tmux server is a
 # daemon that outlives it: on HUP, INT or TERM the suite stops its own server
 # and then dies of that signal.
 _pt_stop_on_signal() {  # signal
     if [ -n "${PT_NAME:-}" ]; then
-        tmux -L "$PT_NAME" kill-server 2>/dev/null
+        _pt_stop
     fi
     trap - "$1"
     kill -s "$1" "$$"
@@ -453,6 +460,7 @@ STUB
     out=$(TMPDIR="$TEST_TMPDIR" CS_TMUX_BIN="$TEST_TMPDIR/private-tmux" CLAUDE_CODE_BIN="$TEST_TMPDIR/claude-waits" \
         "$CS_BIN" studio --panes < /dev/null 2>&1) || rc=$?
     assert_eq "0" "$rc" "the window is built: $out" || return 1
+    PT_SOCK=$(_pt display-message -p '#{socket_path}') || return 1
     wait_until _pt_all_started || {
         local f started=""
         for f in "$TEST_TMPDIR"/started-*; do [ ! -e "$f" ] || started="$started ${f##*/}"; done
@@ -463,8 +471,9 @@ STUB
     assert_eq "1" "$(_pt list-windows -t cs -F '#{window_id}' | wc -l | tr -d ' ')" "one window in the cs session" || return 1
     assert_eq "3" "$(_pt list-panes -s -t cs -F '#{pane_id}' | wc -l | tr -d ' ')" "the group's pane and one per member" || return 1
     : > "$TEST_TMPDIR/release"
-    _pt kill-server 2>/dev/null || true
-    PT_NAME=""
+    local sock="$PT_SOCK"
+    _pt_stop
+    assert_not_exists "$sock" "the private server's socket is gone" || return 1
 }
 
 run_test test_panes_open_one_window_with_a_pane_per_member_not_open
