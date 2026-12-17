@@ -860,6 +860,8 @@ test('context marks: the button uses percent without a matching reading', async 
   expect(findButton(await keys())?.props.label).toBe('rotate')
   files[marksFile] = `ok 100000 - - - - extra ${sessionId}\n`
   expect(findButton(await keys())?.props.label).toBe('rotate')
+  files[marksFile] = `ok 100000 - - - - ${sessionId} extra\n`
+  expect(findButton(await keys())?.props.label).toBe('rotate')
 })
 
 test('context marks: forced runs once and stamps the lead', async () => {

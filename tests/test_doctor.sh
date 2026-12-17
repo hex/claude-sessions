@@ -2333,15 +2333,16 @@ run_test test_doctor_names_rg_for_the_session_history_skill
 test_doctor_reports_retired_rotation_settings() {
     local dir="$CS_SESSIONS_ROOT/test-session" output
     printf 'CS_ROTATE_NUDGE_CTX=101\n' > "$dir/.cs/local/config"
-    output=$(CS_ROTATE_FORCE_CTX=off CS_STATUSLINE_CTX_WARN=45 NO_COLOR=1 \
+    output=$(CS_ROTATE_FORCE_CTX=off CS_STATUSLINE_CTX_WARN=45 CS_STATUSLINE_CTX_CRIT=101 NO_COLOR=1 \
         CLAUDE_SESSION_DIR="$dir" CLAUDE_SESSION_META_DIR="$dir/.cs" CLAUDE_SESSION_NAME=test-session \
         "$CS_BIN" -doctor 2>&1) || true
     assert_eq "  [WARN] config: test-session/.cs/local/config line 1: CS_ROTATE_NUDGE_CTX=101: not a cs setting (skipped)
   [WARN] config: CS_ROTATE_NUDGE_CTX=101 no longer turns anything off; set CS_ROTATE_DISABLE=1 to turn rotation off
   [WARN] config: CS_ROTATE_FORCE_CTX=off in your environment is not a cs setting and does nothing; remove it where your shell sets it
   [WARN] config: CS_ROTATE_FORCE_CTX=off no longer turns anything off; set CS_ROTATE_DISABLE=1 to turn rotation off
-  [WARN] config: CS_STATUSLINE_CTX_WARN=45 in your environment is not a cs setting and does nothing; remove it where your shell sets it" \
-        "$(grep -E 'config: .*CS_(ROTATE_NUDGE_CTX|ROTATE_FORCE_CTX|STATUSLINE_CTX_WARN)=' <<< "$output")" "retired settings and replacement advice" || return 1
+  [WARN] config: CS_STATUSLINE_CTX_WARN=45 in your environment is not a cs setting and does nothing; remove it where your shell sets it
+  [WARN] config: CS_STATUSLINE_CTX_CRIT=101 in your environment is not a cs setting and does nothing; remove it where your shell sets it" \
+        "$(grep -E 'config: .*CS_(ROTATE_NUDGE_CTX|ROTATE_FORCE_CTX|STATUSLINE_CTX_WARN|STATUSLINE_CTX_CRIT)=' <<< "$output")" "retired settings and replacement advice" || return 1
 }
 run_test test_doctor_reports_retired_rotation_settings
 
