@@ -967,12 +967,7 @@ if [ "$IS_LEAD" = 1 ] && [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ] \
         [ ! -f "$sibling_dir/.cs/archived" ] || continue
         readme="$sibling_dir/.cs/README.md"
         [ -f "$readme" ] && [ -r "$readme" ] && [ ! -L "$readme" ] || continue
-        label=""
-        if [ -f "$sibling_dir/.cs/session.lock" ] && command -v live_lock_pid >/dev/null \
-            && [ -n "$(live_lock_pid "$sibling_dir/.cs")" ]; then
-            label=" (already open)"
-        fi
-        readmes+=("label=$label" "$readme")
+        readmes+=("$readme")
     done < <(
         ls -td "$SESSIONS_ROOT"/*/.cs/local/session.log "$SESSIONS_ROOT"/*/.cs/logs/session.log 2>/dev/null || true
         printf '%s\n' "$SESSIONS_ROOT"/*/.cs/README.md
@@ -985,7 +980,13 @@ if [ "$IS_LEAD" = 1 ] && [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ] \
         while IFS= read -r row; do
             sibling_name=${row%%$'\t'*}
             _cs_is_plain_name "$sibling_name" || continue
-            SIBLINGS="${SIBLINGS}${SIBLINGS:+$_NL}  ${sibling_name}${row#*$'\t'}"
+            sibling_dir="$SESSIONS_ROOT/$sibling_name"
+            label=""
+            if [ -f "$sibling_dir/.cs/session.lock" ] && command -v live_lock_pid >/dev/null \
+                && [ -n "$(live_lock_pid "$sibling_dir/.cs")" ]; then
+                label=" (already open)"
+            fi
+            SIBLINGS="${SIBLINGS}${SIBLINGS:+$_NL}  ${sibling_name}${label}: ${row#*$'\t'}"
             listed=$((listed + 1))
             [ "$listed" -lt 20 ] || break
         done < <(
@@ -996,11 +997,11 @@ if [ "$IS_LEAD" = 1 ] && [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ] \
                     done = 1
                     if (/^[[:space:]]*\[.*\][[:space:]]*$/) next
                     n = split(FILENAME, parts, "/")
-                    print parts[n-2] "\t" label ": \t" $0
+                    print parts[n-2] "\t" $0
                 }
             ' "${readmes[@]}" 2>/dev/null | jq -Rr '
-                index(": \t") as $i |
-                .[:$i+2] + (.[$i+3:] |
+                index("\t") as $i |
+                .[:$i+1] + (.[$i+1:] |
                     gsub("[\u0000-\u0008\u000b-\u001f\u007f]"; "") |
                     gsub("[\u0080-\u009f\u2028\u2029]"; " ") | .[:200])
             ' || true
