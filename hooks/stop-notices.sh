@@ -138,7 +138,7 @@ _emit_notice() {  # text
 # Resolution may clear a stale tracking marker. Skip the fallback for
 # this Stop if the status line could not publish a reading at entry.
 _tracked_at_entry=0
-if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ -e "$HOME/.cache/cs/tracked/$CLAUDE_SESSION_NAME" ]; then
+if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ -n "${HOME:-}" ] && [ -e "$HOME/.cache/cs/tracked/$CLAUDE_SESSION_NAME" ]; then
     _tracked_at_entry=1
 fi
 
@@ -300,9 +300,12 @@ _context_history() {
 # Fill the caller's tier fields only when the status line has no reading
 # for this conversation. Without a known window only the quality caps apply.
 _context_fallback() {
-    local history cache=$HOME/.cache/cs/rotation window="" handoff=""
+    local history cache window="" handoff=""
     local -a samples
     [ "$_tracked_at_entry" = 0 ] || return 1
+    # The tracked marker and the window cache live under HOME.
+    [ -n "${HOME:-}" ] || return 1
+    cache=$HOME/.cache/cs/rotation
     [ "${CS_ROTATE_DISABLE:-}" != 1 ] && [ ! -e "$HOME/.cache/cs/tracked/$CLAUDE_SESSION_NAME" ] || return 1
     [ -f "$TRANSCRIPT" ] && [ -r "$TRANSCRIPT" ] || return 1
     history=$(_context_history "$TRANSCRIPT" 2>/dev/null) || return 1

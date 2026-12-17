@@ -1757,7 +1757,7 @@ CS_PAYLOAD_SHA256=(
     "dd72bbcb5cb2c36ecac792998272fb6d6c3734939be360f16bfccaa593775de2  hooks/session-start.sh"
     "0454a8461523ad507d90c7e78e18c8c18a21304f13ef22c3345d57963b10e5be  hooks/autosave-commits.sh"
     "541db783d2e3b5a5ac5ed590487626c4b85b841038162a3c19919797b3b2cece  hooks/stop-blocks.sh"
-    "9c12a60d26621dffc50ca61cbfbba6e979293871fcdf90051e04330826cdace7  hooks/stop-notices.sh"
+    "1d3570343c75b812ced53fcee7b8991047f8b26ad4cc30022640feec107137e3  hooks/stop-notices.sh"
     "2f256672f347530bc6824c8bc2e6a9f0272dd08b1839e198eff0e1b3d5a787ae  hooks/session-end.sh"
     "bf1cdbf270093f926a8cae23742f24d5b02b44322529cc33f22c7e99a0103bbd  hooks/subagent-context.sh"
     "53b16016dd6d087c3cc3db7e4acf8de6629e149e3b7f326f0731b36809574156  hooks/tool-failure-logger.sh"
