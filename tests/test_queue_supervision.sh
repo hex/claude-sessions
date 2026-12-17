@@ -884,6 +884,14 @@ test_drain_rotate_mark_rotates_at_the_breaker() {
     assert_eq "cs task queue: next task (1 remaining)" "$(jq -r '.reason | split(". Mark")[0]' <<< "$out")" "under the breaker the drain goes on" || return 1
     assert_not_exists "$CLAUDE_SESSION_META_DIR/local/rotation" "rotate alone under the breaker does not rotate" || return 1
 
+    _rot_session marks-rotate-nowake
+    _rot_drain 95 "task one" "task two" || return 1
+    _queue_marks rotate 240000 "$ROT_A" || return 1
+    out=$(CS_NO_ROTATION_WAKE=1 _rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "circuit breaker tripped — context at 95 (threshold 85)" "a drain that cannot rotate parks" || return 1
+    assert_eq "idle" "$(< "$CLAUDE_SESSION_META_DIR/local/queue.state")" "the parked drain is idle" || return 1
+    assert_not_exists "$CLAUDE_SESSION_META_DIR/local/rotation" "no rotation where it cannot rotate" || return 1
+
     _rot_session marks-disabled
     _rot_drain 80 "task one" "task two" || return 1
     _queue_marks forced 330000 "$ROT_A" || return 1
@@ -2571,6 +2579,34 @@ test_run_unfinished_item_rotates_and_its_third_rotation_parks_it() {
     assert_eq "parked	item one" "$(cat "$run/items")" "the third rotation parks the item" || return 1
     assert_eq "item two" "$(_un_current)" "the next item is current" || return 1
     assert_eq "running" "$(cat "$run/state")" "the run goes on" || return 1
+}
+
+# Past the rotate mark a run's Stop rotates where the context breaker would
+# park it, as the drain's does: before the next item (U9 over U10) and in an
+# unfinished item (U5). Under the breaker the run goes on.
+test_run_rotate_mark_rotates_at_the_breaker() {
+    _un_session "u9m"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    printf '90\n' > "$q/context-pct"
+    _queue_marks rotate 240000 "$UN_ID" || return 1
+    out=$(_un_stop "cs-task-done") || return 1
+    assert_output_contains "$out" "Run the rotate skill now" "a done item at the breaker rotates" || return 1
+    assert_eq "running" "$(cat "$run/state")" "the run goes on" || return 1
+    _un_session "u5m"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    printf '84\n' > "$q/context-pct"
+    _queue_marks rotate 240000 "$UN_ID" || return 1
+    out=$(_un_stop) || return 1
+    assert_output_not_contains "$out" "Run the rotate skill now" "an unfinished item under the breaker does not rotate" || return 1
+    assert_not_exists "$q/rotation" "and starts no rotation" || return 1
+    printf '90\n' > "$q/context-pct"
+    out=$(_un_stop) || return 1
+    assert_output_contains "$out" "Run the rotate skill now" "an unfinished item at the breaker rotates" || return 1
+    assert_eq "1" "$(cat "$run/item-rotations")" "the rotation is counted" || return 1
 }
 
 # U5 counts a rotation only once it has begun: one that cannot be recorded
@@ -5942,6 +5978,7 @@ run_test test_run_item_end_cut_off_before_the_next_item_is_current
 run_test test_run_five_hour_window_wins_over_the_done_marker
 run_test test_run_five_hour_window_parks_an_armed_run_before_its_first_item
 run_test test_run_unfinished_item_rotates_and_its_third_rotation_parks_it
+run_test test_run_rotate_mark_rotates_at_the_breaker
 run_test test_run_rotation_that_cannot_begin_is_not_counted
 run_test test_run_rotates_at_90_where_the_context_breaker_would_park
 run_test test_run_turn_without_the_done_line_is_handed_back
