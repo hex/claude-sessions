@@ -3097,10 +3097,8 @@ _studio_session_start() {
 # Claude Code's own tools know an open member by (cs_claude_name), and the
 # rule for a native message beside mail: mail carries the job, a native
 # message only points at it, and notify_when_idle tells of a turn that ended
-# or a member that exited, never of a job done. A member whose name holds
-# '.' gets no address and one line saying why, as whether SendMessage
-# reaches such a name is not measured (design S3-4; review-1 findings 21,
-# 23, 71). The roster is the one cs -group add writes.
+# or a member that exited, never of a job done. ListAgents and SendMessage
+# use a dotted name as written. The roster is the one cs -group add writes.
 test_a_groups_start_context_names_each_members_address() {
     local session="$CS_SESSIONS_ROOT/studio" out ctx
     create_test_session studio > /dev/null
@@ -3131,7 +3129,7 @@ See CLAUDE.local.md in the session directory for complete documentation protocol
 --- Group Members ---
 This session is the group studio. Claude Code's own tools (ListAgents, SendMessage) know an open member by its address:
 - game: address game
-- art.v2: no address, as whether SendMessage reaches a name holding '.' is not measured; cs mail reaches it
+- art.v2: address art.v2
 Mail carries a member's job (/job send); a native message (SendMessage) only points at that mail and never carries the job. notify_when_idle tells you a member's turn ended or it exited, never that its job is done: the result mail and the job record say that."
     assert_eq "$(jq -n --arg context "$ctx" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $context, statusMessage: "Loading session..."}}')" \
         "$out" "the whole output: the session's context, then the group's members and the rule" || return 1
@@ -3181,9 +3179,8 @@ test_job_send_prints_the_members_address_after_the_send() {
         "$out" "the mail's line, then backend's address" || return 1
 }
 
-# A member whose name holds '.' gets no address from job-send, and the line
-# says why; its job goes by mail as any member's does (review-1 finding 23).
-test_job_send_gives_no_address_for_a_member_whose_name_holds_a_dot() {
+# The job goes by mail and job-send prints the dotted address.
+test_job_send_prints_the_address_for_a_dotted_member() {
     local id out doc
     create_test_session studio > /dev/null
     create_test_session_with_git art.v2 > /dev/null
@@ -3194,8 +3191,8 @@ test_job_send_gives_no_address_for_a_member_whose_name_holds_a_dot() {
     doc=$(cat "$CS_SESSIONS_ROOT/art.v2/.cs/local/mail/new"/*.json)
     assert_eq "$id" "$(printf '%s' "$doc" | jq -r .job)" "the mail carries the job" || return 1
     assert_eq "$(printf '%s\n' "sent to art.v2 (thread $(printf '%s' "$doc" | jq -r .thread)); queued only once its user accepts it (cs -queue accept $(printf '%s' "$doc" | jq -r .id))" \
-        "art.v2 has no address for SendMessage, as whether it reaches a name holding '.' is not measured; cs mail reaches it")" \
-        "$out" "the mail's line, then why art.v2 has no address" || return 1
+        "art.v2's address for SendMessage: art.v2")" \
+        "$out" "the mail's line, then the address for art.v2" || return 1
 }
 
 # cs -rm of a member that a live claim names is refused, --force or not,
@@ -3651,7 +3648,7 @@ run_test test_job_send_mails_a_member_that_runs_behind_its_jobs_claim
 run_test test_a_groups_start_context_names_each_members_address
 run_test test_a_roster_line_that_is_no_session_name_gets_no_address
 run_test test_job_send_prints_the_members_address_after_the_send
-run_test test_job_send_gives_no_address_for_a_member_whose_name_holds_a_dot
+run_test test_job_send_prints_the_address_for_a_dotted_member
 run_test test_cs_rm_refuses_a_member_a_live_claim_names
 run_test test_cs_rm_refuses_a_member_a_claim_names_once_its_confirm_is_answered
 run_test test_cs_rm_waits_for_the_claims_lock_and_refuses_without_it
