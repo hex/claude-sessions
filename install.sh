@@ -1738,7 +1738,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "b52a3f52e0e7663a05a649fb9a509d7b662ca8b4e47940267dbad4f9caebbc56  bin/cs"
+    "39ad6cec813c6a62e7c461e56e0e01c2cb0eafa3a00ad9f27740d98b6ea19195  bin/cs"
     "9029840396b3d0f71cb8cdc7ccd43c49be0df3dca20b60da9aff710b5dff889d  bin/cs-secrets"
     "4a7654c48dfd846fa5d0f278b4e06248f7b3640b0971b758fc434b44ac2ad089  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
@@ -1756,7 +1756,7 @@ CS_PAYLOAD_SHA256=(
     "3f12a07513034976beafdb85d8cd6e6961e16883735968b3f71500c62ba9226a  hooks/fence-guard.sh"
     "b1092bad7ccb756c224d455d70565f284d04ba0a7914261a91591ee0b47d613f  hooks/unattended-policy.md"
     "96456fdef85868b4473ffd483a6ee97a4cede8bdda026d3f67ed431cdab635a3  hooks/unattended-check.sh"
-    "ecebe2d52389b2941fd1545f0d2d80bedf26df2cadaedd093b9c1a339d04d31a  hooks/session-start.sh"
+    "69e20e8b45420845797852dba113167db7a99dc800e65c26254cea727f947445  hooks/session-start.sh"
     "618a900db9af05434ab3461c22082cda1238fb2f10ca00e642630050d193fcba  hooks/autosave-commits.sh"
     "2a5ce4824d80d3f16dce92ef4a0c471e88822bc4b427535ac5c125eb0a8edaa5  hooks/stop-blocks.sh"
     "9eac68311449aef5ca0fcae07031bf6aac20ecc50bf81b872417ff05bbfc06f1  hooks/stop-notices.sh"
@@ -1774,8 +1774,8 @@ CS_PAYLOAD_SHA256=(
     "6c76a609a0f2500b88cd1db921a6458a8a714ad1e1cf0c12e1984bc828ef6513  skills/finish/SKILL.md"
     "582cfc190e91481e329e224f8b0a5bb68cb07cd6c84055502c876302478d80a3  skills/feature/SKILL.md"
     "013b16542601dae0f7c56a3e0bce99b8348c2a7a3bd1f10a28f67727e61eee5d  skills/unattended/SKILL.md"
-    "5d19b02d17e1ca44bfab293e09e9e5eb33b6af0c5d2f9a7f0f2772afea931cf7  skills/group/SKILL.md"
-    "5e72dbc8a8968643340a658b26672832ec38d5ef2c8e0883726e3ec0ecaea528  skills/job/SKILL.md"
+    "b44511f017b66a5c874372e8d8aa605725e5ea9ffeb2149c7c08b4980aabb48c  skills/group/SKILL.md"
+    "71e4397200304014ca32805f46273c381962c837ff237b8fd73d08b9f3bc8d79  skills/job/SKILL.md"
     "470bbdd41fe312195f002bd68ef833b299c0bc2eae8ccb9f6891bfaac07c58c9  skills/write-as-me/SKILL.md"
     "4f6dbff9af43bca68a8ef3db83051f2e08947b76002bd8000cbb7ab59ef1e986  skills/session-history/SKILL.md"
     "8d685eaad30fb421eb4e5dc93a081f2574f5a3315d3e874dea7f95c4421a3b49  skills/write-as-me/scripts/build-corpus.sh"

@@ -1079,6 +1079,39 @@ To integrate this feature, ask the user to run /finish $TASK_NAME in session $CS
 Do NOT merge $TASK_BRANCH into the base branch manually and do not delete the branch — that bypasses the record fuse and the cleanup. To abandon the feature instead, ask the user to run: cs -rm $CLAUDE_SESSION_NAME — never run this yourself; it deletes this worktree and its session records."
 fi
 
+# A group: a base session whose roster (.cs/local/group/members, which
+# cs -group add writes) names its members. Each member is listed with its
+# address, the name Claude Code's own tools know it by while it is open
+# (cs_claude_name), then the rule a native message
+# keeps beside cs mail. On every source, as the context is given again after
+# /clear and a compaction. The roster is read only while .cs/local is the
+# session's own (LOCAL_DIR), and a line that is not a session name, which
+# cs -group add never writes, reaches the model only as its plain name.
+GROUP_MEMBERS=""
+if [ -n "$LOCAL_DIR" ] && [[ "$CLAUDE_SESSION_NAME" != *@* ]] && [ -f "$LOCAL_DIR/group/members" ] \
+    && [ -r "$LOCAL_DIR/group/members" ] && command -v cs_claude_name >/dev/null 2>&1; then
+    while IFS= read -r _member || [ -n "$_member" ]; do
+        [ -n "$_member" ] || continue
+        case "$_member" in
+            .*|-*|*[!A-Za-z0-9._-]*)
+                GROUP_MEMBERS="${GROUP_MEMBERS}- $(_cs_plain_name "$_member" 160): no address, as its name is not a session name
+"
+                ;;
+            *)
+                GROUP_MEMBERS="${GROUP_MEMBERS}- $_member: address $(cs_claude_name "$_member")
+"
+                ;;
+        esac
+    done < "$LOCAL_DIR/group/members"
+fi
+if [ -n "$GROUP_MEMBERS" ]; then
+    CONTEXT="${CONTEXT}
+
+--- Group Members ---
+This session is the group $CLAUDE_SESSION_NAME. Claude Code's own tools (ListAgents, SendMessage) know an open member by its address:
+${GROUP_MEMBERS}Mail carries a member's job (/job send); a native message (SendMessage) only points at that mail and never carries the job. notify_when_idle tells you a member's turn ended or it exited, never that its job is done: the result mail and the job record say that. If the member is already idle when you subscribe, the one notice arrives immediately and reports its previous turn. If SendMessage says the member is unreachable, the member is not open and mail alone carries the job."
+fi
+
 # Consume the rotation resolved above: flip the handoff's frontmatter to
 # consumed, record the consumer, and drop the marker. Only the first status
 # line (the frontmatter's) flips; a body quoting it flush-left stays intact.
