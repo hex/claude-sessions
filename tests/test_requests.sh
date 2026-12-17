@@ -114,22 +114,54 @@ test_request_journal() (
 
 run_test test_request_journal
 
-test_request_cli() (
-    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 0
+_worker_fixture() {
+    source "$SCRIPT_DIR/../lib/54-checkouts.sh"
     export HOME="$TEST_TMPDIR/home" CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
     export CLAUDE_SESSION_NAME=game CLAUDE_SESSION_DIR="$top" CS_FENCE_TOP="$top"
     export CS_FENCE_GENERATION=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-    local key dir out rc=0
+    local key dir
+    SESSIONS_ROOT="$CS_SESSIONS_ROOT"
+    export CS_REQUEST_LAUNCH=launch
+    unset CS_REQUEST_NONCE CLAUDE_SESSION_META_DIR
     key=$(perl -e 'my @s=stat shift or die; print "$s[0]-$s[1]"' "$top") || return 1
-    dir="$CS_SESSIONS_ROOT/.checkouts/$key/fenced/studio@game"
+    dir="$CS_SESSIONS_ROOT/.checkouts/$key/fenced/studio@paint"
+    journal="$CS_SESSIONS_ROOT/.checkouts/.operations/$key/requests"
     export CS_FENCE_CLAIM="$dir/claim"
     slot="$top/.cs/local/job/requests"
     mkdir -p "$HOME" "$dir" "$slot" || return 1
-    printf 'path: %s\nmember: game\ngeneration: %s\n' "$top" "$CS_FENCE_GENERATION" > "$dir/claim"
+    mkdir -p "$top/.git" "$SESSIONS_ROOT/studio/.cs/local/jobs/paint" || return 1
+    ln -s "$top" "$SESSIONS_ROOT/game" || return 1
+    printf 'member: game\nmode: write\nself: no\ncreated: 1\nfenced: yes\nwrite: item\n' > "$SESSIONS_ROOT/studio/.cs/local/jobs/paint/job"
+    printf 'item\0' > "$TEST_TMPDIR/grants"
+    _claim_descriptor "$top" studio paint game "$CS_FENCE_GENERATION" "$TEST_TMPDIR/grants" > "$dir/claim" || return 1
+    echo abcdef > "$dir/../head"
     echo "$CS_FENCE_GENERATION" > "$dir/.generation"
     printf 'session: game\ngeneration: %s\nlaunch: launch\n' "$CS_FENCE_GENERATION" > "$dir/taken"
     printf '(version 1)(allow default)(deny file-write*)(allow file-write* (subpath "%s") (literal "/dev/null"))\n' "$slot" > "$TEST_TMPDIR/worker.sb"
-    out=$(printf 'item\0' | /usr/bin/sandbox-exec -f "$TEST_TMPDIR/worker.sb" "$BASH" "$SCRIPT_DIR/../bin/cs" -commit-paths --job studio/game -m example) || rc=$?
+}
+
+_worker_cli() {
+    /usr/bin/sandbox-exec -f "$TEST_TMPDIR/worker.sb" "$BASH" "$SCRIPT_DIR/../bin/cs" "$@"
+}
+
+_worker_run() {
+    "$BASH" "$SCRIPT_DIR/../bin/cs" -commit-requests game
+}
+
+test_request_unknown_action() (
+    _worker_fixture || return 1
+    printf '%s' '{"action":"group","job":"studio/paint"}' > "$slot/launch.1"
+    _expect_request_error 1 $'launch.1: unsupported action "group"\nlaunch.1: request acceptance failed' _worker_run || return 1
+    assert_not_exists "$journal/launch.1" "unsupported action creates no journal entry" || return 1
+)
+
+run_test test_request_unknown_action
+
+test_request_cli() (
+    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 0
+    local out rc=0
+    _worker_fixture || return 1
+    out=$(printf 'item\0' | _worker_cli -commit-paths --job studio/paint -m example) || rc=$?
     assert_eq queued "$out" "request-only CLI" || return 1
     assert_eq 0 "$rc" "sandbox submission" || return 1
     assert_file_exists "$slot/launch.1" "only published slot" || return 1
