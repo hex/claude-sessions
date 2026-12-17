@@ -931,57 +931,60 @@ NUMSTAT
         DYNAMIC="${DYNAMIC}Objective: ${OBJECTIVE}${_NL}"
     fi
 
-    # Cross-session awareness: show most recently active sibling sessions
-    # A going unattended run gets none: the block asks the user whether to hand
-    # a request over, and a run may not send the cs -msg it names.
-    SESSIONS_ROOT="${CS_SESSIONS_ROOT:-$HOME/.claude-sessions}"
-    if [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ]; then
-        SIBLINGS=""
-        SIBLING_COUNT=0
-        seen_siblings=""
-        # Sort sibling sessions by session.log mtime (most recent first). An
-        # encrypted session logs into .cs/private and so is never listed: its
-        # objective must not reach another session's conversation.
-        while IFS= read -r log_file; do
-            sibling_dir=$(dirname "$(dirname "$(dirname "$log_file")")")
-            [ -d "$sibling_dir/.cs" ] || continue
-            sibling_name=$(basename "$sibling_dir")
-            [ "$sibling_name" = "$CLAUDE_SESSION_NAME" ] && continue
-            # The glob lists both .cs/local/ and .cs/logs/ logs, so a session
-            # mid-migration (both present) surfaces twice — skip repeats.
-            case " $seen_siblings " in *" $sibling_name "*) continue ;; esac
-            seen_siblings="$seen_siblings $sibling_name"
-            sibling_obj=$(sed -n '/^## Objective/,/^## /{/^## Objective/d;/^## /d;/^$/d;p;}' "$sibling_dir/.cs/README.md" 2>/dev/null | head -1 || true)
-            [ -z "$sibling_obj" ] && continue
-            [[ "$sibling_obj" == "["*"]" ]] && continue
-            SIBLINGS="${SIBLINGS}  ${sibling_name}: ${sibling_obj}${_NL}"
-            SIBLING_COUNT=$((SIBLING_COUNT + 1))
-            [ "$SIBLING_COUNT" -ge 5 ] && break
-        done < <(ls -t "$SESSIONS_ROOT"/*/.cs/local/session.log "$SESSIONS_ROOT"/*/.cs/logs/session.log 2>/dev/null || true)
-        if [ -n "$SIBLINGS" ]; then
-            # The send form is spelled out rather than named. Inbound mail is
-            # already pushed here on every prompt by scope-prompt.sh's digest;
-            # outbound has no such channel, and the syntax lives only in
-            # `cs --help`. Naming the verb alone announces a capability without
-            # supplying it, which costs a help call every time it is used. This
-            # block is already conditional on siblings existing, so it appears
-            # exactly when there is somewhere to send to.
-            DYNAMIC="${DYNAMIC}Other Sessions — when a request substantially matches one of these objectives, not merely its vocabulary, ask via AskUserQuestion whether to hand it over before starting the work here. Offer both: do it here, or send it there. Be picky, the way the wrap-up cue is: a request that only brushes a sibling's subject belongs here, and a prompt that fires on every overlap becomes the block nobody reads.${_NL}${SIBLINGS}To hand one a task or note: cs -msg <session> \"<body>\"${_NL}Add --kind notify|task|text|result (default text; a task waits in that session's mailbox until its user accepts it with cs -queue accept <id>).${_NL}"
-        fi
-    fi
-
     # Unconditional, so it also prints when nothing above had anything to report.
     DYNAMIC="${DYNAMIC}The conversation before this one may have finished actions its summary does not show; check git log, cs -msg log and the remote before repeating a push, a merge, an install or a message.${_NL}"
 
     if [ -n "$DYNAMIC" ]; then
         # %s, not %b: escapes in interpolated content are data. Scrubbed once
-        # here because DYNAMIC carries text cs did not write — a sibling
-        # session's README objective, git author names, commit subjects — and
+        # here because DYNAMIC carries text cs did not write — git author names, commit subjects — and
         # the range keeps tab and newline, so the block's own breaks survive.
         CONTEXT="${CONTEXT}
 
 --- Session State ---
 $(printf '%s' "$DYNAMIC" | env LC_ALL=C tr -d '\000-\010\013-\037\177')"
+    fi
+fi
+
+# Cross-session awareness: show most recently active sibling sessions
+# A going unattended run gets none: the block asks the user whether to hand
+# a request over, and a run may not send the cs -msg it names.
+SESSIONS_ROOT="${CS_SESSIONS_ROOT:-$HOME/.claude-sessions}"
+if [ "$IS_LEAD" = 1 ] && [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ]; then
+    _NL=$'\n'
+    SIBLINGS=""
+    SIBLING_COUNT=0
+    seen_siblings=""
+    # Sort sibling sessions by session.log mtime (most recent first). An
+    # encrypted session logs into .cs/private and so is never listed: its
+    # objective must not reach another session's conversation.
+    while IFS= read -r log_file; do
+        sibling_dir=$(dirname "$(dirname "$(dirname "$log_file")")")
+        [ -d "$sibling_dir/.cs" ] || continue
+        sibling_name=$(basename "$sibling_dir")
+        [ "$sibling_name" = "$CLAUDE_SESSION_NAME" ] && continue
+        # The glob lists both .cs/local/ and .cs/logs/ logs, so a session
+        # mid-migration (both present) surfaces twice — skip repeats.
+        case " $seen_siblings " in *" $sibling_name "*) continue ;; esac
+        seen_siblings="$seen_siblings $sibling_name"
+        sibling_obj=$(sed -n '/^## Objective/,/^## /{/^## Objective/d;/^## /d;/^$/d;p;}' "$sibling_dir/.cs/README.md" 2>/dev/null | head -1 || true)
+        [ -z "$sibling_obj" ] && continue
+        [[ "$sibling_obj" == "["*"]" ]] && continue
+        SIBLINGS="${SIBLINGS}  ${sibling_name}: ${sibling_obj}${_NL}"
+        SIBLING_COUNT=$((SIBLING_COUNT + 1))
+        [ "$SIBLING_COUNT" -ge 5 ] && break
+    done < <(ls -t "$SESSIONS_ROOT"/*/.cs/local/session.log "$SESSIONS_ROOT"/*/.cs/logs/session.log 2>/dev/null || true)
+    if [ -n "$SIBLINGS" ]; then
+        # The send form is spelled out rather than named. Inbound mail is
+        # already pushed here on every prompt by scope-prompt.sh's digest;
+        # outbound has no such channel, and the syntax lives only in
+        # `cs --help`. Naming the verb alone announces a capability without
+        # supplying it, which costs a help call every time it is used. This
+        # block is already conditional on siblings existing, so it appears
+        # exactly when there is somewhere to send to.
+        ROUTING="Other Sessions — when a request substantially matches one of these objectives, not merely its vocabulary, ask via AskUserQuestion whether to hand it over before starting the work here. Offer both: do it here, or send it there. Be picky, the way the wrap-up cue is: a request that only brushes a sibling's subject belongs here, and a prompt that fires on every overlap becomes the block nobody reads.${_NL}${SIBLINGS}To hand one a task or note: cs -msg <session> \"<body>\"${_NL}Add --kind notify|task|text|result (default text; a task waits in that session's mailbox until its user accepts it with cs -queue accept <id>).${_NL}"
+        CONTEXT="${CONTEXT}
+
+$(printf '%s' "$ROUTING" | env LC_ALL=C tr -d '\000-\010\013-\037\177')"
     fi
 fi
 
