@@ -3331,6 +3331,29 @@ test_session_start_bounds_other_sessions_words() {
     session_start_teardown
 }
 
+test_session_start_reads_only_listed_locks() {
+    session_start_setup
+    local i context
+    for i in {1..21}; do
+        create_sibling_session "alpha-$i" "Goal $i"
+        touch -t "20260101$(printf '%02d' "$i")00" "$CS_SESSIONS_ROOT/alpha-$i/.cs/local/session.log"
+    done
+    mkdir "$TEST_TMPDIR/tools"
+    cat > "$TEST_TMPDIR/tools/cat" <<'EOF'
+#!/bin/bash
+case "$1" in */.cs/session.lock) echo "$1" >> "$CS_SESSIONS_ROOT/reads" ;; esac
+exec /bin/cat "$@"
+EOF
+    chmod +x "$TEST_TMPDIR/tools/cat"
+    for i in 1 21; do
+        echo 2147483647 > "$CS_SESSIONS_ROOT/alpha-$i/.cs/session.lock"
+    done
+    context=$(PATH="$TEST_TMPDIR/tools:$PATH" _routing_context startup)
+    assert_eq "$CS_SESSIONS_ROOT/alpha-21/.cs/session.lock" "$(cat "$CS_SESSIONS_ROOT/reads")" "Read only the listed lock" || return 1
+    assert_output_contains "$context" "  alpha-21: Goal 21" "A dead PID leaves the session closed" || return 1
+    session_start_teardown
+}
+
 test_session_start_includes_sibling_sessions() {
     session_start_setup
 
@@ -4881,6 +4904,7 @@ run_test test_session_start_offers_to_open_other_sessions
 run_test test_session_start_other_sessions_switch
 run_test test_session_start_lists_twenty_recent_goals
 run_test test_session_start_bounds_other_sessions_words
+run_test test_session_start_reads_only_listed_locks
 run_test test_session_start_includes_sibling_sessions
 run_test test_session_start_excludes_current_session
 run_test test_session_start_sibling_block_mandates_asking
