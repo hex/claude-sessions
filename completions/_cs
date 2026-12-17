@@ -329,6 +329,8 @@ _cs() {
             '--resume:Resume without asking'
             '--remote:Serve the session through claude remote-control'
             '--permission-mode:With --remote, the permission mode of the sessions it starts'
+            '--panes:Open a group in one tmux window with a pane per member'
+            '--no-panes:Open a group in this terminal, whatever CS_GROUP_PANES says'
         )
         _describe 'option' session_opts
         return

@@ -1737,13 +1737,13 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "055112642c3ff167669034c60e557b8d5dae72fc01221dd4490275403e03d484  bin/cs"
+    "266b88242423bb1ab7a66184c22e33a05bced406184638f38f4300ccc984788e  bin/cs"
     "9029840396b3d0f71cb8cdc7ccd43c49be0df3dca20b60da9aff710b5dff889d  bin/cs-secrets"
-    "faa624cfe4e1516e3ea43afc53069577c51d160a39ac5d4f7d1b6691a3c4e46d  bin/cs-statusline"
+    "90941908c0902cd395738428e4fd66dd8af6033b4c6efcd0e91079c0c2ec4a67  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "a406cff6e13490c0618c23a832edb12b6bc2e8d75e2133bcb92c8013a16f33c8  hooks/cs-shared.sh"
-    "2b1a238dddf010222a2a1f2e179b33d6823ff5a6115f4694e5d6fb6b9e934631  hooks/cs-config.sh"
+    "818db8cd480ac7c46afd678bccd0bc01d166b26e80953585dbe9a743ce21d3e3  hooks/cs-shared.sh"
+    "d45e2617511d123f222843acdf4f96a321dac677b3d3b5b2f976c99b21b28a92  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "a211c66c4e84e38230eeec676e0a473e275438616f416254f256e9f8fcd29465  hooks/memory-index-guard.sh"
     "0202455687b8c8a584cfc1ecf0439de03e8f70fcb0062e479484fdfeb4b83147  hooks/prompt-rewriter.sh"
@@ -1772,8 +1772,8 @@ CS_PAYLOAD_SHA256=(
     "6c76a609a0f2500b88cd1db921a6458a8a714ad1e1cf0c12e1984bc828ef6513  skills/finish/SKILL.md"
     "582cfc190e91481e329e224f8b0a5bb68cb07cd6c84055502c876302478d80a3  skills/feature/SKILL.md"
     "013b16542601dae0f7c56a3e0bce99b8348c2a7a3bd1f10a28f67727e61eee5d  skills/unattended/SKILL.md"
-    "89b7db1b49ffab9f02ff2d784e6d6a7b401959fbd1a239610b4a1174c2ff0b38  skills/group/SKILL.md"
-    "12a42f5a13d62a1424d73ebbdeccf6de4ac1eb175fe8aacc30fc3ee2ae975572  skills/job/SKILL.md"
+    "5d19b02d17e1ca44bfab293e09e9e5eb33b6af0c5d2f9a7f0f2772afea931cf7  skills/group/SKILL.md"
+    "5e72dbc8a8968643340a658b26672832ec38d5ef2c8e0883726e3ec0ecaea528  skills/job/SKILL.md"
     "470bbdd41fe312195f002bd68ef833b299c0bc2eae8ccb9f6891bfaac07c58c9  skills/write-as-me/SKILL.md"
     "4f6dbff9af43bca68a8ef3db83051f2e08947b76002bd8000cbb7ab59ef1e986  skills/session-history/SKILL.md"
     "8d685eaad30fb421eb4e5dc93a081f2574f5a3315d3e874dea7f95c4421a3b49  skills/write-as-me/scripts/build-corpus.sh"
@@ -1818,8 +1818,8 @@ CS_PAYLOAD_SHA256=(
     "b587acc9f6327d6645d2b0baa389ab1542de5205ab07e269d9d7b8cdd26c5228  mods/cs-filter-chat/hooks/verdict.ts"
     "cef22e562812a337d9c8c75e353402bbcd27efff07453b14b590eb1e23e1d183  mods/cs-filter-chat/hooks/words.ts"
     "5931d6e6d31df2842ef60f90e2c5c208db4823e39b6f35865a64fa2b709c6ab6  mods/cs-filter-chat/hooks/draw.tsx"
-    "03a7e479ada793f2e8237f7646e9efb8bb583eddfb827e5219af18e980c63423  completions/cs.bash"
-    "aa32d7dc8c2584cc25413516b82c52fb82212e30229d5a6f28be443bcdde72fc  completions/_cs"
+    "518072aa46f54426044fa7fe5b21baf05bf64efe90ee0b0d404fb26048a429d2  completions/cs.bash"
+    "08da356bd873b7bfc90e10e4824ced71e0afeb1f2091c55997a57a5c42ef1e4d  completions/_cs"
 )
 
 # Everything that lands in HOOKS_DIR, for the copy and cleanup loops. The

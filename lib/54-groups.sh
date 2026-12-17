@@ -52,12 +52,13 @@ _group_link_only_why_open() {  # name
 
 # cs -group add <member> --consent yes|no
 # cs -group rm <member>
-# cs -group list --porcelain   "<member>\037<yes|no>\037<attached, or not attached: why>"
+# cs -group list --porcelain   "<member>\037<yes|no>\037<attached, or not attached: why>\037<busy|waiting|idle|running|closed>"
 # cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>
 #                              stdout: the job's id
 # cs -group jobs --porcelain   "<id>\037<member>\037<state>\037<last route or ->\037<outcome or ->"
 # cs -group job-send <id>
 # cs -group job-close <id> --as done|failed|abandoned
+# cs -group open <member>      splits a pane for <member> off the group's pane
 # Hidden: the user-only /group skill and the /job skill run it inside the
 # group's session.
 run_group() {
@@ -71,7 +72,8 @@ run_group() {
         job-send) _group_require_current; _job_send "$@" ;;
         jobs) _group_require_current jobs; _job_list "$@" ;;
         job-close) _group_require_current jobs; _job_close_verb "$@" ;;
-        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned" ;;
+        open) _group_require_current; _group_open_pane "$@" ;;
+        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned | open <member>" ;;
     esac
 }
 
@@ -529,10 +531,36 @@ _group_rm() {  # member
     info "$_GROUP_NAME: removed $m. A claude of $_GROUP_NAME that runs keeps its folder until its next start."
 }
 
+# The live state of member <member>, one word. A Claude Code session record
+# for the name its claude is given (cs_claude_name), in <states> as
+# agent_states prints them, decides first: busy, waiting or idle as the record
+# says, running for any other status. Without one, running when
+# cs_session_running, given <ps output>, finds the session running; else
+# closed.
+_group_member_state() {  # member, states, ps output
+    local state
+    state=$(agent_state_of "$2" "$(cs_claude_name "$1")")
+    case "$state" in
+        busy | waiting | idle) printf '%s\n' "$state" ;;
+        ?*) printf 'running\n' ;;
+        *)
+            if cs_session_running "$1" "$3"; then
+                printf 'running\n'
+            else
+                printf 'closed\n'
+            fi
+            ;;
+    esac
+}
+
+# The session records and the machine-wide ps scan are read once for the
+# whole roster, not once per member.
 _group_list() {  # --porcelain
-    local members m consent out
+    local members m consent out states ps_out
     [ $# -eq 1 ] && [ "$1" = --porcelain ] || error "Usage: cs -group list --porcelain"
     members=$(_group_members "$_GROUP_DIR") || return 0
+    states=$(agent_states)
+    ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null || true)
     while IFS= read -r m; do
         consent=no
         ! _group_consents "$_GROUP_NAME" "$m" || consent=yes
@@ -541,7 +569,7 @@ _group_list() {  # --porcelain
         else
             out="not attached: $out"
         fi
-        printf '%s\037%s\037%s\n' "$m" "$consent" "$out"
+        printf '%s\037%s\037%s\037%s\n' "$m" "$consent" "$out" "$(_group_member_state "$m" "$states" "$ps_out")"
     done <<< "$members"
 }
 
