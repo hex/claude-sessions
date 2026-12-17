@@ -1351,6 +1351,25 @@ test_midturn_rotate_once() {
     assert_eq '' "$("$BASH" "$MIRROR" <<< "$read_call")" "already claimed" || return 1
 }
 
+# A walk-away run owns the turn loop and its rotation, as on Stop: the lead's
+# call with a task queued and the queue armed or draining gets no notice and
+# takes no claim. An empty queue gates nothing, whatever queue.state records.
+test_midturn_quiet_while_the_queue_runs() {
+    local state out
+    _notice_fixture || return 1
+    _seed_notice rotate 240000 || return 1
+    mkdir -p "$notice_dir/queue" || return 1
+    echo "do the thing" > "$notice_dir/queue/001-task" || return 1
+    for state in armed draining; do
+        echo "$state" > "$notice_dir/queue.state" || return 1
+        assert_eq '' "$(CS_LEAD_PID=$$ CLAUDE_PID=$$ "$BASH" "$MIRROR" <<< "$read_call")" "queue $state" || return 1
+    done
+    assert_eq '' "$(find "$SESSION_DIR" -name 'ctx-notice.*')" "no claim while the queue runs" || return 1
+    rm "$notice_dir/queue/001-task" || return 1
+    out=$(CS_LEAD_PID=$$ CLAUDE_PID=$$ "$BASH" "$MIRROR" <<< "$read_call") || return 1
+    assert_eq "$rotate_text" "$(_context_of "$out")" "empty queue, still draining" || return 1
+}
+
 test_midturn_silent() {
     local verdict
     _notice_fixture || return 1
@@ -1409,6 +1428,7 @@ $rotate_text"
 }
 
 run_test test_midturn_rotate_once
+run_test test_midturn_quiet_while_the_queue_runs
 run_test test_midturn_silent
 run_test test_midturn_tiers
 run_test test_midturn_forced
