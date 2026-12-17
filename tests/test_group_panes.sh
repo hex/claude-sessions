@@ -1,0 +1,388 @@
+#!/usr/bin/env bash
+# ABOUTME: Tests for a group's tmux window: cs <group> --panes opens the group in one window with a pane
+# ABOUTME: per member that is not open, and cs -group open <member> splits one more pane beside the group.
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/test_lib.sh"
+
+CS_BIN="$SCRIPT_DIR/../bin/cs"
+# The path a pane command names cs by: the running cs's own folder, cd'd into.
+CS_SELF="$(cd "$SCRIPT_DIR/../bin" && pwd)/cs"
+
+# What every pane command starts with: a sh that runs the rest and, when it
+# fails, keeps the pane open on its error until Enter.
+PANE_WRAP='sh -c '\''"$@" || { s=$?; printf "\ncs exited with status %s. Press Enter to close this pane.\n" "$s"; read -r _; exit "$s"; }'\'' cs-pane'
+
+setup() {
+    TEST_TMPDIR="$(make_temp_dir test_group_panes)"
+    TEST_TMPDIR="$(cd "$TEST_TMPDIR" && pwd -P)"
+    export HOME="$TEST_TMPDIR/home"
+    mkdir -p "$HOME"
+    export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
+    mkdir -p "$CS_SESSIONS_ROOT"
+    export GIT_CEILING_DIRECTORIES="$TEST_TMPDIR"
+    export CS_NO_UPDATE_CHECK=1 CS_NO_ITERM2=1
+    export CS_TRANSCRIPTS_DIR="$TEST_TMPDIR/claude-projects"
+    mkdir -p "$CS_TRANSCRIPTS_DIR"
+    unset TMUX TMUX_PANE CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR CS_SPAWN_TOKEN \
+        CS_GROUP_PANES CS_PANES_WINDOW CS_UNATTENDED FAKE_CLAUDE_EXIT 2>/dev/null || true
+    # A claude that records its argv, one argument per line, and exits with
+    # FAKE_CLAUDE_EXIT (0 when unset).
+    cat > "$TEST_TMPDIR/claude" << STUB
+#!/bin/bash
+[ "\$*" != --version ] || { echo '2.1.337 (Claude Code)'; exit 0; }
+printf '%s\n' "\$@" > "$TEST_TMPDIR/argv"
+exit "\${FAKE_CLAUDE_EXIT:-0}"
+STUB
+    chmod +x "$TEST_TMPDIR/claude"
+    export CLAUDE_CODE_BIN="$TEST_TMPDIR/claude"
+    # A ps whose machine-wide scan prints the lines of $TEST_TMPDIR/ps-lines;
+    # every other question goes to the real ps.
+    export CS_PS_BIN="$TEST_TMPDIR/fake-ps"
+    : > "$TEST_TMPDIR/ps-lines"
+    cat > "$CS_PS_BIN" << PSSTUB
+#!/bin/sh
+for _arg in "\$@"; do
+    case "\$_arg" in
+        -*A*o|-Ao|args=) exec cat "$TEST_TMPDIR/ps-lines" ;;
+    esac
+done
+exec /bin/ps "\$@"
+PSSTUB
+    chmod +x "$CS_PS_BIN"
+    # A tmux that logs each call as a line "tmux" and then one argument per
+    # line. Its state lives in FAKE_TMUX_DIR: the file cs-session makes the
+    # cs session exist (has-session answers yes, show-option prints its
+    # @cs_managed stamp, new-session fails as a duplicate); new-session makes
+    # it and prints window @1, new-window prints @2; fail-split names the
+    # split-window call, counted from 1, that fails; list-panes prints the
+    # file panes.
+    export CS_TMUX_BIN="$TEST_TMPDIR/fake-tmux"
+    export FAKE_TMUX_DIR="$TEST_TMPDIR/tmux-state"
+    mkdir -p "$FAKE_TMUX_DIR"
+    cat > "$CS_TMUX_BIN" << 'FAKE'
+#!/usr/bin/env bash
+d="$FAKE_TMUX_DIR"
+printf '%s\n' tmux "$@" >> "$d/log"
+case "$1" in
+    has-session) [ -e "$d/cs-session" ]; exit ;;
+    show-option) [ ! -e "$d/cs-session" ] || echo 1 ;;
+    new-session)
+        if [ -e "$d/cs-session" ]; then echo "duplicate session: cs" >&2; exit 1; fi
+        : > "$d/cs-session"
+        echo '@1'
+        ;;
+    new-window) echo '@2' ;;
+    split-window)
+        n=$(( $(cat "$d/splits" 2>/dev/null || echo 0) + 1 ))
+        echo "$n" > "$d/splits"
+        if [ "$n" = "$(cat "$d/fail-split" 2>/dev/null)" ]; then echo "no space for new pane" >&2; exit 1; fi
+        ;;
+    list-panes) cat "$d/panes" 2>/dev/null ;;
+esac
+exit 0
+FAKE
+    chmod +x "$CS_TMUX_BIN"
+    BG_PIDS=""
+}
+
+teardown() {
+    local pid
+    for pid in ${BG_PIDS:-}; do
+        kill "$pid" 2>/dev/null || true
+    done
+    if [ -n "${PT_NAME:-}" ]; then
+        tmux -L "$PT_NAME" kill-server 2>/dev/null || true
+        PT_NAME=""
+    fi
+    [ -n "${TEST_TMPDIR:-}" ] && [ -d "$TEST_TMPDIR" ] && rm -rf "$TEST_TMPDIR"
+    unset CS_SESSIONS_ROOT CLAUDE_CODE_BIN CS_TRANSCRIPTS_DIR CS_NO_UPDATE_CHECK CS_NO_ITERM2 CS_TMUX_BIN FAKE_TMUX_DIR \
+        GIT_CEILING_DIRECTORIES 2>/dev/null || true
+    export CS_PS_BIN="$CS_PS_STUB"
+}
+
+# cs -group run inside the group session <group>, as its skill runs it.
+_in_group() {  # group, args...
+    local group="$1"
+    shift
+    CLAUDE_SESSION_NAME="$group" CLAUDE_SESSION_DIR="$CS_SESSIONS_ROOT/$group" \
+        CLAUDE_SESSION_META_DIR="$CS_SESSIONS_ROOT/$group/.cs" "$CS_BIN" -group "$@"
+}
+
+# The group studio with the members named, each a session of its own, added
+# in that order.
+_studio_with() {  # member...
+    local m
+    create_test_session studio > /dev/null
+    for m in "$@"; do
+        create_test_session "$m" > /dev/null
+        _in_group studio add "$m" --consent no > /dev/null || return 1
+    done
+}
+
+# One tmux call as the stub logs it.
+_call() {  # args...
+    printf '%s\n' tmux "$@"
+}
+
+# The command the group's own pane runs: cs <group> again, marked so it opens
+# the group there instead of building another window, with the sessions root
+# and the claude of the caller.
+_group_pane_command() {  # group
+    printf '%s' "$PANE_WRAP env CS_PANES_WINDOW=1 'CS_SESSIONS_ROOT=$CS_SESSIONS_ROOT' 'CLAUDE_CODE_BIN=$CLAUDE_CODE_BIN' '$CS_SELF' '$1'"
+}
+
+# The command a member's pane runs: cs <member> --resume, asking nothing,
+# with the sessions root and the claude of the caller.
+_member_pane_command() {  # member
+    printf '%s' "$PANE_WRAP env CS_UNATTENDED=1 'CS_SESSIONS_ROOT=$CS_SESSIONS_ROOT' 'CLAUDE_CODE_BIN=$CLAUDE_CODE_BIN' '$CS_SELF' '$1' --resume"
+}
+
+# The last argument of the <n>th logged call whose verb is <verb>: the
+# command a window or a pane was given.
+_logged_command() {  # verb, n
+    awk -v verb="$1" -v want="$2" '
+        $0 == "tmux" { if (hit) { found = 1; exit } at_verb = 1; next }
+        at_verb { at_verb = 0; if ($0 == verb && ++n == want) hit = 1 }
+        { last = $0 }
+        END { if (hit) print last }' "$FAKE_TMUX_DIR/log"
+}
+
+# A live process that is neither cs nor its parent, standing in for the
+# claude a session's lock names.
+_hold_lock() {  # session
+    sleep 60 > /dev/null 2>&1 &
+    BG_PIDS="$BG_PIDS $!"
+    printf '%s\n' "$!" > "$CS_SESSIONS_ROOT/$1/.cs/session.lock"
+}
+
+# cs studio --panes builds one window in the cs tmux session: the group's own
+# pane first, then one split for each member that is not open, in roster
+# order, each started in its member's folder, then one tiled layout. A member
+# already open gets no pane and one line on the caller's terminal. The window
+# is built outside tmux, so the invoking process starts no claude and prints
+# how to attach. Nothing sends keys.
+test_panes_open_one_window_with_a_pane_per_member_not_open() {
+    local out rc=0
+    _studio_with game art music || return 1
+    : > "$FAKE_TMUX_DIR/cs-session"
+    printf '%s\n' "claude --name art --settings x" > "$TEST_TMPDIR/ps-lines"
+    out=$("$CS_BIN" studio --panes < /dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the window is built: $out" || return 1
+    assert_eq "$(printf '%s\n' "art is already open; no pane for it" \
+        "studio opens in tmux session cs (window @2). Attach: '$CS_TMUX_BIN' attach -t cs")" "$out" \
+        "one line for the member already open, then where the window is and how to attach" || return 1
+    assert_eq "$(_call has-session -t =cs
+        _call show-option -t cs -v @cs_managed
+        _call list-windows -t =cs -F '#{window_name}'
+        _call new-session -d -s cs -n panes:studio -P -F '#{window_id}' "$(_group_pane_command studio)"
+        _call new-window -t =cs -n panes:studio -P -F '#{window_id}' "$(_group_pane_command studio)"
+        _call split-window -d -t @2 -c "$CS_SESSIONS_ROOT/game" "$(_member_pane_command game)"
+        _call split-window -d -t @2 -c "$CS_SESSIONS_ROOT/music" "$(_member_pane_command music)"
+        _call select-layout -t @2 tiled)" "$(cat "$FAKE_TMUX_DIR/log")" \
+        "the group's window, a pane for game and music, none for art, one tiled layout" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "the invoking process started no claude" || return 1
+}
+
+# A split tmux refuses costs that member its pane alone: cs names it, the
+# members after it still get theirs, and the open exits 0 since the group's
+# pane exists. With no cs session yet, the window is the new session's, and
+# cs stamps the session as its own.
+test_a_failing_split_names_its_member_and_the_others_get_theirs() {
+    local out rc=0
+    _studio_with game art music || return 1
+    printf '2\n' > "$FAKE_TMUX_DIR/fail-split"
+    out=$("$CS_BIN" studio --panes < /dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the group's pane exists, so the open succeeds: $out" || return 1
+    assert_eq "$(printf '%s\n' "cs: no pane for art: tmux split-window failed" \
+        "studio opens in tmux session cs (window @1). Attach: '$CS_TMUX_BIN' attach -t cs")" "$out" \
+        "the member whose split failed is named" || return 1
+    assert_eq "$(_call has-session -t =cs
+        _call new-session -d -s cs -n panes:studio -P -F '#{window_id}' "$(_group_pane_command studio)"
+        _call set-option -t cs @cs_managed 1
+        _call split-window -d -t @1 -c "$CS_SESSIONS_ROOT/game" "$(_member_pane_command game)"
+        _call split-window -d -t @1 -c "$CS_SESSIONS_ROOT/art" "$(_member_pane_command art)"
+        _call split-window -d -t @1 -c "$CS_SESSIONS_ROOT/music" "$(_member_pane_command music)"
+        _call select-layout -t @1 tiled)" "$(cat "$FAKE_TMUX_DIR/log")" \
+        "music is split after art's split failed" || return 1
+}
+
+# A group that is live is refused on the caller's terminal before any tmux
+# call: a second window would only meet the group's lock in a pane nobody
+# watches.
+test_panes_refuse_a_live_group_before_any_tmux_call() {
+    local out rc=0 pid
+    _studio_with game || return 1
+    _hold_lock studio
+    pid=$(cat "$CS_SESSIONS_ROOT/studio/.cs/session.lock")
+    out=$("$CS_BIN" studio --panes < /dev/null 2>&1) || rc=$?
+    assert_eq "1|Error: Session studio is live (PID $pid); cs studio --panes opens only a group that is not live. Close it first." \
+        "$rc|$out" "the live group is refused" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "no tmux call was made" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "and no claude started" || return 1
+}
+
+# Without --panes a group opens as it always has, in the caller's terminal.
+# CS_GROUP_PANES=all in the group's own settings file makes --panes the
+# default, and --no-panes opens one time without them.
+test_the_setting_opens_panes_and_no_panes_keeps_the_plain_open() {
+    local out rc=0
+    _studio_with game || return 1
+    out=$("$CS_BIN" studio < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_not_exists "$FAKE_TMUX_DIR/log" "a plain open makes no tmux call" || return 1
+    assert_eq "--add-dir=$CS_SESSIONS_ROOT/game" "$(sed -n 1p "$TEST_TMPDIR/argv")" "the group's claude started here" || return 1
+
+    rm -f "$TEST_TMPDIR/argv"
+    printf 'CS_GROUP_PANES=all\n' > "$CS_SESSIONS_ROOT/studio/.cs/local/config"
+    out=$("$CS_BIN" studio < /dev/null 2>&1) || rc=$?
+    assert_eq "0|studio opens in tmux session cs (window @1). Attach: '$CS_TMUX_BIN' attach -t cs" "$rc|$out" \
+        "the setting opens the group's window" || return 1
+    assert_eq "$(_call has-session -t =cs
+        _call new-session -d -s cs -n panes:studio -P -F '#{window_id}' "$(_group_pane_command studio)"
+        _call set-option -t cs @cs_managed 1
+        _call split-window -d -t @1 -c "$CS_SESSIONS_ROOT/game" "$(_member_pane_command game)"
+        _call select-layout -t @1 tiled)" "$(cat "$FAKE_TMUX_DIR/log")" "the window and game's pane" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "no claude started here" || return 1
+
+    # The first open recorded a conversation, so this one asks whether to
+    # continue it; n starts a new one.
+    rm -f "$FAKE_TMUX_DIR/log" "$FAKE_TMUX_DIR/cs-session"
+    out=$("$CS_BIN" studio --no-panes <<< n 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_not_exists "$FAKE_TMUX_DIR/log" "--no-panes makes no tmux call" || return 1
+    assert_eq "--add-dir=$CS_SESSIONS_ROOT/game" "$(sed -n 1p "$TEST_TMPDIR/argv")" "--no-panes opens the group here" || return 1
+}
+
+# Inside tmux the window is built the same way and then selected, and the
+# hint says to switch the client to the cs session.
+test_panes_inside_tmux_select_the_window() {
+    local out rc=0
+    _studio_with game || return 1
+    : > "$FAKE_TMUX_DIR/cs-session"
+    out=$(TMUX="/tmp/tmux-test/default,1,0" TMUX_PANE=%9 "$CS_BIN" studio --panes < /dev/null 2>&1) || rc=$?
+    assert_eq "0|studio opens in tmux session cs (window @2). Attach: '$CS_TMUX_BIN' switch-client -t cs" "$rc|$out" \
+        "the hint switches the client" || return 1
+    assert_eq "$(_call has-session -t =cs
+        _call show-option -t cs -v @cs_managed
+        _call list-windows -t =cs -F '#{window_name}'
+        _call new-session -d -s cs -n panes:studio -P -F '#{window_id}' "$(_group_pane_command studio)"
+        _call new-window -t =cs -n panes:studio -P -F '#{window_id}' "$(_group_pane_command studio)"
+        _call split-window -d -t @2 -c "$CS_SESSIONS_ROOT/game" "$(_member_pane_command game)"
+        _call select-layout -t @2 tiled
+        _call select-window -t @2)" "$(cat "$FAKE_TMUX_DIR/log")" "the window is selected after its layout" || return 1
+}
+
+# The commands cs gives the panes do what they say when run. The group's
+# pane opens the group there and builds no second window, even with the
+# setting on. A member's pane opens the member; when that open fails, the
+# pane says so with the status and waits for Enter.
+test_the_pane_commands_open_the_group_once_and_keep_a_failed_member_open_readable() {
+    local out rc=0 before group_command member_command
+    _studio_with game || return 1
+    printf 'CS_GROUP_PANES=all\n' > "$CS_SESSIONS_ROOT/studio/.cs/local/config"
+    out=$("$CS_BIN" studio < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    group_command=$(_logged_command new-session 1)
+    member_command=$(_logged_command split-window 1)
+    assert_eq "$(_group_pane_command studio)" "$group_command" "the group's pane command, read back from the log" || return 1
+    assert_eq "$(_member_pane_command game)" "$member_command" "game's pane command, read back from the log" || return 1
+    before=$(cat "$FAKE_TMUX_DIR/log")
+
+    out=$(sh -c "$group_command" < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "$before" "$(cat "$FAKE_TMUX_DIR/log")" "the group's pane builds no window of its own" || return 1
+    assert_eq "--add-dir=$CS_SESSIONS_ROOT/game" "$(sed -n 1p "$TEST_TMPDIR/argv")" "the group's claude started in its pane" || return 1
+
+    rm -f "$TEST_TMPDIR/argv"
+    rc=0
+    out=$(FAKE_CLAUDE_EXIT=3 sh -c "$member_command" 2>&1 <<< "") || rc=$?
+    assert_eq "3" "$rc" "the pane exits with the open's status once Enter is read: $out" || return 1
+    assert_eq "cs exited with status 3. Press Enter to close this pane." "$(printf '%s\n' "$out" | tail -n 1)" \
+        "the pane keeps the failure on screen" || return 1
+    assert_eq "game" "$(grep -A1 -x -- --name "$TEST_TMPDIR/argv" | sed -n 2p)" "the member's claude started under its name" || return 1
+}
+
+# --panes opens a group: a session with no members, a feature, and --remote
+# are refused by name before anything opens.
+test_panes_refuse_what_is_no_group() {
+    local out rc
+    _studio_with game || return 1
+    create_test_session solo > /dev/null
+    rc=0; out=$("$CS_BIN" solo --panes < /dev/null 2>&1) || rc=$?
+    assert_eq "1|Error: cs solo --panes: solo has no members; add one with /group add <member> in solo" "$rc|$out" "a session with no members" || return 1
+    rc=0; out=$("$CS_BIN" studio --panes --remote < /dev/null 2>&1) || rc=$?
+    assert_eq "1|Error: --panes cannot be used with --remote: a served session opens no window of panes." "$rc|$out" "--remote" || return 1
+    rc=0; out=$("$CS_BIN" studio --panes --no-panes < /dev/null 2>&1) || rc=$?
+    assert_eq "1|Error: --panes and --no-panes cannot be used together." "$rc|$out" "both flags" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "no tmux call was made" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "and no claude started" || return 1
+}
+
+# Real tmux on a private server, so the developer's own server is never
+# touched. TMPDIR is the test's own directory, which teardown removes: tmux
+# keeps it for the panes, and the window titles take lock files under it.
+PT_NAME=""
+_pt() { tmux -L "$PT_NAME" "$@"; }
+# A suite stopped by a signal runs no teardown, and the tmux server is a
+# daemon that outlives it: on HUP, INT or TERM the suite stops its own server
+# and then dies of that signal.
+_pt_stop_on_signal() {  # signal
+    if [ -n "${PT_NAME:-}" ]; then
+        tmux -L "$PT_NAME" kill-server 2>/dev/null
+    fi
+    trap - "$1"
+    kill -s "$1" "$$"
+}
+trap '_pt_stop_on_signal HUP' HUP
+trap '_pt_stop_on_signal INT' INT
+trap '_pt_stop_on_signal TERM' TERM
+
+# Every claude the window started has made its mark.
+_pt_all_started() {
+    [ -e "$TEST_TMPDIR/started-studio" ] && [ -e "$TEST_TMPDIR/started-game" ] && [ -e "$TEST_TMPDIR/started-art" ]
+}
+
+# In real tmux, cs studio --panes makes one window holding the group's pane
+# and one per member, three in all: the group's own pane opens the group in
+# place and builds no second window. Each claude stays up until the test has
+# counted, then the server is stopped.
+test_panes_in_real_tmux_make_one_window_with_a_pane_per_member() {
+    require_tool tmux || return $?
+    local out rc=0 real
+    real=$(command -v tmux)
+    _studio_with game art || return 1
+    PT_NAME="cs-test-panes-$$-$RANDOM"
+    printf '#!/bin/sh\nexec %s -L %s -f /dev/null "$@"\n' "'$real'" "'$PT_NAME'" > "$TEST_TMPDIR/private-tmux"
+    chmod +x "$TEST_TMPDIR/private-tmux"
+    cat > "$TEST_TMPDIR/claude-waits" << STUB
+#!/bin/bash
+[ "\$*" != --version ] || { echo '2.1.337 (Claude Code)'; exit 0; }
+name="" prev=""
+for a in "\$@"; do [ "\$prev" != --name ] || name="\$a"; prev="\$a"; done
+: > "$TEST_TMPDIR/started-\$name"
+n=0
+while [ ! -e "$TEST_TMPDIR/release" ] && [ "\$n" -lt 600 ]; do sleep 0.1; n=\$((n + 1)); done
+STUB
+    chmod +x "$TEST_TMPDIR/claude-waits"
+    out=$(TMPDIR="$TEST_TMPDIR" CS_TMUX_BIN="$TEST_TMPDIR/private-tmux" CLAUDE_CODE_BIN="$TEST_TMPDIR/claude-waits" \
+        "$CS_BIN" studio --panes < /dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the window is built: $out" || return 1
+    wait_until _pt_all_started || {
+        echo "  FAIL: not every claude started: $(ls "$TEST_TMPDIR" | grep started- | tr '\n' ' ')"
+        _pt list-panes -s -t cs -F '#{pane_id} #{pane_dead} #{pane_current_command}' 2>&1 | sed 's/^/    /'
+        return 1
+    }
+    assert_eq "1" "$(_pt list-windows -t cs -F '#{window_id}' | wc -l | tr -d ' ')" "one window in the cs session" || return 1
+    assert_eq "3" "$(_pt list-panes -s -t cs -F '#{pane_id}' | wc -l | tr -d ' ')" "the group's pane and one per member" || return 1
+    : > "$TEST_TMPDIR/release"
+    _pt kill-server 2>/dev/null || true
+    PT_NAME=""
+}
+
+run_test test_panes_open_one_window_with_a_pane_per_member_not_open
+run_test test_a_failing_split_names_its_member_and_the_others_get_theirs
+run_test test_panes_refuse_a_live_group_before_any_tmux_call
+run_test test_the_setting_opens_panes_and_no_panes_keeps_the_plain_open
+run_test test_panes_inside_tmux_select_the_window
+run_test test_the_pane_commands_open_the_group_once_and_keep_a_failed_member_open_readable
+run_test test_panes_refuse_what_is_no_group
+run_test test_panes_in_real_tmux_make_one_window_with_a_pane_per_member
+
+report_results
