@@ -797,6 +797,52 @@ _warn_warning() {  # reading
     printf '◱ The last context reading in this session was %s%%. Press n for a fresh conversation.' "$1"
 }
 
+_resume_with_marks() {  # verdict, tokens, percent, optional other id
+    local name="rot-marks-$1" dir
+    _rot_session "$name" || return 1
+    dir="$CS_SESSIONS_ROOT/$name/.cs/local"
+    _stamp_context "$name" "$3" || return 1
+    bound=$(awk '/^claude_session_id:/ { print $2; exit }' "$dir/state") || return 1
+    [ -n "$bound" ] || return 1
+    printf '%s %s 168000 228000 328000 400000 %s\n' "$1" "$2" "${4:-$bound}" > "$dir/context-marks" || return 1
+    output=$(_launch_at_default_thresholds "$name" "") || return 1
+    assert_eq "◱ $3% context used" "$(grep -F 'context used' <<< "$output" | sed 's/.*▌ //')" "card keeps $3%" || return 1
+}
+
+test_resume_marks_rotate() {
+    local output bound new
+    _resume_with_marks rotate 240000 30 || return 1
+    assert_eq "$(_crit_warning 30)
+Continue previous conversation? [y/N] " "$(grep -A1 -F 'last context reading' <<< "$output")" "rotate defaults to fresh at 30%" || return 1
+    new=$(awk '/^claude_session_id:/ { print $2; exit }' "$CS_SESSIONS_ROOT/rot-marks-rotate/.cs/local/state") || return 1
+    [ -n "$new" ] && [ "$new" != "$bound" ] || return 1
+    assert_output_contains "$output" "--session-id $new" "Enter starts the new conversation" || return 1
+}
+
+test_resume_marks_ok() {
+    local output bound
+    _resume_with_marks ok 100000 70 || return 1
+    assert_eq "" "$(grep -F 'last context reading' <<< "$output")" "ok suppresses the 70% warning" || return 1
+    assert_eq "Continue previous conversation? [Y/n] " "$(grep -F 'Continue previous conversation?' <<< "$output")" "ok defaults to resume" || return 1
+    assert_output_contains "$output" "--resume $bound" "Enter resumes at 70%" || return 1
+}
+
+test_resume_marks_other_conversation() {
+    local output bound
+    _resume_with_marks rotate 240000 30 "$UUID_B" || return 1
+    assert_eq "" "$(grep -F 'last context reading' <<< "$output")" "another conversation's rotate mark is ignored" || return 1
+    assert_eq "Continue previous conversation? [Y/n] " "$(grep -F 'Continue previous conversation?' <<< "$output")" "30% defaults to resume" || return 1
+    assert_output_contains "$output" "--resume $bound" "Enter resumes at 30%" || return 1
+}
+
+test_resume_marks_heads_up() {
+    local output bound
+    _resume_with_marks heads-up 180000 10 || return 1
+    assert_eq "$(_warn_warning 10)
+Continue previous conversation? [Y/n] " "$(grep -A1 -F 'last context reading' <<< "$output")" "heads-up warns at 10%" || return 1
+    assert_output_contains "$output" "--resume $bound" "Enter resumes after the warning" || return 1
+}
+
 # From the status line's warn threshold (CS_STATUSLINE_CTX_WARN, default 40)
 # up to crit, one line directly above the ask gives the reading and points at
 # n, and the ask keeps its resume default: [Y/n], with Enter, y, and every key
@@ -1789,6 +1835,10 @@ run_test test_esc_at_continue_prompt_cancels_launch
 run_test test_card_paints_the_context_figure_in_the_status_lines_inks
 run_test test_enter_at_crit_context_starts_a_fresh_conversation
 run_test test_y_at_crit_context_resumes
+run_test test_resume_marks_rotate
+run_test test_resume_marks_ok
+run_test test_resume_marks_other_conversation
+run_test test_resume_marks_heads_up
 run_test test_warn_context_keeps_resume_as_the_default
 run_test test_handoff_menu_at_warn_context_keeps_resume_as_the_default
 run_test test_enter_at_crit_context_disarms_an_orphaned_marker
