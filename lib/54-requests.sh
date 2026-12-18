@@ -1254,7 +1254,7 @@ _group_request_lock() {
 }
 
 _group_uncertain() {
-    echo "uncertain operation $1 requires review" >&2
+    echo "uncertain operation $1 requires review; type: !cs -group reconcile $1" >&2
     return 1
 }
 
