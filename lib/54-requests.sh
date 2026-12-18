@@ -811,7 +811,7 @@ _request_cli() {
 _request_lookup() {
     local journal found="" root="$SESSIONS_ROOT/.checkouts/.operations"
     [[ "$1" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
-    for journal in "$root"/*/requests; do
+    for journal in "$root"/*/requests "$SESSIONS_ROOT/.groups/requests"/*; do
         [ -f "$journal/$1/receipt" ] || continue
         [ -z "$found" ] && _claim_listable "$journal" && _claim_listable "$journal/$1" &&
             _claim_has "$journal/$1" receipt || return 1
@@ -1312,7 +1312,7 @@ _group_request_execute() (
             local to kind body
             to=$(jq -er .fields.to "$dir/request") && kind=$(jq -er .fields.kind "$dir/request") &&
                 IFS= read -r -d '' body < <(jq -j '.fields.body,"\u0000"' "$dir/request") || exit 1
-            _mail_send "$to" -k "$kind" "$body" ;;
+            _MAIL_GROUP_LITERAL=yes _mail_send "$to" -k "$kind" "$body" ;;
         *) exit 1 ;;
     esac
 )
@@ -1381,3 +1381,70 @@ _group_request_run() (
     _group_request_finish "$dir" "$rc" "$job" || exit 1
     _request_status "$journal" "$launch" "$seq"
 )
+
+_group_request_handles() {
+    case "${1:-}" in
+        -request-status|-request-resume|-request-ack) return 0 ;;
+        -group) case "${2:-}" in job-new|job-close|list|add|rm) return 0 ;; esac ;;
+        -msg)
+            case "${2:-}" in ""|log|thread|--reply|-r) return 1 ;; esac
+            [ "$#" = 3 ] || { [ "$#" = 5 ] && { [ "$3" = -k ] || [ "$3" = --kind ]; }; }
+            return ;;
+    esac
+    return 1
+}
+
+_group_request_sandboxed() {
+    local group="${CLAUDE_SESSION_NAME:-}" probe
+    ( validate_session_name "$group" ) >/dev/null 2>&1 &&
+        _group_launch_matches "$group" "$CS_GROUP_LAUNCH" || return 1
+    probe="$SESSIONS_ROOT/.groups/launch/$group/.probe.$$"
+    if ( set -C; : > "$probe" ) 2>/dev/null; then
+        unlink "$probe" || exit 1
+        return 1
+    fi
+    return 0
+}
+
+_group_submit() {
+    local top="${slot%/.cs/group-requests}" id="$launch.$seq"
+    [ -d "$top/.cs" ] && [ ! -L "$top/.cs" ] || return 1
+    [ -d "$slot" ] || mkdir -m 700 "$slot" || return 1
+    _request_submit "$slot" "$top" "$launch" "" "$seq" group "$@" >/dev/null || return 1
+    printf 'request %s queued; its result comes back after this command\n' "$id"
+}
+
+_group_request_cli() {
+    local group="$CLAUDE_SESSION_NAME" launch="$CS_GROUP_LAUNCH" top slot journal seq id
+    local _GROUP_SUBMIT=yes
+    top=$(cd -P -- "$SESSIONS_ROOT/$group" && pwd -P) || return 1
+    slot="$top/.cs/group-requests"
+    journal="$SESSIONS_ROOT/.groups/requests/$group"
+    seq=$(_request_sequence "$journal" "$launch") || return 1
+    id="$launch.$seq"
+    case "$1" in
+        -group) shift; run_group "$@" ;;
+        -msg)
+            local kind=text body="$3"
+            if [ "$#" = 5 ]; then kind="$4"; body="$5"; fi
+            validate_session_ref "$2"
+            case "$kind" in notify|task|text|result) ;; *) error "Unknown kind: $kind (notify|task|text|result)" ;; esac
+            [ -n "$body" ] || error "cs -msg needs a non-empty body"
+            _group_submit msg "$2" "$kind" "$body" ;;
+        -request-status)
+            if [ -f "$journal/$id/receipt" ]; then _request_status "$journal" "$launch" "$seq"
+            elif [ -f "$journal/$id/request" ]; then echo pending
+            elif [ -f "$slot/$id" ]; then echo submitted
+            elif [ -d "$journal/$id" ]; then _request_error "$id" "incomplete acceptance, missing request"
+            else echo idle; fi ;;
+        -request-ack)
+            [ "$#" = 2 ] && [ "$2" = "$id" ] ||
+                { _request_error "$id" "acknowledgement does not match ${2:-missing ID}"; return 1; }
+            [ -f "$journal/$id/receipt" ] || { _request_error "$id" "no receipt to acknowledge"; return 1; }
+            _request_codec ack "$slot" "$top" "$launch" "" "$seq" group "$journal" ;;
+        -request-resume)
+            [ -f "$slot/$id" ] || [ -f "$journal/$id/request" ] ||
+                { _request_error "$id" "no request to resume"; return 1; }
+            _request_codec resume "$slot" "$top" "$launch" "" "$seq" group ;;
+    esac
+}

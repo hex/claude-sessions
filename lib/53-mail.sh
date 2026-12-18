@@ -123,8 +123,10 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
     local kind="text" body="" reply_thread="" reply_parent=""
     # A worker report has one literal argument, even for "-" or "--reply".
     local literal=""
-    if [ -n "$_MAIL_JOB_ID" ] && [ "$#" = 3 ] && [ "$1" = -k ] && [ "$2" = result ]; then
-        literal=yes kind=result body="$3"
+    # Typed group sends also carry a literal body.
+    if [ "$#" = 3 ] && [ "$1" = -k ] &&
+        { [ -n "${_MAIL_GROUP_LITERAL:-}" ] || { [ -n "$_MAIL_JOB_ID" ] && [ "$2" = result ]; }; }; then
+        literal=yes kind="$2" body="$3"
         shift 3
     fi
     while [ $# -gt 0 ]; do

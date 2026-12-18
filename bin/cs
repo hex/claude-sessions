@@ -16922,8 +16922,10 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
     local kind="text" body="" reply_thread="" reply_parent=""
     # A worker report has one literal argument, even for "-" or "--reply".
     local literal=""
-    if [ -n "$_MAIL_JOB_ID" ] && [ "$#" = 3 ] && [ "$1" = -k ] && [ "$2" = result ]; then
-        literal=yes kind=result body="$3"
+    # Typed group sends also carry a literal body.
+    if [ "$#" = 3 ] && [ "$1" = -k ] &&
+        { [ -n "${_MAIL_GROUP_LITERAL:-}" ] || { [ -n "$_MAIL_JOB_ID" ] && [ "$2" = result ]; }; }; then
+        literal=yes kind="$2" body="$3"
         shift 3
     fi
     while [ $# -gt 0 ]; do
@@ -22067,6 +22069,11 @@ _group_add() {  # member --consent yes|no
         yes | no) ;;
         *) error "Usage: cs -group add <member> --consent yes|no" ;;
     esac
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        [ "$consent" = no ] || { _request_error "$_GROUP_NAME" "add needs your approval; type: !cs -group add $m --consent yes"; return 1; }
+        _group_submit add "$m" "$consent"
+        return
+    fi
     ! _unattended_session_encrypted "$_GROUP_DIR" \
         || error "cs -group add: $_GROUP_NAME is encrypted; an encrypted session is no group, as its jobs' briefs would be kept in plaintext"
     if same=$(_group_holding "$_GROUP_DIR"); then
@@ -22212,6 +22219,7 @@ _group_open_job_for() {  # member
 _group_rm() {  # member
     local m="${1:-}" roster consent_file lock open lock_rc=0 lock_why
     [ $# -eq 1 ] && [ -n "$m" ] || error "Usage: cs -group rm <member>"
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit rm "$m"; return; fi
     roster="$_GROUP_DIR/.cs/local/group/members"
     consent_file="$SESSIONS_ROOT/.groups/consent/$_GROUP_NAME"
     lock="$_GROUP_DIR/.cs/local/group/roster.lock"
@@ -22270,6 +22278,7 @@ _group_member_state() {  # member, states, ps output
 _group_list() {  # --porcelain
     local members m consent out states ps_out
     [ $# -eq 1 ] && [ "$1" = --porcelain ] || error "Usage: cs -group list --porcelain"
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit list; return; fi
     members=$(_group_members "$_GROUP_DIR") || return 0
     states=$(agent_states)
     ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null || true)
@@ -22468,6 +22477,15 @@ _job_new() {
         write | read) ;;
         *) error "$usage" ;;
     esac
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        [ -f "$brief" ] && [ -r "$brief" ] || error "cs -group job-new: cannot read the brief $brief"
+        [ "$mode" != read ] || [ ${#writes[@]} = 0 ] || error "cs -group job-new: a read job has no write set; drop --write"
+        for w in ${writes[@]+"${writes[@]}"}; do
+            why=$(_job_write_path_why "$w") || error "cs -group job-new: $why"
+        done
+        _group_submit job-new "$brief" "$member" "$mode" "$self" "$fenced" ${writes[@]+"${writes[@]}"}
+        return
+    fi
     _group_has_member "$member" || error "cs -group job-new: $member is not a member of $_GROUP_NAME"
     folder=$(_group_member_folder "$member") || error "cs -group job-new: $member cannot take a job: $folder"
     [ -f "$brief" ] && [ -r "$brief" ] || error "cs -group job-new: cannot read the brief $brief"
@@ -22846,6 +22864,11 @@ _job_close_verb() {  # <id> --as done|failed|abandoned
         done | failed | abandoned) ;;
         *) error "$usage" ;;
     esac
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        _job_id_ok "$id" || error "cs -group job-close: $_GROUP_NAME has no job $id"
+        _group_submit job-close "$id" "$asked"
+        return
+    fi
     _job_id_ok "$id" && _job_record "$_GROUP_DIR" "$id" \
         || error "cs -group job-close: $_GROUP_NAME has no job $id"
     _job_close "$_GROUP_NAME" "$id" "$asked"
@@ -24023,7 +24046,7 @@ _request_cli() {
 _request_lookup() {
     local journal found="" root="$SESSIONS_ROOT/.checkouts/.operations"
     [[ "$1" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
-    for journal in "$root"/*/requests; do
+    for journal in "$root"/*/requests "$SESSIONS_ROOT/.groups/requests"/*; do
         [ -f "$journal/$1/receipt" ] || continue
         [ -z "$found" ] && _claim_listable "$journal" && _claim_listable "$journal/$1" &&
             _claim_has "$journal/$1" receipt || return 1
@@ -24524,7 +24547,7 @@ _group_request_execute() (
             local to kind body
             to=$(jq -er .fields.to "$dir/request") && kind=$(jq -er .fields.kind "$dir/request") &&
                 IFS= read -r -d '' body < <(jq -j '.fields.body,"\u0000"' "$dir/request") || exit 1
-            _mail_send "$to" -k "$kind" "$body" ;;
+            _MAIL_GROUP_LITERAL=yes _mail_send "$to" -k "$kind" "$body" ;;
         *) exit 1 ;;
     esac
 )
@@ -24593,6 +24616,73 @@ _group_request_run() (
     _group_request_finish "$dir" "$rc" "$job" || exit 1
     _request_status "$journal" "$launch" "$seq"
 )
+
+_group_request_handles() {
+    case "${1:-}" in
+        -request-status|-request-resume|-request-ack) return 0 ;;
+        -group) case "${2:-}" in job-new|job-close|list|add|rm) return 0 ;; esac ;;
+        -msg)
+            case "${2:-}" in ""|log|thread|--reply|-r) return 1 ;; esac
+            [ "$#" = 3 ] || { [ "$#" = 5 ] && { [ "$3" = -k ] || [ "$3" = --kind ]; }; }
+            return ;;
+    esac
+    return 1
+}
+
+_group_request_sandboxed() {
+    local group="${CLAUDE_SESSION_NAME:-}" probe
+    ( validate_session_name "$group" ) >/dev/null 2>&1 &&
+        _group_launch_matches "$group" "$CS_GROUP_LAUNCH" || return 1
+    probe="$SESSIONS_ROOT/.groups/launch/$group/.probe.$$"
+    if ( set -C; : > "$probe" ) 2>/dev/null; then
+        unlink "$probe" || exit 1
+        return 1
+    fi
+    return 0
+}
+
+_group_submit() {
+    local top="${slot%/.cs/group-requests}" id="$launch.$seq"
+    [ -d "$top/.cs" ] && [ ! -L "$top/.cs" ] || return 1
+    [ -d "$slot" ] || mkdir -m 700 "$slot" || return 1
+    _request_submit "$slot" "$top" "$launch" "" "$seq" group "$@" >/dev/null || return 1
+    printf 'request %s queued; its result comes back after this command\n' "$id"
+}
+
+_group_request_cli() {
+    local group="$CLAUDE_SESSION_NAME" launch="$CS_GROUP_LAUNCH" top slot journal seq id
+    local _GROUP_SUBMIT=yes
+    top=$(cd -P -- "$SESSIONS_ROOT/$group" && pwd -P) || return 1
+    slot="$top/.cs/group-requests"
+    journal="$SESSIONS_ROOT/.groups/requests/$group"
+    seq=$(_request_sequence "$journal" "$launch") || return 1
+    id="$launch.$seq"
+    case "$1" in
+        -group) shift; run_group "$@" ;;
+        -msg)
+            local kind=text body="$3"
+            if [ "$#" = 5 ]; then kind="$4"; body="$5"; fi
+            validate_session_ref "$2"
+            case "$kind" in notify|task|text|result) ;; *) error "Unknown kind: $kind (notify|task|text|result)" ;; esac
+            [ -n "$body" ] || error "cs -msg needs a non-empty body"
+            _group_submit msg "$2" "$kind" "$body" ;;
+        -request-status)
+            if [ -f "$journal/$id/receipt" ]; then _request_status "$journal" "$launch" "$seq"
+            elif [ -f "$journal/$id/request" ]; then echo pending
+            elif [ -f "$slot/$id" ]; then echo submitted
+            elif [ -d "$journal/$id" ]; then _request_error "$id" "incomplete acceptance, missing request"
+            else echo idle; fi ;;
+        -request-ack)
+            [ "$#" = 2 ] && [ "$2" = "$id" ] ||
+                { _request_error "$id" "acknowledgement does not match ${2:-missing ID}"; return 1; }
+            [ -f "$journal/$id/receipt" ] || { _request_error "$id" "no receipt to acknowledge"; return 1; }
+            _request_codec ack "$slot" "$top" "$launch" "" "$seq" group "$journal" ;;
+        -request-resume)
+            [ -f "$slot/$id" ] || [ -f "$journal/$id/request" ] ||
+                { _request_error "$id" "no request to resume"; return 1; }
+            _request_codec resume "$slot" "$top" "$launch" "" "$seq" group ;;
+    esac
+}
 _queue_set_state() {  # atomic single-word write; "" removes the file
     local qdir="$1" val="$2"
     cs_mkdir_inside "$qdir"
@@ -33631,7 +33721,7 @@ cmd_vet_session() {  # session directory
 }
 
 main() {
-    unset _request_current _request_lock _GROUP_GIVEN_JOB
+    unset _request_current _request_lock _GROUP_GIVEN_JOB _GROUP_SUBMIT _MAIL_GROUP_LITERAL
     if [ "${1:-}" = -request-status ] && [ "$#" = 2 ]; then
         _request_lookup "$2"
         return
@@ -33650,6 +33740,10 @@ main() {
         case "${1:-}" in
             -msg|-commit-paths|-recover|-request-status|-request-ack|-request-resume) _request_cli "$@"; return ;;
         esac
+    fi
+    if [ -n "${CS_GROUP_LAUNCH:-}" ] && _group_request_handles "$@" && _group_request_sandboxed; then
+        _group_request_cli "$@"
+        return
     fi
     # This launch's arguments as given, for the relaunch an accepted update
     # ends with: the arms below shift them away as they read them.

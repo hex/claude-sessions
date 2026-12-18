@@ -363,6 +363,11 @@ _group_add() {  # member --consent yes|no
         yes | no) ;;
         *) error "Usage: cs -group add <member> --consent yes|no" ;;
     esac
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        [ "$consent" = no ] || { _request_error "$_GROUP_NAME" "add needs your approval; type: !cs -group add $m --consent yes"; return 1; }
+        _group_submit add "$m" "$consent"
+        return
+    fi
     ! _unattended_session_encrypted "$_GROUP_DIR" \
         || error "cs -group add: $_GROUP_NAME is encrypted; an encrypted session is no group, as its jobs' briefs would be kept in plaintext"
     if same=$(_group_holding "$_GROUP_DIR"); then
@@ -508,6 +513,7 @@ _group_open_job_for() {  # member
 _group_rm() {  # member
     local m="${1:-}" roster consent_file lock open lock_rc=0 lock_why
     [ $# -eq 1 ] && [ -n "$m" ] || error "Usage: cs -group rm <member>"
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit rm "$m"; return; fi
     roster="$_GROUP_DIR/.cs/local/group/members"
     consent_file="$SESSIONS_ROOT/.groups/consent/$_GROUP_NAME"
     lock="$_GROUP_DIR/.cs/local/group/roster.lock"
@@ -566,6 +572,7 @@ _group_member_state() {  # member, states, ps output
 _group_list() {  # --porcelain
     local members m consent out states ps_out
     [ $# -eq 1 ] && [ "$1" = --porcelain ] || error "Usage: cs -group list --porcelain"
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit list; return; fi
     members=$(_group_members "$_GROUP_DIR") || return 0
     states=$(agent_states)
     ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null || true)
@@ -764,6 +771,15 @@ _job_new() {
         write | read) ;;
         *) error "$usage" ;;
     esac
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        [ -f "$brief" ] && [ -r "$brief" ] || error "cs -group job-new: cannot read the brief $brief"
+        [ "$mode" != read ] || [ ${#writes[@]} = 0 ] || error "cs -group job-new: a read job has no write set; drop --write"
+        for w in ${writes[@]+"${writes[@]}"}; do
+            why=$(_job_write_path_why "$w") || error "cs -group job-new: $why"
+        done
+        _group_submit job-new "$brief" "$member" "$mode" "$self" "$fenced" ${writes[@]+"${writes[@]}"}
+        return
+    fi
     _group_has_member "$member" || error "cs -group job-new: $member is not a member of $_GROUP_NAME"
     folder=$(_group_member_folder "$member") || error "cs -group job-new: $member cannot take a job: $folder"
     [ -f "$brief" ] && [ -r "$brief" ] || error "cs -group job-new: cannot read the brief $brief"
@@ -1142,6 +1158,11 @@ _job_close_verb() {  # <id> --as done|failed|abandoned
         done | failed | abandoned) ;;
         *) error "$usage" ;;
     esac
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        _job_id_ok "$id" || error "cs -group job-close: $_GROUP_NAME has no job $id"
+        _group_submit job-close "$id" "$asked"
+        return
+    fi
     _job_id_ok "$id" && _job_record "$_GROUP_DIR" "$id" \
         || error "cs -group job-close: $_GROUP_NAME has no job $id"
     _job_close "$_GROUP_NAME" "$id" "$asked"
