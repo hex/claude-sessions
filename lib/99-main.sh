@@ -35,7 +35,7 @@ cmd_vet_session() {  # session directory
 }
 
 main() {
-    unset _request_current _request_lock
+    unset _request_current _request_lock _GROUP_GIVEN_JOB
     if [ "${1:-}" = -request-status ] && [ "$#" = 2 ]; then
         _request_lookup "$2"
         return

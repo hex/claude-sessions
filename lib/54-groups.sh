@@ -814,7 +814,7 @@ _job_new() {
     fi
 
     now=$(date +%s)
-    id="$now-$$-$RANDOM"
+    id="${_GROUP_GIVEN_JOB:-$now-$$-$RANDOM}"
     _job_id_ok "$id" || error "cs -group job-new: cs made a job id of the wrong shape: $id"
     jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
     # The roster lock, held from the membership check to the job record, as

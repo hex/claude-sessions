@@ -1277,6 +1277,22 @@ _group_request_execute() (
     exec 8<&-
     local member
     case "$verb" in
+        job-new)
+            local -a argv=()
+            local arg
+            if [ -n "$replay" ] && [ -d "$jobdir" ]; then
+                printf '%s\n' "$job"
+                exit 0
+            fi
+            jq -j '.fields | ("--member",.member,"--mode",.mode,
+                (.writes[] | "--write",.), (if .self then "--self" else empty end),
+                (if .fenced then "--fenced" else empty end)) | ., "\u0000"' "$dir/request" > "$dir/args" || exit 1
+            while IFS= read -r -d '' arg; do argv+=("$arg"); done < "$dir/args"
+            _GROUP_GIVEN_JOB="$job" run_group job-new "${argv[@]}" --brief "$dir/brief.md" ;;
+        job-close)
+            local outcome
+            outcome=$(jq -er .fields.as "$dir/request") || exit 1
+            run_group job-close "$job" --as "$outcome" ;;
         list) run_group list --porcelain ;;
         add|rm)
             member=$(jq -er .fields.member "$dir/request") || exit 1
@@ -1339,6 +1355,24 @@ _group_request_run() (
     if [ -f "$dir/intent" ]; then
         replay=yes
         [ "$verb" != msg ] || { _group_uncertain "$id"; exit 1; }
+    fi
+    local jobdir state
+    if [ "$verb" = job-new ]; then
+        if [ -n "$replay" ]; then job=$(cat "$dir/intent") || exit 1
+        else job="$(date +%s)-$$-$RANDOM"; fi
+        _job_id_ok "$job" || exit 1
+        intent="$job"
+        jobdir="$SESSIONS_ROOT/$group/.cs/local/jobs/$job"
+        jq -j .fields.brief "$dir/request" > "$dir/brief.md" || exit 1
+        if [ -n "$replay" ] && { [ -e "$jobdir" ] || [ -L "$jobdir" ]; }; then
+            state=$(jq -r 'if .fields.self then "taken" else "new" end' "$dir/request")
+            _claim_listable "$jobdir" && _claim_has "$jobdir" brief.md &&
+                cmp -s "$dir/brief.md" "$jobdir/brief.md" &&
+                [ "$(_job_state "$SESSIONS_ROOT/$group" "$job")" = "$state" ] ||
+                { _group_uncertain "$id"; exit 1; }
+        fi
+    elif [ "$verb" = job-close ]; then
+        job=$(jq -er .fields.id "$dir/request") || exit 1
     fi
     _group_request_intent || exit 1
     export CLAUDE_SESSION_NAME="$group" CLAUDE_SESSION_DIR="$top" CLAUDE_SESSION_META_DIR="$top/.cs"
