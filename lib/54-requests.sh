@@ -1521,6 +1521,12 @@ _group_request_cli() {
             _mail_parse "$@"
             case "$kind" in notify|task|text|result) ;; *) error "Unknown kind: $kind (notify|task|text|result)" ;; esac
             [ -n "$body" ] || error "cs -msg needs a non-empty body"
+            local bytes
+            bytes=$(printf '%s' "$body" | wc -c | tr -d '[:space:]') || return 1
+            if [ "$bytes" -gt 8192 ]; then
+                _request_error "cs -msg" "the body is $bytes bytes; a sandboxed group sends at most 8192"
+                return 1
+            fi
             _group_submit msg "$target" "$kind" "$reply_thread" "$body" ;;
         -request-status)
             if [ -f "$journal/$id/receipt" ]; then _request_status "$journal" "$launch" "$seq"
