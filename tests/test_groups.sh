@@ -4653,4 +4653,11 @@ test_group_read_replay() (
 )
 run_test test_group_read_replay
 
+test_group_message_size() (
+    _coordinator || return 1
+    perl -e 'print "x"x9000' | _group_refusal "cs -msg: the body is 9000 bytes; a sandboxed group sends at most 8192" "$CS_BIN" -msg game - || return 1
+    assert_not_exists "$slot/$op" "no oversized submission" || return 1
+)
+run_test test_group_message_size
+
 report_results
