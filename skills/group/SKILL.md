@@ -33,7 +33,7 @@ and its `output` field holds the command's output. If a sub-agent ran the
 command, the receipt went to that sub-agent. Read it with `cs -request-status`.
 Relay any refusal or uncertain operation to the user word for word.
 Acknowledge the receipt with `cs -request-ack <operation>` before the next
-queued command. When asked to relay what cs printed, use the receipt’s `output`.
+queued command. When asked to relay what cs printed, use the receipt's `output`.
 
 ## /group add <member>
 
