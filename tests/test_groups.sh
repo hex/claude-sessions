@@ -4600,6 +4600,30 @@ test_group_large_mail_progress() (
     jq -es 'length==2' "$mail/cur/"*.json >/dev/null
 )
 
+_group_unusable_thread() (
+    _coordinator && _mail_studio "$(printf '%09000d' 0)" || return 1
+    local mail="$CLAUDE_SESSION_META_DIR/local/mail" expected output file
+    for file in "$mail/new/"*.json; do
+        jq -c "$1" "$file" > "$TEST_TMPDIR/message" && mv "$TEST_TMPDIR/message" "$file" || return 1
+    done
+    expected=$(
+        _load_runner || exit 1
+        local n
+        n=$(_mail_print_files "$file" | wc -c) || exit 1
+        echo "$MAIL_READ_NOTE"
+        jq -r --argjson n "$n" '"mail \(.id) from \(.from) is \($n) bytes, too long to list here; it names no thread cs can show"' "$file"
+    ) || return 1
+    _coordinator_submit 1 "$CS_BIN" -msg || return 1
+    output=$(jq -r .output "$journal/$op/receipt")
+    assert_eq "$expected" "$output" "no thread command for $2" || return 1
+    assert_eq "" "$(ls -A "$mail/new")" "no stuck mail" || return 1
+    assert_file_exists "$mail/cur/$(basename "$file")" "mail retired"
+)
+test_group_unsafe_thread() { _group_unusable_thread '.thread="x; touch /tmp/p #"' "unsafe thread"; }
+test_group_missing_thread() { _group_unusable_thread 'del(.thread)' "missing thread"; }
+run_test test_group_unsafe_thread
+run_test test_group_missing_thread
+
 test_group_bad_mail_progress() (
     _coordinator && _mail_studio paint || return 1
     local mail="$CLAUDE_SESSION_META_DIR/local/mail"
