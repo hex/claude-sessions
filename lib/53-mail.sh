@@ -302,7 +302,7 @@ _mail_print_files() {  # file...
           else .from end) | if type == "string" then . else tostring end
           | gsub("[\n\r]"; " "))[0:60] as $peer |
         (.ts | if type == "number" then strflocaltime("%H:%M") else "--:--" end) + "  " +
-        $dir + " " + $peer + "  [" + (.kind // "text") + "]  (" + (.thread // "------") + ")  " +
+        $dir + " " + $peer + "  [" + (.kind // "text") + "]  (" + ((.thread | strings) // "------") + ")  " +
         ((.body // "") | gsub("[\n\r]"; " ")) +
         # Only an id cs -queue accept takes whole: 1 to 40 of A-Z a-z 0-9 . _ -.
         # Judged by what is left once those are deleted, since a regex "$"
