@@ -4028,7 +4028,7 @@ test_group_bad_consent() { _group_bad_envelope 's/list/add/;s/{}/{"consent":"yes
 run_test test_group_bad_consent
 test_group_bad_size() { _group_bad_envelope '$_="x"x1048577' 'oversized request' size; }
 run_test test_group_bad_size
-test_group_bad_body() { _group_bad_envelope 's/list/msg/;s/{}/qq|{"body":"|.("x"x8193).qq|","kind":"text","to":"game"}|/e' 'invalid group request' body; }
+test_group_bad_body() { _group_bad_envelope 's/list/msg/;s/{}/qq|{"body":"|.("x"x8193).qq|","kind":"text","reply":"","to":"game"}|/e' 'invalid group request' body; }
 run_test test_group_bad_body
 test_group_bad_brief() { _group_bad_envelope 's/list/job-new/;s/{}/qq|{"brief":"|.("x"x65537).qq|","fenced":false,"member":"game","mode":"read","self":false,"writes":[]}|/e' 'invalid group request' brief; }
 run_test test_group_bad_brief
@@ -4203,7 +4203,7 @@ run_test test_group_brief_utf8
 
 test_group_message_literal() (
     _coordinator || return 1
-    _stage_group msg game text --reply || return 1
+    _stage_group msg game text "" --reply || return 1
     assert_eq 0 "$(_drain | jq -r .exit)" "message body stays data" || return 1
     jq -e '.body=="--reply"' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null
 )
@@ -4461,5 +4461,72 @@ test_group_open_interrupted() (
 )
 run_test test_group_open_request
 run_test test_group_open_interrupted
+
+_check_group_send() (
+    local kind="$1" body="$2"
+    shift 2
+    _coordinator || return 1
+    _coordinator_submit 1 "$CS_BIN" -msg game "$@" || return 1
+    assert_eq "$body" "$(jq -r .body "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json)" "submitted mail body" || return 1
+    jq -es --arg kind "$kind" --arg body "$body" 'length==1 and .[0].kind==$kind and .[0].body==$body' \
+        "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null
+)
+test_group_msg_words() { _check_group_send text 'hello world' hello world; }
+test_group_msg_task() { _check_group_send task 'one two' -k task one two; }
+test_group_msg_stdin() { printf ' x \n' | _check_group_send text x -; }
+
+_mail_studio() {
+    CLAUDE_SESSION_NAME=game CLAUDE_SESSION_DIR="$CS_SESSIONS_ROOT/game" \
+        CLAUDE_SESSION_META_DIR="$CS_SESSIONS_ROOT/game/.cs" CS_GROUP_LAUNCH="" \
+        "$CS_BIN" -msg studio "$1" >/dev/null
+}
+
+test_group_msg_reply() (
+    _coordinator && _mail_studio paint || return 1
+    local thread parent
+    thread=$(jq -r .thread "$CLAUDE_SESSION_META_DIR/local/mail/new/"*.json)
+    parent=$(jq -r .id "$CLAUDE_SESSION_META_DIR/local/mail/new/"*.json)
+    _coordinator_submit 1 "$CS_BIN" -msg --reply "$thread" ok || return 1
+    jq -e --arg t "$thread" --arg p "$parent" \
+        '.to=="game" and .from=="studio" and .thread==$t and .in_reply_to==$p and .body=="ok"' \
+        "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null
+)
+
+test_group_mail_read() (
+    _coordinator || return 1
+    local word
+    for word in paint art notes; do _mail_studio "$word" || return 1; done
+    _coordinator_submit 1 "$CS_BIN" -msg || return 1
+    jq -e '.output | startswith("Mail from other sessions") and contains("paint") and contains("art") and contains("notes")' "$journal/$op/receipt" >/dev/null || return 1
+    assert_eq "" "$(ls -A "$CLAUDE_SESSION_META_DIR/local/mail/new")" "all three read" || return 1
+)
+
+test_group_mail_bound() (
+    _coordinator || return 1
+    local i remaining body out
+    for i in 1 2 3 4; do
+        body=$(printf 'paint%s%03000d' "$i" 0)
+        _mail_studio "$body" || return 1
+    done
+    _coordinator_submit 1 "$CS_BIN" -msg || return 1
+    out="$journal/$op/receipt"
+    jq -e '.output | utf8bytelength<=8192 and endswith("2 more unread; run cs -msg again\n") and
+        (split("\n") | map(select(contains("paint"))) | length==2 and all(length>3000))' "$out" >/dev/null || return 1
+    remaining="$CLAUDE_SESSION_META_DIR/local/mail/new"
+    jq -es --slurpfile receipt "$out" 'length==2 and all(.body as $b | $receipt[0].output | contains($b) | not)' "$remaining/"*.json >/dev/null
+)
+
+test_group_msg_log() (
+    _coordinator && _mail_studio paint || return 1
+    "$CS_BIN" -msg log >/dev/null || return 1
+    assert_not_exists "$slot" "log stays direct" || return 1
+)
+run_test test_group_msg_words
+run_test test_group_msg_task
+run_test test_group_msg_stdin
+run_test test_group_msg_reply
+run_test test_group_mail_read
+run_test test_group_mail_bound
+run_test test_group_msg_log
 
 report_results
