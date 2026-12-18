@@ -4854,7 +4854,7 @@ _sandbox_unchanged() {
 
 _local_form() {
     local expected=0 rc=0
-    CS_GROUP_LAUNCH= "$CS_BIN" "$@" >/dev/null 2>&1 || expected=$?
+    CS_GROUP_LAUNCH='' "$CS_BIN" "$@" >/dev/null 2>&1 || expected=$?
     _sandbox_snapshot > "$TEST_TMPDIR/before"
     "$BASH" "$TEST_TMPDIR/probed" "$@" >/dev/null 2>&1 || rc=$?
     assert_eq "$expected" "$rc" "local $*" && assert_not_exists "$TEST_TMPDIR/probe" "no probe for $*" &&
@@ -4902,7 +4902,7 @@ test_group_refuse_control() { _sandbox_refuses "-group a?b?" -group $'a\nb\t'; }
 test_group_terminal_list() (
     _coordinator && chmod 755 "$launch_dir" || return 1
     local expected out
-    expected=$(CS_GROUP_LAUNCH= "$CS_BIN" -list) && out=$("$CS_BIN" -list) &&
+    expected=$(CS_GROUP_LAUNCH='' "$CS_BIN" -list) && out=$("$CS_BIN" -list) &&
         assert_eq "$expected" "$out" "terminal list"
 )
 run_test test_group_local_forms
@@ -4919,5 +4919,18 @@ run_test test_group_refuse_paths
 run_test test_group_refuse_checkpoint
 run_test test_group_refuse_control
 run_test test_group_terminal_list
+
+_group_skill_receipt() {
+    local token file="$SCRIPT_DIR/../skills/$1/SKILL.md"
+    for token in 'request <operation> queued; its result comes back after this command' \
+        'cs -request-ack <operation>' 'cs -request-status' '`job`' '`output`'; do
+        grep -Fq "$token" "$file" || { echo "  FAIL: /$1 missing $token"; return 1; }
+    done
+}
+
+test_group_skill_receipt() { _group_skill_receipt group; }
+test_job_skill_receipt() { _group_skill_receipt job; }
+run_test test_group_skill_receipt
+run_test test_job_skill_receipt
 
 report_results
