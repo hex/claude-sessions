@@ -4048,4 +4048,59 @@ test_group_worker_action() (
 )
 run_test test_group_worker_action
 
+_drain() { "$BASH" "$CS_BIN" -group-requests studio "$CS_GROUP_LAUNCH"; }
+
+_group_refusal() {
+    local expected="$1" out rc=0
+    shift
+    out=$("$@" 2>&1) || rc=$?
+    assert_eq "$expected" "$out" "group refusal" || return 1
+    assert_eq 1 "$rc" "refusal exit" || return 1
+}
+
+_stage_group() {
+    source "$SCRIPT_DIR/../lib/54-requests.sh"
+    mkdir -p "$slot" || return 1
+    _group_codec submit "$@" >/dev/null
+}
+
+test_group_superseded() (
+    _coordinator || return 1
+    _stage_group list || return 1
+    CS_GROUP_LAUNCH=fedcba9876543210fedcba9876543210
+    _group_refusal "studio request $CS_GROUP_LAUNCH.1: superseded launch" _drain || return 1
+    assert_not_exists "$journal" "no stale journal" || return 1
+)
+
+test_group_drain_wrong_action() (
+    _coordinator || return 1
+    mkdir "$slot"
+    echo '{"action":"commit"}' > "$slot/$op"
+    _group_refusal "$op: unsupported action \"commit\"" _drain || return 1
+    assert_not_exists "$journal/$op" "no worker operation" || return 1
+)
+
+_lock_group_op() {
+    exec 7< "$journal/$op"
+    perl -e 'open my $d,"<&=7" or die; flock $d,6 or die'
+}
+
+test_group_drain_lock() (
+    _coordinator || return 1
+    _stage_group list || return 1
+    mkdir -p "$journal/$op" || return 1
+    _lock_group_op || return 1
+    _group_refusal pending _drain 7<&- || return 1
+    assert_not_exists "$journal/$op/request" "no acceptance while locked" || return 1
+    assert_not_exists "$journal/$op/receipt" "no locked receipt" || return 1
+    exec 7<&-
+    _drain | jq -e '.exit==0 and (.output|startswith("game"))' >/dev/null || return 1
+    assert_file_exists "$journal/$op/receipt" "group journal" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.checkouts/.operations" "no worker journal" || return 1
+)
+
+run_test test_group_superseded
+run_test test_group_drain_wrong_action
+run_test test_group_drain_lock
+
 report_results
