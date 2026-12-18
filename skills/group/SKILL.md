@@ -22,14 +22,18 @@ reaches the user, not you.
 Run every command below in this session. `cs -group` reads the group's
 name from the session it runs in.
 
-When this group's claude runs in the sandbox, a command that changes the group prints
+In the sandbox, receipt commands run directly. The sandbox refuses
+`cs <group> --panes` and `cs <member> --resume`. Run those from a terminal.
+Adding a member with `--consent yes` requires the user's approval outside
+the sandbox. Every other cs command in this skill queues a request,
+including `cs -group list --porcelain`, and prints
 `request <operation> queued; its result comes back after this command`.
 The receipt arrives after the command. Its `job` field holds the job's id
 and its `output` field holds the command's output. If a sub-agent ran the
 command, the receipt went to that sub-agent. Read it with `cs -request-status`.
 Relay any refusal or uncertain operation to the user word for word.
 Acknowledge the receipt with `cs -request-ack <operation>` before the next
-command that changes the group.
+queued command. When asked to relay what cs printed, use the receipt’s `output`.
 
 ## /group add <member>
 
@@ -41,7 +45,8 @@ command that changes the group.
    the answer is a convention the group keeps, not a lock: a session that
    ignores it can still write the file that holds it.
 2. Run `cs -group add <member> --consent no`, or `--consent yes` only
-   when the user picked "Yes".
+   when the user picked "Yes". In the sandbox, relay the approval command
+   to the user to run from a terminal.
 3. Relay what cs printed. When cs refuses, relay its message word for word:
    a member must be a base session that exists, has no vault, has no
    members of its own and is not this session. To change a member's answer,
@@ -71,7 +76,8 @@ a group with no pane in tmux, which cs says to open with
 
 ## /group list
 
-Run `cs -group list --porcelain`. Each line holds four fields separated by
+Run `cs -group list --porcelain`. In the sandbox, read the porcelain lines
+from the receipt's `output` field. Each line holds four fields separated by
 the unit separator (`\037`): the member, `yes` or `no` for its consent,
 `attached` or `not attached: <why>`, and its live state: `busy`,
 `waiting` or `idle` as Claude Code reports the member's claude, `running`
