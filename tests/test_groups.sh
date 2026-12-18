@@ -4598,4 +4598,45 @@ test_group_bad_mail_progress() (
 run_test test_group_large_mail_progress
 run_test test_group_bad_mail_progress
 
+_fail_done_append() (
+    _load_runner || exit 1
+    # Retain the real effects and deny only the write that follows them.
+    eval "$(declare -f _mail_send | sed '1s/_mail_send/_deliver_mail/')"
+    eval "$(declare -f _cs_tmux_window | sed '1s/_cs_tmux_window/_make_window/')"
+    _mail_send() { _deliver_mail "$@" && chmod 444 "$_GROUP_STEPS"; }
+    _cs_tmux_window() { _make_window "$@" && chmod 444 "$_GROUP_STEPS"; }
+    _group_request_run studio "$CS_GROUP_LAUNCH"
+)
+
+_unrecorded_send() (
+    _send_fixture "$1" || return 1
+    _in_group studio job-send "$send_id" >/dev/null || return 1
+    local runner
+    for runner in _fail_done_append _drain; do
+        _group_refusal "uncertain operation $op requires review" "$runner" || return 1
+        assert_not_exists "$journal/$op/receipt" "no $1 receipt" || return 1
+        assert_eq "begun $1" "$(cat "$journal/$op/steps")" "missing done $1" || return 1
+        if [ "$1" = mail ]; then
+            jq -es 'length==1' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null || return 1
+        else
+            assert_eq 1 "$(grep -c '^new-window ' "$FAKE_TMUX_DIR/log")" "one window despite append failure" || return 1
+        fi
+    done
+    chmod 600 "$journal/$op/steps"
+)
+
+test_group_unrecorded_mail() { _unrecorded_send mail; }
+test_group_unrecorded_window() { _unrecorded_send window; }
+test_group_invalid_mail_detail() (
+    _send_fixture mail || return 1
+    _in_group studio job-send "$send_id" >/dev/null || return 1
+    _check_stop "after done mail" || return 1
+    printf 'begun mail\ndone mail 17\n' > "$journal/$op/steps"
+    _group_refusal "uncertain operation $op requires review" _drain || return 1
+    assert_not_exists "$journal/$op/receipt" "no invalid detail receipt" || return 1
+)
+run_test test_group_unrecorded_mail
+run_test test_group_unrecorded_window
+run_test test_group_invalid_mail_detail
+
 report_results
