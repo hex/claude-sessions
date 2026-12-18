@@ -4289,4 +4289,16 @@ test_group_direct_message() (
 )
 run_test test_group_direct_message
 
+test_group_probe_under_sandbox_exec() (
+    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 0
+    _coordinator || return 1
+    chmod 755 "$launch_dir"
+    printf '(version 1)(allow default)(deny file-write* (subpath "%s"))\n' "$launch_dir" > "$TEST_TMPDIR/group.sb"
+    /usr/bin/sandbox-exec -f "$TEST_TMPDIR/group.sb" "$BASH" "$CS_BIN" -msg game hi >/dev/null || return 1
+    assert_eq "$op" "$(ls -A "$slot")" "one sandbox request" || return 1
+    jq -e '.verb=="msg" and .fields.to=="game" and .fields.body=="hi"' "$slot/$op" >/dev/null || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/game/.cs/local/mail" "mail awaits drain" || return 1
+)
+run_test test_group_probe_under_sandbox_exec
+
 report_results
