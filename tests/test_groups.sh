@@ -4144,10 +4144,7 @@ test_group_request_retry_new() (
 run_test test_group_request_new
 run_test test_group_request_retry_new
 
-_coordinator_submit() {
-    local id="$CS_GROUP_LAUNCH.$1" out rc=0
-    shift
-    find "$CS_SESSIONS_ROOT" "$HOME" | sort > "$TEST_TMPDIR/before"
+_submit_guard() {
     local guard="$TEST_TMPDIR/guard"
     mkdir -p "$guard" || return 1
     cat > "$guard/ps" <<'STUB'
@@ -4157,6 +4154,14 @@ exit 1
 STUB
     chmod +x "$guard/ps" || return 1
     cp "$guard/ps" "$guard/tmux" || return 1
+}
+
+_coordinator_submit() {
+    local id="$CS_GROUP_LAUNCH.$1" out rc=0
+    shift
+    find "$CS_SESSIONS_ROOT" "$HOME" | sort > "$TEST_TMPDIR/before"
+    local guard="$TEST_TMPDIR/guard"
+    _submit_guard || return 1
     out=$(PATH="$guard:$PATH" CS_PS_BIN="$guard/ps" CS_TMUX_BIN="$guard/tmux" \
         CS_SUBMIT_SENTINEL="$guard/called" "$@" 2>&1) || rc=$?
     assert_not_exists "$guard/called" "submission never calls ps or tmux" || return 1
@@ -4827,5 +4832,92 @@ run_test test_group_hook_pending
 run_test test_group_hook_write
 run_test test_group_hook_refusal
 run_test test_group_hook_uncertain
+
+_sandbox_snapshot() {
+    find "$CS_SESSIONS_ROOT" "$HOME" -exec perl -e 'for (@ARGV) { print "$_ ", (lstat $_)[7], "\n" }' {} + | sort
+}
+
+_sandbox_fixture() {
+    _coordinator && _submit_guard || return 1
+    local guard="$TEST_TMPDIR/guard"
+    export PATH="$guard:$PATH" CS_PS_BIN="$guard/ps" CS_TMUX_BIN="$guard/tmux" CS_SUBMIT_SENTINEL="$guard/called"
+    export CS_ACTOR=studio
+    mkdir -p "$CLAUDE_SESSION_META_DIR/memory"
+    echo hello > "$CLAUDE_SESSION_META_DIR/memory/narrative.studio.md"
+}
+
+_sandbox_unchanged() {
+    assert_not_exists "$CS_SUBMIT_SENTINEL" "no ps or tmux for $*" || return 1
+    _sandbox_snapshot > "$TEST_TMPDIR/after"
+    diff "$TEST_TMPDIR/before" "$TEST_TMPDIR/after"
+}
+
+_local_form() {
+    local expected=0 rc=0
+    CS_GROUP_LAUNCH= "$CS_BIN" "$@" >/dev/null 2>&1 || expected=$?
+    _sandbox_snapshot > "$TEST_TMPDIR/before"
+    "$BASH" "$TEST_TMPDIR/probed" "$@" >/dev/null 2>&1 || rc=$?
+    assert_eq "$expected" "$rc" "local $*" && assert_not_exists "$TEST_TMPDIR/probe" "no probe for $*" &&
+        _sandbox_unchanged "$@"
+}
+
+test_group_local_forms() (
+    _sandbox_fixture || return 1
+    sed '/^_group_request_sandboxed() {/a\
+    : > "$TEST_TMPDIR/probe"
+' "$CS_BIN" > "$TEST_TMPDIR/probed" || return 1
+    export TEST_TMPDIR
+    local flag
+    for flag in -h -help --help -v -version --version -whoami -conversations; do _local_form "$flag" || return 1; done
+    _local_form -vet-session "$CLAUDE_SESSION_DIR" && _local_form -search hello &&
+        _local_form -narrative rotate && _local_form -group jobs &&
+        _local_form -msg log && _local_form -msg thread &&
+        _local_form -queue list && _local_form -queue log &&
+        _local_form -config list && _local_form -config get CS_STATUSLINE_LAYOUT &&
+        _local_form -msg --help && _local_form -group -help && _local_form -spawn -h
+)
+
+_sandbox_refuses() (
+    _sandbox_fixture || return 1
+    local words="$1"
+    shift
+    _sandbox_snapshot > "$TEST_TMPDIR/before"
+    _group_refusal "cs${words:+ $words} writes outside studio's sandbox; run it from a terminal" "$CS_BIN" "$@" </dev/null &&
+        _sandbox_unchanged "$@"
+)
+
+test_group_refuse_bare() { _sandbox_refuses ""; }
+test_group_refuse_session() { _sandbox_refuses game game; }
+test_group_refuse_session_mail() { _sandbox_refuses game game -msg hello; }
+test_group_refuse_list() { _sandbox_refuses -list -list; }
+test_group_refuse_rm() { _sandbox_refuses -rm -rm game; }
+test_group_refuse_config() { _sandbox_refuses "-config set" -config set CS_QUEUE_MAX_CTX 55; }
+test_group_refuse_queue() { _sandbox_refuses "-queue accept" -queue accept 1; }
+test_group_refuse_who() { _sandbox_refuses -who -who; }
+test_group_refuse_history() { _sandbox_refuses -session-history-dirs -session-history-dirs; }
+test_group_refuse_paths() { _sandbox_refuses -commit-paths -commit-paths --job studio/x; }
+test_group_refuse_checkpoint() { _sandbox_refuses -checkpoint -checkpoint; }
+test_group_refuse_control() { _sandbox_refuses "-group a?b?" -group $'a\nb\t'; }
+
+test_group_terminal_list() (
+    _coordinator && chmod 755 "$launch_dir" || return 1
+    local expected out
+    expected=$(CS_GROUP_LAUNCH= "$CS_BIN" -list) && out=$("$CS_BIN" -list) &&
+        assert_eq "$expected" "$out" "terminal list"
+)
+run_test test_group_local_forms
+run_test test_group_refuse_bare
+run_test test_group_refuse_session
+run_test test_group_refuse_session_mail
+run_test test_group_refuse_list
+run_test test_group_refuse_rm
+run_test test_group_refuse_config
+run_test test_group_refuse_queue
+run_test test_group_refuse_who
+run_test test_group_refuse_history
+run_test test_group_refuse_paths
+run_test test_group_refuse_checkpoint
+run_test test_group_refuse_control
+run_test test_group_terminal_list
 
 report_results
