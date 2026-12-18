@@ -1451,7 +1451,11 @@ _group_request_run() (
     fi
     _group_request_intent || exit 1
     export CLAUDE_SESSION_NAME="$group" CLAUDE_SESSION_DIR="$top" CLAUDE_SESSION_META_DIR="$top/.cs"
-    _group_request_execute > "$dir/out" 2> "$dir/err" || rc=$?
+    # Reading moves the listed files to cur/. A second read would replace
+    # their listing with an empty inbox or newly arrived mail.
+    if [ "$verb" != mail-read ] || [ -z "$replay" ] || [ ! -s "$dir/out" ]; then
+        _group_request_execute > "$dir/out" 2> "$dir/err" || rc=$?
+    fi
     [ "$rc" -lt 128 ] || exit "$rc"
     if [ -s "$dir/steps" ] && ! _group_step_complete "$verb" "$(<"$dir/steps")"; then
         _group_uncertain "$id"
