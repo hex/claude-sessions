@@ -4639,4 +4639,18 @@ run_test test_group_unrecorded_mail
 run_test test_group_unrecorded_window
 run_test test_group_invalid_mail_detail
 
+test_group_read_replay() (
+    _coordinator && _mail_studio paint || return 1
+    "$CS_BIN" -msg >/dev/null || return 1
+    local rc=0 first
+    _interrupt_group_mail || rc=$?
+    assert_eq 143 "$rc" "stop between move and receipt" || return 1
+    assert_not_exists "$journal/$op/receipt" "no receipt yet" || return 1
+    assert_eq "" "$(ls -A "$CLAUDE_SESSION_META_DIR/local/mail/new")" "mail moved" || return 1
+    first=$(cat "$journal/$op/out") || return 1
+    grep -q paint "$journal/$op/out" || return 1
+    assert_eq "$first" "$(_drain | jq -er 'select(.exit==0) | .output')" "replay preserves first listing" || return 1
+)
+run_test test_group_read_replay
+
 report_results
