@@ -4726,4 +4726,106 @@ run_test test_group_spawn_window_replay
 run_test test_group_open_pane_replay
 run_test test_group_spawn_payload
 
+_group_hook() {
+    local empty='{}'
+    PATH="${hook_bin:-$SCRIPT_DIR/../bin}:$PATH" "$BASH" "$SCRIPT_DIR/../hooks/fence-guard.sh" \
+        "group-$1" "$CS_SESSIONS_ROOT" studio "$CS_GROUP_LAUNCH" <<< "${2:-$empty}"
+}
+
+_hook_silent() {
+    local out rc=0
+    out=$(_group_hook "$2" "${3-}" 2>&1) || rc=$?
+    assert_eq "$1" "$rc" "$2 status" && assert_eq "" "$out" "$2 silent"
+}
+
+_hook_stub() {
+    hook_bin="$TEST_TMPDIR/hook"
+    mkdir "$hook_bin" || return 1
+    printf '#!/bin/sh\n: > "$0.called"\n' > "$hook_bin/cs"
+    chmod +x "$hook_bin/cs"
+}
+
+test_group_hook_idle() (
+    _coordinator && _hook_stub || return 1
+    mkdir "$slot" && touch "$slot/fedcba9876543210fedcba9876543210.1" || return 1
+    local mode
+    for mode in post failure stop; do _hook_silent 0 "$mode" || return 1; done
+    assert_not_exists "$hook_bin/cs.called" "idle callback starts no cs"
+)
+
+test_group_hook_link() (
+    _coordinator && _hook_stub || return 1
+    ln -s "$TEST_TMPDIR" "$slot" || return 1
+    local mode
+    for mode in post failure stop; do _hook_silent 1 "$mode" || return 1; done
+    assert_not_exists "$hook_bin/cs.called" "linked slot starts no cs"
+)
+
+test_group_hook_arguments() (
+    local out rc=0
+    out=$("$BASH" "$SCRIPT_DIR/../hooks/fence-guard.sh" group-post "$CS_SESSIONS_ROOT" studio 2>&1) || rc=$?
+    assert_eq 2 "$rc" "missing nonce" && assert_eq "fence guard: invalid callback arguments" "$out" "argument diagnostic"
+)
+
+_hook_text() {
+    printf 'cs request %s: %s\nAcknowledge it with cs -request-ack %s; until then cs refuses the next request.' \
+        "$op" "$("$CS_BIN" -request-status "$op")" "$op"
+}
+
+_hook_mail() (
+    _coordinator || return 1
+    "$CS_BIN" -msg game hi >/dev/null || return 1
+    local out
+    out=$(_group_hook "$1") || { echo "  FAIL: $1 callback"; return 1; }
+    assert_eq "$2" "$(jq -r .hookSpecificOutput.hookEventName <<< "$out")" "mail event" || return 1
+    assert_eq "$(_hook_text)" "$(jq -r .hookSpecificOutput.additionalContext <<< "$out")" "mail receipt" || return 1
+    local twice
+    for twice in no yes; do
+        if [ "$twice" = yes ]; then _hook_silent 0 stop || return 1; fi
+        jq -es 'length==1 and .[0].body=="hi"' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null || return 1
+    done
+    "$CS_BIN" -request-ack "$op" >/dev/null && _hook_silent 0 post && assert_not_exists "$slot/$op" "ack drained"
+)
+test_group_hook_post() { _hook_mail post PostToolUse; }
+test_group_hook_failure() { _hook_mail failure PostToolUseFailure; }
+
+test_group_hook_pending() (
+    _coordinator && _stage_group list && mkdir -p "$journal/$op" && _lock_group_op || return 1
+    _hook_silent 0 post 7<&- && _hook_silent 0 stop 7<&-
+)
+
+test_group_hook_write() (
+    _coordinator && mkdir "$slot" || return 1
+    printf '{"action":"group","fields":{},"launch":"%s","sequence":1,"verb":"list","version":1}' "$CS_GROUP_LAUNCH" > "$slot/$op"
+    _hook_silent 0 stop && assert_file_exists "$journal/$op/receipt" "stop drained direct write"
+)
+
+test_group_hook_refusal() (
+    _coordinator && _in_group studio job-send paint >/dev/null || return 1
+    local out expected
+    out=$(_group_hook post) || { echo "  FAIL: refused post callback"; return 1; }
+    expected=$(_hook_text)
+    assert_eq "$expected" "$(jq -r .hookSpecificOutput.additionalContext <<< "$out")" "refusal receipt" || return 1
+    assert_eq "$expected" "$(_group_hook stop | jq -r 'select(.decision=="block").reason')" "stop blocks" || return 1
+    _hook_silent 0 stop '{"stop_hook_active":true}'
+)
+
+test_group_hook_uncertain() (
+    _coordinator && "$CS_BIN" -msg game hi >/dev/null || return 1
+    local rc=0
+    _interrupt_group_mail || rc=$?
+    assert_eq 143 "$rc" "interrupt" || return 1
+    assert_eq "{\"state\":\"refused\",\"diagnostic\":\"uncertain operation $op requires review; type: !cs -group reconcile $op\"}" \
+        "$(_group_hook post | jq -r .hookSpecificOutput.additionalContext)" "uncertain diagnostic"
+)
+run_test test_group_hook_idle
+run_test test_group_hook_link
+run_test test_group_hook_arguments
+run_test test_group_hook_post
+run_test test_group_hook_failure
+run_test test_group_hook_pending
+run_test test_group_hook_write
+run_test test_group_hook_refusal
+run_test test_group_hook_uncertain
+
 report_results
