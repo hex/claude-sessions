@@ -118,6 +118,36 @@ _request_codec() {
         die "invalid slot\n" unless $mode =~ /\A(?:cleanup|verify|progress)\z/ || (-d $slot && realpath($slot) eq $slot);
         my $dest="$slot/$id";
         my %r=(version=>1,launch=>$launch,generation=>$gen,sequence=>0+$seq,action=>$action);
+        delete $r{generation} if $action eq "group";
+        # Both directions use the same schema. The caller supplies the launch
+        # and sequence, so a canonical comparison also binds the slot name.
+        sub group_fields {
+            my ($verb,$f)=@_;
+            my %schema=(
+                "job-new"=>[qw(member mode writes self fenced brief)],
+                "job-close"=>[qw(id as)], add=>[qw(member consent)],
+                rm=>["member"], list=>[], msg=>[qw(to kind body)]
+            );
+            my $bad="invalid group request\n";
+            die $bad unless defined $verb && !ref($verb) && $schema{$verb} &&
+                ref($f) eq "HASH" && keys(%$f)==@{$schema{$verb}};
+            my $string=sub { defined $_[0] && !ref($_[0]) &&
+                $json->encode($_[0]) =~ /^"/ && $_[0] !~ /\0/ };
+            for my $k (@{$schema{$verb}}) {
+                my $v=$f->{$k};
+                if ($k eq "writes") {
+                    die $bad unless ref($v) eq "ARRAY" && !grep { !$string->($_) } @$v;
+                } elsif ($k eq "self" || $k eq "fenced") {
+                    die $bad unless JSON::PP::is_bool($v);
+                } else {
+                    die $bad unless $string->($v);
+                    die $bad if $k eq "consent" && $v ne "no";
+                    die $bad if $k eq "body" && length(encode("UTF-8",$v))>8192;
+                    die $bad if $k eq "brief" && length(encode("UTF-8",$v))>65536;
+                }
+            }
+            @r{qw(verb fields)}=($verb,$f);
+        }
         sub snapshot {
             my ($ref,$oid,$verb)=@_;
             die "invalid snapshot identity\n" unless
@@ -488,9 +518,15 @@ _request_codec() {
             my $op="$journal/$id";
             {
                 my $in=eval { $json->decode($bytes) };
-                reject("invalid request JSON\n") unless ref($in) eq "HASH";
-                reject("foreign request\n") unless $in->{job} eq $job;
-                if (($in->{action} // "") eq "report") {
+                if ($action eq "group") {
+                    die "invalid request JSON\n" unless ref($in) eq "HASH";
+                    group_fields(@$in{qw(verb fields)});
+                    die "invalid group request\n" unless $json->encode(\%r) eq $bytes;
+                } elsif (ref($in) ne "HASH") {
+                    reject("invalid request JSON\n");
+                } elsif (($in->{job} // "") ne $job) {
+                    reject("foreign request\n");
+                } elsif (($in->{action} // "") eq "report") {
                     @r{qw(action job message)}=("report",$job,$in->{message});
                     die "invalid report\n" unless defined $r{message} && !ref($r{message}) &&
                         $json->encode($r{message}) =~ /^"/ && length($r{message}) &&
@@ -538,7 +574,35 @@ _request_codec() {
             print "$id\n";
             exit;
         }
-        if ($action eq "report") {
+        if ($action eq "group") {
+            my $verb=shift @args;
+            my %f;
+            if ($verb eq "job-new") {
+                my $file=shift @args;
+                open my $fh,"<",$file or die "cannot read brief\n";
+                my $buf="";
+                while (length($buf)<=65536) {
+                    my $n=sysread $fh,$buf,65537-length($buf),length($buf);
+                    die "cannot read brief\n" unless defined $n;
+                    last unless $n;
+                }
+                die "brief exceeds 65536 bytes\n" if length($buf)>65536;
+                $f{brief}=eval { decode("UTF-8",$buf,FB_CROAK) };
+                die "brief is not UTF-8\n" unless defined $f{brief};
+            }
+            @args=map { decode("UTF-8",$_,FB_CROAK) } @args;
+            if ($verb eq "job-new") {
+                @f{qw(member mode)}=splice(@args,0,2);
+                for (qw(self fenced)) {
+                    $f{$_}=shift(@args) eq "yes" ? JSON::PP::true : JSON::PP::false;
+                }
+                $f{writes}=\@args;
+            } elsif ($verb eq "job-close") { @f{qw(id as)}=@args }
+            elsif ($verb eq "add") { @f{qw(member consent)}=@args }
+            elsif ($verb eq "rm") { $f{member}=$args[0] }
+            elsif ($verb eq "msg") { @f{qw(to kind body)}=@args }
+            group_fields($verb,\%f);
+        } elsif ($action eq "report") {
             die "invalid report arguments\n" unless @args==2 && length($args[1]) && length($args[1]) <= 2048;
             @r{qw(job message)}=map { decode("UTF-8",$_,FB_CROAK) } @args;
         } elsif ($action eq "recover") {
