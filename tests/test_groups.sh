@@ -4252,4 +4252,31 @@ test_group_reconcile_lock() (
 run_test test_group_reconcile
 run_test test_group_reconcile_lock
 
+_retry_close() (
+    _coordinator || return 1
+    local id claim rc=0 receipt
+    chmod 755 "$launch_dir"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$CS_SESSIONS_ROOT/game")
+    chmod 555 "$launch_dir"
+    _in_group studio job-close "$id" --as abandoned >/dev/null || return 1
+    (
+        _load_runner || exit 1
+        if [ "$1" = release ]; then _job_close_release_all() { exit 143; }
+        else _group_request_finish() { exit 143; }; fi
+        _group_request_run studio "$CS_GROUP_LAUNCH"
+    ) || rc=$?
+    assert_eq 143 "$rc" "stop before $1" || return 1
+    assert_file_exists "$CLAUDE_SESSION_META_DIR/local/jobs/$id/outcome" "outcome before retry" || return 1
+    if [ "$1" = release ]; then assert_file_exists "$claim/claim" "claim still held" || return 1; fi
+    receipt=$(_drain) || return 1
+    assert_eq 0 "$(jq -r .exit <<< "$receipt")" "retry close before $1" || return 1
+    assert_eq "$id" "$(jq -r .job <<< "$receipt")" "closed job" || return 1
+    assert_not_exists "$claim" "release finished" || return 1
+)
+test_group_close_release() { _retry_close release; }
+test_group_close_receipt() { _retry_close receipt; }
+run_test test_group_close_release
+run_test test_group_close_receipt
+
 report_results
