@@ -1290,7 +1290,11 @@ _group_request_execute() (
             while IFS= read -r -d '' arg; do argv+=("$arg"); done < "$dir/args"
             _GROUP_GIVEN_JOB="$job" run_group job-new "${argv[@]}" --brief "$dir/brief.md" ;;
         job-close)
-            local outcome
+            local outcome claims_rc=0
+            if [ -n "$replay" ] && _job_id_ok "$job" && _job_closed "$top/.cs/local/jobs/$job"; then
+                _claim_naming_job "$group" "$job" >/dev/null || claims_rc=$?
+                [ "$claims_rc" != 1 ] || exit 0
+            fi
             outcome=$(jq -er .fields.as "$dir/request") || exit 1
             run_group job-close "$job" --as "$outcome" ;;
         list) run_group list --porcelain ;;
