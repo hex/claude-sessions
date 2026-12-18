@@ -259,6 +259,10 @@ working files.
 
 ## Machine-local files (`.cs/local/`, gitignored)
 
+A sandboxed group keeps its request slot in `.cs/group-requests/`.
+Git ignores this machine-local directory. Never commit it. The session
+refuses to open if the slot is a symlink or Git tracks a file inside it.
+
 An [encrypted session](#encrypted-sessions) keeps the content files among these
 in `.cs/private/` instead.
 Tools may keep files in `.cs/local`, where the open checks direct links and links inside cs's directories but skips deeper links in other folders.

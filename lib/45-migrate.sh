@@ -140,7 +140,7 @@ _refuse_links_out_of_session() {  # dir
 # check below while the link resolves to it on disk.
 cs_assert_local_untracked() {
     local dir="$1" sub tracked
-    for sub in .cs .cs/local; do
+    for sub in .cs .cs/local .cs/group-requests; do
         [ -L "$dir/$sub" ] || continue
         error "$sub is a symlink to $(_cs_plain_name "$(readlink "$dir/$sub")" 160) (cs state must be a real directory inside the session). Delete .cs/local/pre-open unless you wrote it, replace the link with the directory, then reopen."
     done
@@ -153,6 +153,7 @@ cs_assert_local_untracked() {
     # about .cs/local before its links out are let through, so when git
     # cannot answer, git's own error is the one shown.
     ! tracked=$(cs_tracked_files_notice "$dir/.cs/local" "$dir") || error "$tracked"
+    ! tracked=$(cs_tracked_files_notice "$dir/.cs/group-requests" "$dir") || error "$tracked"
     _refuse_links_out_of_session "$dir"
     # .cs/private takes .cs/local's place for the queue, the mailbox and the
     # rotation marker (cs_private_dir), so nothing in it may come from git

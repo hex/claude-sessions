@@ -13,6 +13,9 @@ create_session_gitignore() {
 # Per-actor local state (never shared)
 .cs/local/
 
+# A sandboxed group's requests (machine-local)
+.cs/group-requests/
+
 # The session's locks, by name as well as by *.lock: the rules
 # ensure_cs_gitignore_entries looks for
 .cs/session.lock
@@ -94,6 +97,7 @@ ensure_cs_gitignore_entries() {
     local entries
     entries=$(cat << 'ENTRIES'
 .cs/local/
+.cs/group-requests/
 .cs/private/
 .cs/archives/
 .cs/vault-mnt/
