@@ -920,6 +920,7 @@ _job_publish_fenced() (  # key, top, group, id, member, writes...
 _job_send() {  # id
     local id="${1:-}" jobdir state rc=0 folder writer wrc=0 spawn="" held="" rec key top token
     [ $# -eq 1 ] && _job_id_ok "$id" || error "Usage: cs -group job-send <id>"
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit job-send "$id"; return; fi
     _job_record "$_GROUP_DIR" "$id" || error "cs -group job-send: $_GROUP_NAME has no job $id"
     jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
     state=$(_job_state "$_GROUP_DIR" "$id") || rc=$?
@@ -997,12 +998,14 @@ _job_send() {  # id
         _job_send_unpublish "$held" "$folder" "$key" "$id" "$generation"
         error "cs -group job-send: cs cannot write $jobdir/sent; job $id is not sent"
     fi
-    if ! ( _SPAWN_GIVEN_TOKEN="$token"
+    ( _SPAWN_GIVEN_TOKEN="$token"
            export CLAUDE_SESSION_NAME="$_GROUP_NAME"
-           run_spawn "$_JOB_MEMBER" --job "$id" --brief "$jobdir/brief.md" ); then
+           run_spawn "$_JOB_MEMBER" --job "$id" --brief "$jobdir/brief.md" ) || {
+        rc=$?
+        if [ -n "${_GROUP_STEPS:-}" ] && [ "$rc" -ge 128 ]; then exit "$rc"; fi
         _job_send_unpublish "$held" "$folder" "$key" "$id" "$generation"
         error "cs -group job-send: the spawn of $_JOB_MEMBER failed; job $id is not taken, and job-send $id sends it again"
-    fi
+    }
     info "$_GROUP_NAME: job $id sent to $_JOB_MEMBER by spawn."
     _job_send_address "$_JOB_MEMBER"
 }
