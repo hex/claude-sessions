@@ -4315,4 +4315,83 @@ test_group_steps() (
 )
 run_test test_group_steps
 
+_request_tmux() {
+    # Force the existing-session path so the log names the window creation.
+    sed '/^case "\$1" in$/a\
+    new-session) exit 1 ;;\
+    list-panes) echo "%1 studio"; exit 0 ;;
+' "$CS_TMUX_BIN" > "$TEST_TMPDIR/request-tmux" || return 1
+    chmod +x "$TEST_TMPDIR/request-tmux" || return 1
+    export CS_TMUX_BIN="$TEST_TMPDIR/request-tmux"
+}
+
+_send_fixture() {
+    _coordinator || return 1
+    chmod 755 "$launch_dir"
+    if [ "$1" = window ]; then
+        _request_tmux || return 1
+        _in_group studio rm game >/dev/null || return 1
+        _in_group studio add game --consent yes >/dev/null || return 1
+    fi
+    echo paint > "$TEST_TMPDIR/brief.md"
+    send_id=$(_in_group studio job-new --member game --mode write --brief "$TEST_TMPDIR/brief.md") || return 1
+    chmod 555 "$launch_dir"
+}
+
+_stop_step() (
+    local stop="$1"
+    _load_runner || exit 1
+    _group_step() {
+        [ "$1 $2" != "$stop" ] || exit 143
+        printf '%s %s%s\n' "$1" "$2" "${3:+ $3}" >> "$_GROUP_STEPS" || exit 1
+        [ "after $1 $2" != "$stop" ] || exit 143
+    }
+    _group_request_run studio "$CS_GROUP_LAUNCH"
+)
+
+_check_stop() {
+    local rc=0
+    _stop_step "$1" || rc=$?
+    assert_eq 143 "$rc" "interrupted $1" || return 1
+    assert_not_exists "$journal/$op/receipt" "no interrupted receipt" || return 1
+}
+
+_check_uncertain() {
+    _group_refusal "uncertain operation $op requires review" _drain || return 1
+    chmod 755 "$launch_dir"
+    _in_group studio reconcile "$op" | jq -e '.state=="reviewed-uncertain"' >/dev/null || return 1
+}
+
+test_group_send_request() (
+    _send_fixture mail || return 1
+    _coordinator_submit 1 _in_group studio job-send "$send_id" || return 1
+    assert_eq "$send_id" "$(jq -r .job "$journal/$op/receipt")" "job-send receipt" || return 1
+)
+
+_send_stop() (
+    _send_fixture "$1" || return 1
+    local mid
+    assert_eq "request $op queued; its result comes back after this command" "$(_in_group studio job-send "$send_id")" "submit before $2" || return 1
+    _check_stop "$2" || return 1
+    if [ "$2" = "after done mail" ]; then
+        _drain | jq -e '.exit==0' >/dev/null || return 1
+        mid=$(jq -r .id "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json)
+        assert_eq "mail"$'\t'"$mid" "$(cut -f2- "$CLAUDE_SESSION_META_DIR/local/jobs/$send_id/sent")" "repair sent once" || return 1
+    else
+        _check_uncertain || return 1
+    fi
+    if [ "$1" = mail ]; then
+        jq -es 'length==1' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null
+    else
+        assert_eq 1 "$(grep -c '^new-window ' "$FAKE_TMUX_DIR/log")" "one job window"
+    fi
+)
+test_group_send_mail_begun() { _send_stop mail "done mail"; }
+test_group_send_mail_done() { _send_stop mail "after done mail"; }
+test_group_send_window_begun() { _send_stop window "done window"; }
+run_test test_group_send_request
+run_test test_group_send_mail_begun
+run_test test_group_send_mail_done
+run_test test_group_send_window_begun
+
 report_results
