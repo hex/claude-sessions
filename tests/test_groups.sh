@@ -4006,7 +4006,7 @@ test_group_envelope() (
     cmp "$slot/$op" "$journal/$op/request"
 )
 run_test test_group_envelope
-test_group_bad_verb() { _group_bad_envelope 's/list/open/' 'invalid group request' verb; }
+test_group_bad_verb() { _group_bad_envelope 's/list/jobs/' 'invalid group request' verb; }
 run_test test_group_bad_verb
 test_group_bad_extra() { _group_bad_envelope 's/1}$/1,"x":1}/' 'invalid group request' extra; }
 run_test test_group_bad_extra
@@ -4445,5 +4445,21 @@ run_test test_group_spawn_fields
 run_test test_group_spawn_submit
 run_test test_group_spawn_seed
 run_test test_group_spawn_window
+
+test_group_open_request() (
+    _coordinator && _request_tmux || return 1
+    _coordinator_submit 1 _in_group studio open game || return 1
+    assert_eq 1 "$(grep -c '^split-window ' "$FAKE_TMUX_DIR/log")" "one split" || return 1
+)
+
+test_group_open_interrupted() (
+    _coordinator && _request_tmux || return 1
+    assert_eq "request $op queued; its result comes back after this command" "$(_in_group studio open game)" "queue before pane" || return 1
+    _check_stop "done pane" || return 1
+    _check_uncertain || return 1
+    assert_eq 1 "$(grep -c '^split-window ' "$FAKE_TMUX_DIR/log")" "never repeat split" || return 1
+)
+run_test test_group_open_request
+run_test test_group_open_interrupted
 
 report_results
