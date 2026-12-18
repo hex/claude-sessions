@@ -4232,12 +4232,12 @@ test_group_reconcile() (
     "$CS_BIN" -msg game hi >/dev/null || return 1
     _interrupt_group_mail || rc=$?
     assert_eq 143 "$rc" "stop after mail" || return 1
-    _group_refusal "uncertain operation $first requires review" _drain || return 1
+    _group_refusal "uncertain operation $first requires review; type: !cs -group reconcile $first" _drain || return 1
     jq -es 'length==1 and .[0].body=="hi"' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null || return 1
     CS_GROUP_LAUNCH=fedcba9876543210fedcba9876543210
     echo "$CS_GROUP_LAUNCH" > "$launch_dir/launch"
     _in_group studio list --porcelain >/dev/null || return 1
-    _group_refusal "uncertain operation $first requires review" _drain || return 1
+    _group_refusal "uncertain operation $first requires review; type: !cs -group reconcile $first" _drain || return 1
     assert_not_exists "$journal/$CS_GROUP_LAUNCH.1/intent" "no other intent" || return 1
     _group_refusal "studio: reconcile needs your approval; type: !cs -group reconcile $first" _in_group studio reconcile "$first" || return 1
     assert_not_exists "$journal/$first/receipt" "no sandboxed review" || return 1
@@ -4368,7 +4368,7 @@ _check_stop() {
 }
 
 _check_uncertain() {
-    _group_refusal "uncertain operation $op requires review" _drain || return 1
+    _group_refusal "uncertain operation $op requires review; type: !cs -group reconcile $op" _drain || return 1
     chmod 755 "$launch_dir"
     _in_group studio reconcile "$op" | jq -e '.state=="reviewed-uncertain"' >/dev/null || return 1
 }
@@ -4622,7 +4622,7 @@ _unrecorded_send() (
     _in_group studio job-send "$send_id" >/dev/null || return 1
     local runner
     for runner in _fail_done_append _drain; do
-        _group_refusal "uncertain operation $op requires review" "$runner" || return 1
+        _group_refusal "uncertain operation $op requires review; type: !cs -group reconcile $op" "$runner" || return 1
         assert_not_exists "$journal/$op/receipt" "no $1 receipt" || return 1
         assert_eq "begun $1" "$(cat "$journal/$op/steps")" "missing done $1" || return 1
         if [ "$1" = mail ]; then
@@ -4641,7 +4641,7 @@ test_group_invalid_mail_detail() (
     _in_group studio job-send "$send_id" >/dev/null || return 1
     _check_stop "after done mail" || return 1
     printf 'begun mail\ndone mail 17\n' > "$journal/$op/steps"
-    _group_refusal "uncertain operation $op requires review" _drain || return 1
+    _group_refusal "uncertain operation $op requires review; type: !cs -group reconcile $op" _drain || return 1
     assert_not_exists "$journal/$op/receipt" "no invalid detail receipt" || return 1
 )
 run_test test_group_unrecorded_mail
