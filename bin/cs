@@ -33913,6 +33913,21 @@ cmd_vet_session() {  # session directory
     ! notice=$(cs_files_tracked_notice "$1/.cs" "$1") || error "$notice"
 }
 
+_group_local_command() {
+    case "${1:-}" in
+        -h|-help|--help|-v|-version|--version|-whoami|-vet-session|-search|-conversations|-narrative) return 0 ;;
+        -secrets) return 1 ;;
+        -*) if _is_help_flag "${2:-}"; then return 0; fi ;;
+    esac
+    case "${1:-}" in
+        -group) [ "${2:-}" = jobs ] ;;
+        -msg) [ "${2:-}" = log ] || [ "${2:-}" = thread ] ;;
+        -queue) [ "${2:-}" = list ] || [ "${2:-}" = log ] ;;
+        -config) [ "${2:-}" = list ] || [ "${2:-}" = get ] ;;
+        *) return 1 ;;
+    esac
+}
+
 main() {
     unset _request_current _request_lock _GROUP_GIVEN_JOB _GROUP_STEPS _GROUP_SUBMIT _MAIL_GROUP_LITERAL
     if [ "${1:-}" = -request-status ] && [ "$#" = 2 ]; then
@@ -33924,18 +33939,27 @@ main() {
         _group_request_run "$@"
         return
     fi
-    if [ "${1:-}" = -commit-requests ]; then
-        shift
-        _request_run "$@"
-        return
-    fi
     if [ -n "${CS_FENCE_CLAIM:-}" ]; then
         case "${1:-}" in
             -msg|-commit-paths|-recover|-request-status|-request-ack|-request-resume) _request_cli "$@"; return ;;
         esac
     fi
-    if [ -n "${CS_GROUP_LAUNCH:-}" ] && _group_request_handles "$@" && _group_request_sandboxed; then
-        _group_request_cli "$@"
+    if [ -n "${CS_GROUP_LAUNCH:-}" ] && ! _group_local_command "$@" && _group_request_sandboxed; then
+        if _group_request_handles "$@"; then
+            _group_request_cli "$@"
+            return
+        fi
+        local words="${1:-}"
+        case "$words" in
+            -group|-queue|-config) words="$words${2:+ $2}" ;;
+        esac
+        words=${words//[[:cntrl:]]/?}
+        printf "cs%s writes outside %s's sandbox; run it from a terminal\n" "${words:+ $words}" "$CLAUDE_SESSION_NAME" >&2
+        return 1
+    fi
+    if [ "${1:-}" = -commit-requests ]; then
+        shift
+        _request_run "$@"
         return
     fi
     # This launch's arguments as given, for the relaunch an accepted update
