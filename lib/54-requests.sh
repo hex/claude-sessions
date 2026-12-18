@@ -126,7 +126,7 @@ _request_codec() {
             my %schema=(
                 "job-new"=>[qw(member mode writes self fenced brief)],
                 spawn=>[qw(name tasks brief)], "job-send"=>["id"], "job-close"=>[qw(id as)], add=>[qw(member consent)],
-                open=>["member"], rm=>["member"], list=>[], msg=>[qw(to kind body)]
+                open=>["member"], rm=>["member"], list=>[], "mail-read"=>[], msg=>[qw(to kind reply body)]
             );
             my $bad="invalid group request\n";
             die $bad unless defined $verb && !ref($verb) && $schema{$verb} &&
@@ -146,6 +146,7 @@ _request_codec() {
                     die $bad if $k eq "brief" && length(encode("UTF-8",$v))>65536;
                 }
             }
+            die $bad if $verb eq "msg" && !length($f->{to}) && !length($f->{reply});
             @r{qw(verb fields)}=($verb,$f);
         }
         sub snapshot {
@@ -610,7 +611,7 @@ _request_codec() {
             elsif ($verb eq "job-send") { $f{id}=$args[0] }
             elsif ($verb eq "add") { @f{qw(member consent)}=@args }
             elsif ($verb eq "rm" || $verb eq "open") { $f{member}=$args[0] }
-            elsif ($verb eq "msg") { @f{qw(to kind body)}=@args }
+            elsif ($verb eq "msg") { @f{qw(to kind reply body)}=@args }
             group_fields($verb,\%f);
         } elsif ($action eq "report") {
             die "invalid report arguments\n" unless @args==2 && length($args[1]) && length($args[1]) <= 2048;
@@ -1344,11 +1345,15 @@ _group_request_execute() (
             else
                 _group_rm "$member"
             fi ;;
+        mail-read) _vet_current_session; _mail_read bounded ;;
         msg)
-            local to kind body
-            to=$(jq -er .fields.to "$dir/request") && kind=$(jq -er .fields.kind "$dir/request") &&
-                IFS= read -r -d '' body < <(jq -j '.fields.body,"\u0000"' "$dir/request") || exit 1
-            _MAIL_GROUP_LITERAL=yes _mail_send "$to" -k "$kind" "$body" ;;
+            local value
+            local -a mail_args=()
+            while IFS= read -r -d '' value; do mail_args+=("$value"); done \
+                < <(jq -j '.fields | (.to,.kind,.reply,.body) | .,"\u0000"' "$dir/request")
+            [ "${#mail_args[@]}" = 4 ] || exit 1
+            _vet_current_session
+            _MAIL_GROUP_LITERAL=yes _mail_send "${mail_args[@]}" ;;
         *) exit 1 ;;
     esac
 )
@@ -1444,10 +1449,7 @@ _group_request_handles() {
     case "${1:-}" in
         -spawn|-request-status|-request-resume|-request-ack) return 0 ;;
         -group) case "${2:-}" in job-new|job-close|job-send|open|list|add|rm|reconcile) return 0 ;; esac ;;
-        -msg)
-            case "${2:-}" in ""|log|thread|--reply|-r) return 1 ;; esac
-            [ "$#" = 3 ] || { [ "$#" = 5 ] && { [ "$3" = -k ] || [ "$3" = --kind ]; }; }
-            return ;;
+        -msg) case "${2:-}" in log|thread) return 1 ;; *) return 0 ;; esac ;;
     esac
     return 1
 }
@@ -1488,12 +1490,17 @@ _group_request_cli() {
         -spawn) shift; _group_require_current; run_spawn "$@" ;;
         -group) shift; run_group "$@" ;;
         -msg)
-            local kind=text body="$3"
-            if [ "$#" = 5 ]; then kind="$4"; body="$5"; fi
-            validate_session_ref "$2"
+            shift
+            local kind=text body="" reply_thread="" target="${1:-}"
+            case "$target" in
+                "") _group_submit mail-read; return ;;
+                --reply|-r) target="" ;;
+                *) validate_session_ref "$target"; shift ;;
+            esac
+            _mail_parse "$@"
             case "$kind" in notify|task|text|result) ;; *) error "Unknown kind: $kind (notify|task|text|result)" ;; esac
             [ -n "$body" ] || error "cs -msg needs a non-empty body"
-            _group_submit msg "$2" "$kind" "$body" ;;
+            _group_submit msg "$target" "$kind" "$reply_thread" "$body" ;;
         -request-status)
             if [ -f "$journal/$id/receipt" ]; then _request_status "$journal" "$launch" "$seq"
             elif [ -f "$journal/$id/request" ]; then echo pending
