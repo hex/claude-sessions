@@ -4739,6 +4739,59 @@ test_group_sent_window_replay() { _replay_finished_effect job-send; }
 test_group_spawn_window_replay() { _replay_finished_effect spawn; }
 test_group_open_pane_replay() { _replay_finished_effect open; }
 
+_failed_tmux_request() (
+    local step=window call=new-window count=1 expected out
+    if [ "$1" = job-send ]; then
+        _send_fixture window || return 1
+        _in_group studio job-send "$send_id" >/dev/null || return 1
+        expected="no space for new window
+Error: tmux new-window failed for game
+Error: cs -group job-send: the spawn of game failed; job $send_id is not taken, and job-send $send_id sends it again"
+    else
+        _coordinator && _request_tmux || return 1
+        if [ "$1" = spawn ]; then
+            "$CS_BIN" -spawn game@t --task one >/dev/null || return 1
+            expected="no space for new window
+Error: tmux new-window failed for game@t"
+        else
+            # A full pane gets one retry after tiling.
+            step=pane call=split-window count=2
+            _in_group studio open game >/dev/null || return 1
+            expected="Error: cs -group open: no pane for game: tmux split-window failed: no space for new pane"
+        fi
+    fi
+    sed '/^case "\$1" in$/a\
+    split-window) echo "no space for new pane" >&2; exit 1 ;;\
+    new-window) echo "no space for new window" >&2; exit 1 ;;
+' "$CS_TMUX_BIN" > "$TEST_TMPDIR/full-tmux" || return 1
+    chmod +x "$TEST_TMPDIR/full-tmux" || return 1
+    export CS_TMUX_BIN="$TEST_TMPDIR/full-tmux"
+    case "${2:-}" in
+        before)
+            _check_stop "failed $step" || return 1
+            assert_eq "$expected" "$(cat "$journal/$op/err")" "diagnostic before failure record" || return 1
+            _check_uncertain
+            return ;;
+        after) _check_stop "after failed $step" || return 1 ;;
+    esac
+    out=$(_drain) || { echo "  FAIL: $1 failure needs a receipt"; return 1; }
+    assert_eq 1 "$(jq -r .exit <<< "$out")" "$1 failure exit" || return 1
+    assert_eq "$(printf '%s\n' "$expected" | jq -Rs .)" "$(jq -c .diagnostic <<< "$out")" "$1 diagnostic" || return 1
+    assert_eq "begun $step"$'\n'"failed $step" "$(cat "$journal/$op/steps")" "$1 failed step" || return 1
+    assert_eq "$out" "$(_drain)" "$1 same receipt" || return 1
+    assert_eq "$count" "$(grep -c "^$call " "$FAKE_TMUX_DIR/log")" "$1 no retry on drain"
+)
+test_group_open_failure() { _failed_tmux_request open; }
+test_group_spawn_failure() { _failed_tmux_request spawn; }
+test_group_send_failure() { _failed_tmux_request job-send; }
+test_group_pane_failure_replay() { _failed_tmux_request open after; }
+test_group_pane_failure_interrupted() { _failed_tmux_request open before; }
+run_test test_group_open_failure
+run_test test_group_spawn_failure
+run_test test_group_send_failure
+run_test test_group_pane_failure_replay
+run_test test_group_pane_failure_interrupted
+
 test_group_spawn_payload() (
     _coordinator && _request_tmux || return 1
     local brief="$TEST_TMPDIR/brief.md" seed="$CS_SESSIONS_ROOT/.spawn/game@t.seed"
