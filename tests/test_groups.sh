@@ -4144,4 +4144,69 @@ test_group_request_retry_new() (
 run_test test_group_request_new
 run_test test_group_request_retry_new
 
+_coordinator_submit() {
+    local id="$CS_GROUP_LAUNCH.$1" out rc=0
+    shift
+    find "$CS_SESSIONS_ROOT" "$HOME" | sort > "$TEST_TMPDIR/before"
+    out=$("$@" 2>&1) || rc=$?
+    assert_eq "request $id queued; its result comes back after this command" "$out" "queue $id" || return 1
+    assert_eq 0 "$rc" "submission exit" || return 1
+    find "$CS_SESSIONS_ROOT" "$HOME" | grep -Fxv "$slot/$id" | sort > "$TEST_TMPDIR/after"
+    if [ "$id" = "$op" ]; then
+        grep -Fxv "$slot" "$TEST_TMPDIR/after" > "$TEST_TMPDIR/first"
+        mv "$TEST_TMPDIR/first" "$TEST_TMPDIR/after"
+    fi
+    diff "$TEST_TMPDIR/before" "$TEST_TMPDIR/after" || return 1
+    assert_file_exists "$slot/$id" "only the slot" || return 1
+    _group_refusal "slot occupied" "$CS_BIN" -msg game hi || return 1
+    assert_eq submitted "$("$CS_BIN" -request-status)" "awaiting drain" || return 1
+    out=$(_drain) || return 1
+    assert_eq 0 "$(jq -r .exit <<< "$out")" "completed $out" || return 1
+    assert_eq "$out" "$("$CS_BIN" -request-status "$id")" "receipt lookup" || return 1
+    "$CS_BIN" -request-ack "$id" >/dev/null && _drain || return 1
+    assert_not_exists "$slot/$id" "retired request" || return 1
+}
+
+test_group_submit_sequence() (
+    _coordinator || return 1
+    create_test_session notes >/dev/null || return 1
+    echo paint > "$TEST_TMPDIR/brief.md"
+    _coordinator_submit 1 _in_group studio job-new --member game --mode read --brief "$TEST_TMPDIR/brief.md" || return 1
+    _coordinator_submit 2 "$CS_BIN" -msg game hi || return 1
+    _coordinator_submit 3 _in_group studio add notes --consent no || return 1
+    grep -Fxq notes "$CLAUDE_SESSION_META_DIR/local/group/members" || return 1
+    jq -e '.body=="hi" and .from=="studio"' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null
+)
+
+test_group_submit_consent() (
+    _coordinator || return 1
+    create_test_session notes >/dev/null || return 1
+    _group_refusal "studio: add needs your approval; type: !cs -group add notes --consent yes" _in_group studio add notes --consent yes || return 1
+    assert_eq game "$(cat "$CLAUDE_SESSION_META_DIR/local/group/members")" "unchanged roster" || return 1
+    assert_not_exists "$slot" "no consent request" || return 1
+)
+
+_bad_brief() (
+    _coordinator || return 1
+    perl -e "$1" > "$TEST_TMPDIR/brief.md"
+    _group_refusal "$op: $2" _in_group studio job-new --member game --mode read --brief "$TEST_TMPDIR/brief.md" || return 1
+    assert_not_exists "$journal/$op" "no bad brief" || return 1
+    assert_not_exists "$slot/$op" "no submission" || return 1
+)
+test_group_brief_size() { _bad_brief 'print "x"x65537' 'brief exceeds 65536 bytes'; }
+test_group_brief_utf8() { _bad_brief 'print "\xff"' 'brief is not UTF-8'; }
+
+run_test test_group_submit_sequence
+run_test test_group_submit_consent
+run_test test_group_brief_size
+run_test test_group_brief_utf8
+
+test_group_message_literal() (
+    _coordinator || return 1
+    _stage_group msg game text --reply || return 1
+    assert_eq 0 "$(_drain | jq -r .exit)" "message body stays data" || return 1
+    jq -e '.body=="--reply"' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null
+)
+run_test test_group_message_literal
+
 report_results
