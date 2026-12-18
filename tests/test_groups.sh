@@ -4279,4 +4279,14 @@ test_group_close_receipt() { _retry_close receipt; }
 run_test test_group_close_release
 run_test test_group_close_receipt
 
+test_group_direct_message() (
+    _coordinator || return 1
+    chmod 755 "$launch_dir"
+    "$CS_BIN" -msg game hi >/dev/null || return 1
+    assert_not_exists "$slot" "direct send has no slot" || return 1
+    assert_eq launch "$(ls -A "$launch_dir")" "no leftover probe" || return 1
+    jq -es 'length==1 and .[0].body=="hi"' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null
+)
+run_test test_group_direct_message
+
 report_results
