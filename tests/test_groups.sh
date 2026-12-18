@@ -4209,4 +4209,47 @@ test_group_message_literal() (
 )
 run_test test_group_message_literal
 
+_interrupt_group_mail() (
+    _load_runner || exit 1
+    _group_request_finish() { exit 143; }
+    _group_request_run studio "$CS_GROUP_LAUNCH"
+)
+
+test_group_reconcile() (
+    _coordinator || return 1
+    local rc=0 first="$op" expected receipt
+    "$CS_BIN" -msg game hi >/dev/null || return 1
+    _interrupt_group_mail || rc=$?
+    assert_eq 143 "$rc" "stop after mail" || return 1
+    _group_refusal "uncertain operation $first requires review" _drain || return 1
+    jq -es 'length==1 and .[0].body=="hi"' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null || return 1
+    CS_GROUP_LAUNCH=fedcba9876543210fedcba9876543210
+    echo "$CS_GROUP_LAUNCH" > "$launch_dir/launch"
+    _in_group studio list --porcelain >/dev/null || return 1
+    _group_refusal "uncertain operation $first requires review" _drain || return 1
+    assert_not_exists "$journal/$CS_GROUP_LAUNCH.1/intent" "no other intent" || return 1
+    _group_refusal "studio: reconcile needs your approval; type: !cs -group reconcile $first" _in_group studio reconcile "$first" || return 1
+    assert_not_exists "$journal/$first/receipt" "no sandboxed review" || return 1
+    chmod 755 "$launch_dir"
+    expected=$(jq -cn --arg op "$first" --arg found "$(cat "$journal/$first/intent")" '{operation:$op,state:"reviewed-uncertain",head:"-",reviewer:"user",found:$found}')
+    receipt=$(_in_group studio reconcile "$first") || return 1
+    assert_eq "$expected" "$receipt" "reviewed intent" || return 1
+    assert_eq "$expected" "$(cat "$journal/$first/receipt")" "durable review" || return 1
+    _group_refusal "cs -group reconcile: operation $first has a receipt; nothing to reconcile" _in_group studio reconcile "$first" || return 1
+    _drain | jq -e '.exit==0' >/dev/null
+)
+
+test_group_reconcile_lock() (
+    _coordinator || return 1
+    chmod 755 "$launch_dir"
+    _group_refusal "cs -group reconcile: studio has no operation $op" _in_group studio reconcile "$op" || return 1
+    mkdir -p "$journal/$op"
+    echo msg > "$journal/$op/intent"
+    _lock_group_op || return 1
+    _group_refusal "cs -group reconcile: operation $op is running; nothing to reconcile" _in_group studio reconcile "$op" 7<&- || return 1
+    assert_not_exists "$journal/$op/receipt" "no review while running" || return 1
+)
+run_test test_group_reconcile
+run_test test_group_reconcile_lock
+
 report_results
