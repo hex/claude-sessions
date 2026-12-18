@@ -125,7 +125,7 @@ _request_codec() {
             my ($verb,$f)=@_;
             my %schema=(
                 "job-new"=>[qw(member mode writes self fenced brief)],
-                "job-send"=>["id"], "job-close"=>[qw(id as)], add=>[qw(member consent)],
+                spawn=>[qw(name tasks brief)], "job-send"=>["id"], "job-close"=>[qw(id as)], add=>[qw(member consent)],
                 rm=>["member"], list=>[], msg=>[qw(to kind body)]
             );
             my $bad="invalid group request\n";
@@ -135,7 +135,7 @@ _request_codec() {
                 $json->encode($_[0]) =~ /^"/ && $_[0] !~ /\0/ };
             for my $k (@{$schema{$verb}}) {
                 my $v=$f->{$k};
-                if ($k eq "writes") {
+                if ($k eq "writes" || $k eq "tasks") {
                     die $bad unless ref($v) eq "ARRAY" && !grep { !$string->($_) } @$v;
                 } elsif ($k eq "self" || $k eq "fenced") {
                     die $bad unless JSON::PP::is_bool($v);
@@ -580,7 +580,10 @@ _request_codec() {
         if ($action eq "group") {
             my $verb=shift @args;
             my %f;
-            if ($verb eq "job-new") {
+            if ($verb eq "spawn" && !length($args[0])) {
+                shift @args;
+                $f{brief}="";
+            } elsif ($verb eq "job-new" || $verb eq "spawn") {
                 my $file=shift @args;
                 open my $fh,"<",$file or die "cannot read brief\n";
                 my $buf="";
@@ -600,6 +603,9 @@ _request_codec() {
                     $f{$_}=shift(@args) eq "yes" ? JSON::PP::true : JSON::PP::false;
                 }
                 $f{writes}=\@args;
+            } elsif ($verb eq "spawn") {
+                $f{name}=shift @args;
+                $f{tasks}=\@args;
             } elsif ($verb eq "job-close") { @f{qw(id as)}=@args }
             elsif ($verb eq "job-send") { $f{id}=$args[0] }
             elsif ($verb eq "add") { @f{qw(member consent)}=@args }
@@ -1299,6 +1305,18 @@ _group_request_execute() (
                 (if .fenced then "--fenced" else empty end)) | ., "\u0000"' "$dir/request" > "$dir/args" || exit 1
             while IFS= read -r -d '' arg; do argv+=("$arg"); done < "$dir/args"
             _GROUP_GIVEN_JOB="$job" run_group job-new "${argv[@]}" --brief "$dir/brief.md" ;;
+        spawn)
+            local name task
+            local -a spawn_args=()
+            name=$(jq -er .fields.name "$dir/request") || exit 1
+            cs_split_worktree_name "$name" || validate_session_name "$name"
+            spawn_args=("$name")
+            jq -j '.fields.tasks[] | ., "\u0000"' "$dir/request" > "$dir/args" || exit 1
+            while IFS= read -r -d '' task; do spawn_args+=(--task "$task"); done < "$dir/args"
+            jq -j .fields.brief "$dir/request" > "$dir/brief.md" || exit 1
+            [ ! -s "$dir/brief.md" ] || spawn_args+=(--brief "$dir/brief.md")
+            if [ -n "$replay" ]; then _spawn_take_back_seed "$name" "$intent" || exit 1; fi
+            _SPAWN_GIVEN_TOKEN="$intent" run_spawn "${spawn_args[@]}" ;;
         job-send) run_group job-send "$job" ;;
         job-close)
             local outcome claims_rc=0
@@ -1386,6 +1404,10 @@ _group_request_run() (
                 [ "$(_job_state "$SESSIONS_ROOT/$group" "$job")" = "$state" ] ||
                 { _group_uncertain "$id"; exit 1; }
         fi
+    elif [ "$verb" = spawn ]; then
+        if [ -n "$replay" ]; then intent=$(cat "$dir/intent") || exit 1
+        else intent=$(_spawn_new_token) || exit 1; fi
+        [[ "$intent" =~ ^[0-9a-f]{32}$ ]] || exit 1
     elif [ "$verb" = job-close ] || [ "$verb" = job-send ]; then
         job=$(jq -er .fields.id "$dir/request") || exit 1
     fi
@@ -1400,7 +1422,7 @@ _group_request_run() (
                 if ! awk -F '\t' -v id="$detail" '$2=="mail" && $3==id {found=1} END {exit !found}' "$sent" 2>/dev/null; then
                     cs_append_inside "$sent" printf '%s\t%s\t%s\n' "$(date +%s)" mail "$detail" || exit 1
                 fi ;;
-            job-send:$'begun window\ndone window '?*) ;;
+            job-send:$'begun window\ndone window '?*|spawn:$'begun window\ndone window '?*) ;;
             *) _group_uncertain "$id"; exit 1 ;;
         esac
         _group_request_finish "$dir" 0 "$job" && _request_status "$journal" "$launch" "$seq"
@@ -1416,7 +1438,7 @@ _group_request_run() (
 
 _group_request_handles() {
     case "${1:-}" in
-        -request-status|-request-resume|-request-ack) return 0 ;;
+        -spawn|-request-status|-request-resume|-request-ack) return 0 ;;
         -group) case "${2:-}" in job-new|job-close|job-send|list|add|rm|reconcile) return 0 ;; esac ;;
         -msg)
             case "${2:-}" in ""|log|thread|--reply|-r) return 1 ;; esac
@@ -1459,6 +1481,7 @@ _group_request_cli() {
     seq=$(_request_sequence "$journal" "$launch") || return 1
     id="$launch.$seq"
     case "$1" in
+        -spawn) shift; _group_require_current; run_spawn "$@" ;;
         -group) shift; run_group "$@" ;;
         -msg)
             local kind=text body="$3"

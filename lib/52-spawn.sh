@@ -351,6 +351,16 @@ EOF
 
 run_spawn() {
     local name="" brief="" unattended="" job=""
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        local arg quoted
+        for arg in "$@"; do
+            if [ "$arg" = --unattended ]; then
+                printf -v quoted ' %q' "$@"
+                _request_error "$_GROUP_NAME" "an unattended spawn needs your approval; type: !cs -spawn$quoted"
+                return 1
+            fi
+        done
+    fi
     local usage='Usage: cs -spawn <name> [--brief <file> [--unattended]] [--task "..."] ...'
     local tasks
     tasks=()
@@ -389,6 +399,10 @@ run_spawn() {
         shift
     done
     [ -n "$name" ] || error "$usage"
+    if [ -n "${_GROUP_SUBMIT:-}" ] && [ -n "$job" ]; then
+        _request_error "$_GROUP_NAME" "cs -spawn --job is job-send's own step; send the job with cs -group job-send $job"
+        return 1
+    fi
     # A job (lib/54-groups.sh) is a group's work for a base session on its
     # roster, carried by the job's brief; its id rides on line 2 of the seed.
     if [ -n "$job" ]; then
@@ -411,6 +425,10 @@ run_spawn() {
         validate_session_name "$name"
     fi
     name=$(_on_disk_session_name "$name")
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        _group_submit spawn "$brief" "$name" ${tasks[@]+"${tasks[@]}"}
+        return
+    fi
     if [ -n "$unattended" ]; then
         _require_unattended_brief "$brief" "$name"
         _unattended_spawn_precheck "$name"
