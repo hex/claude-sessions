@@ -562,14 +562,15 @@ _request_codec() {
                         $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
                 }
                 mkdir($op,0700) or -d $op && !-l $op or die;
-                my ($fh,$stage)=tempfile(".accept.XXXXXXXX",DIR=>$op,UNLINK=>1);
-                print {$fh} $bytes or die;
-                close $fh or die;
                 open my $owner,"<",$op or die;
-                flock($owner,2) or die;
+                if ($action eq "group") { flock($owner,6) or reject("pending\n") }
+                else { flock($owner,2) or die }
                 if (-e "$op/request") {
                     reject("conflicting duplicate\n") unless bounded(regular("$op/request")) eq $bytes;
                 } else {
+                    my ($fh,$stage)=tempfile(".accept.XXXXXXXX",DIR=>$op,UNLINK=>1);
+                    print {$fh} $bytes or die;
+                    close $fh or die;
                     rename($stage,"$op/request") or die;
                 }
             }
@@ -1231,3 +1232,118 @@ _request_restore() {
     git --git-dir="$_request_top/.git" --work-tree="$_request_top" update-ref -d "$shadow" "$oid" 9>&- &&
         _request_once "$op/recovered" "$oid $recorded_head"
 }
+
+_group_launch_matches() {
+    local file="$SESSIONS_ROOT/.groups/launch/$1/launch"
+    [[ "$2" =~ ^[0-9a-f]{32}$ ]] && [ -f "$file" ] && [ ! -L "$file" ] &&
+        printf '%s\n' "$2" | cmp -s - "$file"
+}
+
+_group_request_lock() {
+    _claim_listable "$1" && exec 8< "$1" || return 1
+    perl -e 'open my $d,"<&=8" or die; flock($d,6) or exit 1' ||
+        { echo pending >&2; return 1; }
+}
+
+_group_uncertain() {
+    echo "uncertain operation $1 requires review" >&2
+    return 1
+}
+
+# Serialize the scan and first intent across launches. Never wait for another
+# operation. Closing the subshell drops the journal lock before any verb runs.
+_group_request_intent() (
+    local other
+    exec 7< "$journal" || exit 1
+    perl -e 'open my $d,"<&=7" or die; flock($d,6) or exit 1' || { echo pending >&2; exit 1; }
+    for other in "$journal"/*; do
+        [ "$other" != "$dir" ] && [ -f "$other/intent" ] && [ ! -e "$other/receipt" ] || continue
+        _group_request_lock "$other" || exit 1
+        [ -e "$other/receipt" ] || { _group_uncertain "${other##*/}"; exit 1; }
+    done
+    [ -f "$dir/intent" ] || _request_begin "$dir" "$intent"
+)
+
+_group_request_finish() {
+    local result
+    result=$(jq -cn --arg id "${1##*/}" --argjson rc "$2" --arg job "$3" \
+        --rawfile out <(head -c 8192 "$1/out") --rawfile err <(head -c 2048 "$1/err") '
+        {operation:$id,state:"completed",exit:$rc,head:"-",diagnostic:$err,output:$out}
+        + (if $job=="" then {} else {job:$job} end)') || return 1
+    _request_once "$1/receipt" "$result"
+}
+
+_group_request_execute() (
+    exec 8<&-
+    local member
+    case "$verb" in
+        list) run_group list --porcelain ;;
+        add|rm)
+            member=$(jq -er .fields.member "$dir/request") || exit 1
+            _group_require_current
+            if [ "$verb" = add ]; then
+                if [ -n "$replay" ] && _group_has_member "$member"; then
+                    _group_added "$member" no
+                else
+                    _group_add "$member" --consent no
+                fi
+            elif [ -n "$replay" ] && ! _group_has_member "$member"; then
+                _group_removed "$member"
+            else
+                _group_rm "$member"
+            fi ;;
+        msg)
+            local to kind body
+            to=$(jq -er .fields.to "$dir/request") && kind=$(jq -er .fields.kind "$dir/request") &&
+                IFS= read -r -d '' body < <(jq -j '.fields.body,"\u0000"' "$dir/request") || exit 1
+            _mail_send "$to" -k "$kind" "$body" ;;
+        *) exit 1 ;;
+    esac
+)
+
+_group_request_run() (
+    [ "$#" = 2 ] || exit 1
+    local group="$1" launch="$2" top slot journal seq id dir parent verb intent replay="" rc=0 job=""
+    validate_session_name "$group"
+    [[ "$launch" =~ ^[0-9a-f]{32}$ ]] || exit 1
+    journal="$SESSIONS_ROOT/.groups/requests/$group"
+    seq=$(_request_sequence "$journal" "$launch") || exit 1
+    id="$launch.$seq"
+    dir="$journal/$id"
+    _group_launch_matches "$group" "$launch" || { _request_error "$group request $id" "superseded launch"; exit 1; }
+    top=$(cd -P -- "$SESSIONS_ROOT/$group" && pwd -P) || exit 1
+    slot="$top/.cs/group-requests"
+    if [ "$seq" -gt 1 ]; then
+        _request_codec retire "$slot" "$top" "$launch" "" "$((seq-1))" group || exit 1
+    fi
+    [ -e "$slot/$id" ] || [ -L "$slot/$id" ] || [ -d "$dir" ] || exit 0
+    for parent in "$SESSIONS_ROOT/.groups" "$SESSIONS_ROOT/.groups/requests" "$journal"; do
+        [ -d "$parent" ] || mkdir -m 700 "$parent" || exit 1
+        _claim_listable "$parent" || exit 1
+    done
+    if [ -e "$slot/$id" ] || [ -L "$slot/$id" ]; then
+        _request_codec accept "$slot" "$top" "$launch" "" "$seq" group "$journal" >/dev/null || exit 1
+    fi
+    _group_request_lock "$dir" || exit 1
+    _group_launch_matches "$group" "$launch" || { _request_error "$group request $id" "superseded launch"; exit 1; }
+    [ "$(_request_sequence "$journal" "$launch")" = "$seq" ] || exit 0
+    if [ -e "$slot/$id.ack" ] || [ -L "$slot/$id.ack" ]; then
+        _request_codec check-ack "$slot" "$top" "$launch" "" "$seq" group "$journal" &&
+            _request_ack "$journal" "$launch" "$seq" &&
+            _request_codec retire "$slot" "$top" "$launch" "" "$seq" group || exit 1
+        exit 0
+    fi
+    if [ -f "$dir/receipt" ]; then _request_status "$journal" "$launch" "$seq"; exit; fi
+    verb=$(jq -er .verb "$dir/request") || exit 1
+    intent="$verb"
+    if [ -f "$dir/intent" ]; then
+        replay=yes
+        [ "$verb" != msg ] || { _group_uncertain "$id"; exit 1; }
+    fi
+    _group_request_intent || exit 1
+    export CLAUDE_SESSION_NAME="$group" CLAUDE_SESSION_DIR="$top" CLAUDE_SESSION_META_DIR="$top/.cs"
+    _group_request_execute > "$dir/out" 2> "$dir/err" || rc=$?
+    [ "$rc" -lt 128 ] || exit "$rc"
+    _group_request_finish "$dir" "$rc" "$job" || exit 1
+    _request_status "$journal" "$launch" "$seq"
+)

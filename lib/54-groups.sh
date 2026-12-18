@@ -411,7 +411,11 @@ _group_add() {  # member --consent yes|no
     fi
     _group_rewrite add "$roster" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $roster"; }
     _cs_unlock "$lock"
-    info "$_GROUP_NAME: added $m (consent to be spawned with a job: $consent). It is attached at $_GROUP_NAME's next start."
+    _group_added "$m" "$consent"
+}
+
+_group_added() {
+    info "$_GROUP_NAME: added $1 (consent to be spawned with a job: $2). It is attached at $_GROUP_NAME's next start."
 }
 
 # True when the job whose folder is <job dir> is closed: its outcome is a
@@ -528,7 +532,11 @@ _group_rm() {  # member
     _group_rewrite rm "$roster" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $roster"; }
     _group_rewrite rm "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $consent_file"; }
     _cs_unlock "$lock"
-    info "$_GROUP_NAME: removed $m. A claude of $_GROUP_NAME that runs keeps its folder until its next start."
+    _group_removed "$m"
+}
+
+_group_removed() {
+    info "$_GROUP_NAME: removed $1. A claude of $_GROUP_NAME that runs keeps its folder until its next start."
 }
 
 # The live state of member <member>, one word. A Claude Code session record

@@ -40,6 +40,11 @@ main() {
         _request_lookup "$2"
         return
     fi
+    if [ "${1:-}" = -group-requests ]; then
+        shift
+        _group_request_run "$@"
+        return
+    fi
     if [ "${1:-}" = -commit-requests ]; then
         shift
         _request_run "$@"
