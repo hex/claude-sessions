@@ -17176,7 +17176,10 @@ _mail_read() {
                 line=$(jq -rn --rawfile doc "$f" --argjson n "$bytes" '
                     def field: (. // "?") | tostring | gsub("[\r\n]"; " ") | .[0:256];
                     ($doc | split("\n") | map(fromjson? | objects) | first) |
-                    "mail \(.id|field) from \(.from|field) is \($n) bytes, too long to list here; read it with cs -msg thread \(.thread|field)"
+                    "mail \(.id|field) from \(.from|field) is \($n) bytes, too long to list here; " +
+                    (if (.thread | strings | test("\\A[A-Za-z0-9._-]{1,40}\\z")) // false
+                     then "read it with cs -msg thread \(.thread)"
+                     else "it names no thread cs can show" end)
                 ' | _scrub_controls) || return 1
                 bytes=$(printf '%s\n' "$line" | wc -c) || return 1
             fi
