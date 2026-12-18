@@ -4394,4 +4394,56 @@ run_test test_group_send_mail_begun
 run_test test_group_send_mail_done
 run_test test_group_send_window_begun
 
+test_group_spawn_approval() (
+    _coordinator || return 1
+    _group_refusal "studio: an unattended spawn needs your approval; type: !cs -spawn game@t --unattended" "$CS_BIN" -spawn game@t --unattended || return 1
+    _group_refusal "studio: cs -spawn --job is job-send's own step; send the job with cs -group job-send paint" "$CS_BIN" -spawn game --job paint || return 1
+    assert_not_exists "$slot" "no gated submission" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn" "no seed staged" || return 1
+)
+
+test_group_spawn_fields() (
+    _coordinator || return 1
+    mkdir "$slot" || return 1
+    local field
+    for field in job unattended; do
+        jq -cnSj --arg launch "$CS_GROUP_LAUNCH" --arg field "$field" \
+            '{action:"group",version:1,launch:$launch,sequence:1,verb:"spawn",fields:{name:"game",brief:"",tasks:[],($field):"paint"}}' > "$slot/$op" || return 1
+        _group_refusal "$op: invalid group request" _drain || return 1
+        assert_not_exists "$journal/$op" "no $field accepted" || return 1
+    done
+    jq -cSj 'del(.fields.unattended)' "$slot/$op" > "$TEST_TMPDIR/plain" || return 1
+    mv "$TEST_TMPDIR/plain" "$slot/$op" || return 1
+    assert_eq 0 "$(_drain | jq -r .exit)" "plain spawn accepted" || return 1
+)
+
+test_group_spawn_submit() (
+    _coordinator && _request_tmux || return 1
+    _coordinator_submit 1 "$CS_BIN" -spawn game@t --task one || return 1
+    assert_eq 1 "$(grep -c '^new-window ' "$FAKE_TMUX_DIR/log")" "one spawn" || return 1
+)
+
+_spawn_interrupted() (
+    _coordinator && _request_tmux || return 1
+    local seed="$CS_SESSIONS_ROOT/.spawn/game@t.seed"
+    assert_eq "request $op queued; its result comes back after this command" "$("$CS_BIN" -spawn game@t --task one)" "queue before $1" || return 1
+    _check_stop "$1" || return 1
+    if [ "$1" = "begun window" ]; then
+        assert_eq "$(cat "$journal/$op/intent")" "$(head -1 "$seed")" "seed staged" || return 1
+        _drain | jq -e '.exit==0' >/dev/null || return 1
+        assert_eq game@t.seed "$(ls -A "$CS_SESSIONS_ROOT/.spawn")" "only one seed" || return 1
+        assert_eq "$(cat "$journal/$op/intent")" "$(head -1 "$seed")" "same token" || return 1
+    else
+        _check_uncertain || return 1
+    fi
+    assert_eq 1 "$(grep -c '^new-window ' "$FAKE_TMUX_DIR/log")" "spawn once" || return 1
+)
+test_group_spawn_seed() { _spawn_interrupted "begun window"; }
+test_group_spawn_window() { _spawn_interrupted "done window"; }
+run_test test_group_spawn_approval
+run_test test_group_spawn_fields
+run_test test_group_spawn_submit
+run_test test_group_spawn_seed
+run_test test_group_spawn_window
+
 report_results
