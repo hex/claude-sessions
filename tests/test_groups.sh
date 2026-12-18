@@ -4103,4 +4103,45 @@ run_test test_group_superseded
 run_test test_group_drain_wrong_action
 run_test test_group_drain_lock
 
+_load_runner() {
+    sed '$d' "$CS_BIN" > "$TEST_TMPDIR/runner.sh" || return 1
+    source "$TEST_TMPDIR/runner.sh"
+}
+
+_stage_new() {
+    printf 'paint\n\n' > "$TEST_TMPDIR/brief.md"
+    _stage_group job-new "$TEST_TMPDIR/brief.md" game write no no art/ notes
+}
+
+test_group_request_new() (
+    _coordinator && _stage_new || return 1
+    local receipt id jobdir created
+    cp "$TEST_TMPDIR/brief.md" "$TEST_TMPDIR/original"
+    echo changed > "$TEST_TMPDIR/brief.md"
+    receipt=$(_drain) || return 1
+    id=$(jq -r .job <<< "$receipt")
+    assert_eq "$(jq -cn --arg id "$id" --arg op "$op" '{operation:$op,state:"completed",exit:0,head:"-",diagnostic:"",output:($id+"\n"),job:$id}')" "$receipt" "created job receipt" || return 1
+    jobdir="$CLAUDE_SESSION_META_DIR/local/jobs/$id"
+    created=$(sed -n 's/^created: //p' "$jobdir/job")
+    assert_eq "$(printf 'member: game\nmode: write\nself: no\nwrite: art/\nwrite: notes\ncreated: %s' "$created")" "$(cat "$jobdir/job")" "job and grants" || return 1
+    cmp "$TEST_TMPDIR/original" "$jobdir/brief.md"
+)
+
+test_group_request_retry_new() (
+    _coordinator && _stage_new || return 1
+    local rc=0 id
+    (
+        _load_runner || exit 1
+        _job_new() { exit 143; }
+        _group_request_run studio "$CS_GROUP_LAUNCH"
+    ) || rc=$?
+    assert_eq 143 "$rc" "stop before job creation" || return 1
+    assert_not_exists "$journal/$op/receipt" "signal leaves no receipt" || return 1
+    id=$(cat "$journal/$op/intent")
+    assert_eq "$id" "$(_drain | jq -er .job)" "retry uses reserved id" || return 1
+    assert_eq "$id" "$(ls "$CLAUDE_SESSION_META_DIR/local/jobs")" "one job" || return 1
+)
+run_test test_group_request_new
+run_test test_group_request_retry_new
+
 report_results
