@@ -14,6 +14,15 @@ there, and the worker commits only the paths of the write set, with
 Run every command below in this session. `cs -group` reads the group's
 name from the session it runs in, and refuses to run anywhere else.
 
+When this group's claude runs in the sandbox, a command that changes the group prints
+`request <operation> queued; its result comes back after this command`.
+The receipt arrives after the command. Its `job` field holds the job's id
+and its `output` field holds the command's output. If a sub-agent ran the
+command, the receipt went to that sub-agent. Read it with `cs -request-status`.
+Relay any refusal or uncertain operation to the user word for word.
+Acknowledge the receipt with `cs -request-ack <operation>` before the next
+command that changes the group.
+
 ## /job new <member> "<goal>"
 
 1. Write the brief to a file in this session's `.cs/local/`. The worker has
@@ -28,8 +37,10 @@ name from the session it runs in, and refuses to run anywhere else.
    cs refuses a path under `.cs/`: a job never commits a session's records.
 4. Run:
    `cs -group job-new --member <member> --mode write|read [--write <path>]... --brief <file>`
-   It prints the job's id. When cs refuses, relay its message word for
-   word: it names a member that is not on the roster, a write-set path cs
+   In the sandbox, read the job's id from the receipt's `job` field.
+   Outside the sandbox, the command prints the id directly.
+   When cs refuses, relay its message word for word. It names a member
+   that is not on the roster, a write-set path cs
    cannot take, or a checkout another job holds.
 5. Send it with `/job send <id>` below, unless the user asked to wait.
 

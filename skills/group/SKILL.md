@@ -22,6 +22,15 @@ reaches the user, not you.
 Run every command below in this session. `cs -group` reads the group's
 name from the session it runs in.
 
+When this group's claude runs in the sandbox, a command that changes the group prints
+`request <operation> queued; its result comes back after this command`.
+The receipt arrives after the command. Its `job` field holds the job's id
+and its `output` field holds the command's output. If a sub-agent ran the
+command, the receipt went to that sub-agent. Read it with `cs -request-status`.
+Relay any refusal or uncertain operation to the user word for word.
+Acknowledge the receipt with `cs -request-ack <operation>` before the next
+command that changes the group.
+
 ## /group add <member>
 
 1. Ask the user one question with AskUserQuestion, header "Consent":
