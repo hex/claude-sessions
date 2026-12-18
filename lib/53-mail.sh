@@ -333,17 +333,36 @@ _mail_read() {
     echo "$MAIL_READ_NOTE"
     if [ "${1:-}" = bounded ]; then
         # Reserve the final count before printing the next whole message.
-        local left="${#files[@]}" used line bytes footer reserve
+        local left="${#files[@]}" used line bytes footer reserve note full=""
         local -a shown=()
         used=$(printf '%s\n' "$MAIL_READ_NOTE" | wc -c) || return 1
+        note=$used
         for f in "${files[@]}"; do
             line=$(_mail_print_files "$f") || return 1
-            [ -n "$line" ] || continue
+            if [ -z "$line" ]; then
+                shown+=("$f")
+                left=$((left-1))
+                continue
+            fi
+            [ -z "$full" ] || continue
             bytes=$(printf '%s\n' "$line" | wc -c) || return 1
             footer="$((left-1)) more unread; run cs -msg again"
             reserve=0
             if [ "$left" -gt 1 ]; then reserve=$(printf '%s\n' "$footer" | wc -c) || return 1; fi
-            [ "$((used+bytes+reserve))" -le 8192 ] || break
+            # A fresh read cannot fit this line either. Keep the reference
+            # on one line even when a mailbox contains forged metadata.
+            if [ "$((note+bytes+reserve))" -gt 8192 ]; then
+                line=$(jq -rn --rawfile doc "$f" --argjson n "$bytes" '
+                    def field: (. // "?") | tostring | gsub("[\r\n]"; " ") | .[0:256];
+                    ($doc | split("\n") | map(fromjson? | objects) | first) |
+                    "mail \(.id|field) from \(.from|field) is \($n) bytes, too long to list here; read it with cs -msg thread \(.thread|field)"
+                ' | _scrub_controls) || return 1
+                bytes=$(printf '%s\n' "$line" | wc -c) || return 1
+            fi
+            if [ "$((used+bytes+reserve))" -gt 8192 ]; then
+                full=yes
+                continue
+            fi
             printf '%s\n' "$line" || return 1
             shown+=("$f")
             left=$((left-1))
@@ -355,6 +374,7 @@ _mail_read() {
     else
         _mail_print_files "${files[@]}"
     fi
+    # Unprintable files retire too, so they cannot keep the mailbox awake.
     # Exactly what was printed moves to cur/; a message landing between the
     # glob and here stays unread for the next read. One mv for the batch:
     # filenames carry the sender's pid, so a basename cannot collide in cur/.
