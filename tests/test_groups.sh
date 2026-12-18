@@ -4148,7 +4148,18 @@ _coordinator_submit() {
     local id="$CS_GROUP_LAUNCH.$1" out rc=0
     shift
     find "$CS_SESSIONS_ROOT" "$HOME" | sort > "$TEST_TMPDIR/before"
-    out=$("$@" 2>&1) || rc=$?
+    local guard="$TEST_TMPDIR/guard"
+    mkdir -p "$guard" || return 1
+    cat > "$guard/ps" <<'STUB'
+#!/bin/sh
+: > "$CS_SUBMIT_SENTINEL"
+exit 1
+STUB
+    chmod +x "$guard/ps" || return 1
+    cp "$guard/ps" "$guard/tmux" || return 1
+    out=$(PATH="$guard:$PATH" CS_PS_BIN="$guard/ps" CS_TMUX_BIN="$guard/tmux" \
+        CS_SUBMIT_SENTINEL="$guard/called" "$@" 2>&1) || rc=$?
+    assert_not_exists "$guard/called" "submission never calls ps or tmux" || return 1
     assert_eq "request $id queued; its result comes back after this command" "$out" "queue $id" || return 1
     assert_eq 0 "$rc" "submission exit" || return 1
     find "$CS_SESSIONS_ROOT" "$HOME" | grep -Fxv "$slot/$id" | sort > "$TEST_TMPDIR/after"
