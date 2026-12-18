@@ -1289,6 +1289,20 @@ _group_step() {
         error "cannot record $1 $2 in $_GROUP_STEPS"
 }
 
+# Each of these verbs performs one recorded effect. A begun line by
+# itself, or a torn completion, cannot authorize a receipt or a retry.
+_group_step_complete() {
+    local steps="$2" detail="${2##* }"
+    case "$1:$steps" in
+        job-send:$'begun mail\ndone mail '"$detail")
+            [[ "$detail" =~ ^[0-9]+-[0-9]+-[0-9]+$ ]] ;;
+        open:$'begun pane\ndone pane') return 0 ;;
+        job-send:$'begun window\ndone window '"$detail"|spawn:$'begun window\ndone window '"$detail")
+            [ -n "$detail" ] ;;
+        *) return 1 ;;
+    esac
+}
+
 _group_request_execute() (
     exec 8<&-
     local _GROUP_STEPS="$dir/steps"
@@ -1422,19 +1436,16 @@ _group_request_run() (
     fi
     if [ -n "$replay" ] && [ -s "$dir/steps" ]; then
         local steps detail sent
-        steps=$(cat "$dir/steps") || exit 1
-        detail=${steps##* }
-        case "$verb:$steps" in
-            job-send:$'begun mail\ndone mail '?*)
-                _job_id_ok "$job" && [[ "$detail" =~ ^[0-9]+-[0-9]+-[0-9]+$ ]] || exit 1
-                sent="$top/.cs/local/jobs/$job/sent"
-                if ! awk -F '\t' -v id="$detail" '$2=="mail" && $3==id {found=1} END {exit !found}' "$sent" 2>/dev/null; then
-                    cs_append_inside "$sent" printf '%s\t%s\t%s\n' "$(date +%s)" mail "$detail" || exit 1
-                fi ;;
-            open:$'begun pane\ndone pane') ;;
-            job-send:$'begun window\ndone window '?*|spawn:$'begun window\ndone window '?*) ;;
-            *) _group_uncertain "$id"; exit 1 ;;
-        esac
+        steps=$(cat "$dir/steps") && _group_step_complete "$verb" "$steps" ||
+            { _group_uncertain "$id"; exit 1; }
+        if [[ "$steps" = "begun mail"* ]]; then
+            _job_id_ok "$job" || exit 1
+            detail=${steps##* }
+            sent="$top/.cs/local/jobs/$job/sent"
+            if ! awk -F '\t' -v id="$detail" '$2=="mail" && $3==id {found=1} END {exit !found}' "$sent" 2>/dev/null; then
+                cs_append_inside "$sent" printf '%s\t%s\t%s\n' "$(date +%s)" mail "$detail" || exit 1
+            fi
+        fi
         _group_request_finish "$dir" 0 "$job" && _request_status "$journal" "$launch" "$seq"
         exit
     fi
@@ -1442,6 +1453,10 @@ _group_request_run() (
     export CLAUDE_SESSION_NAME="$group" CLAUDE_SESSION_DIR="$top" CLAUDE_SESSION_META_DIR="$top/.cs"
     _group_request_execute > "$dir/out" 2> "$dir/err" || rc=$?
     [ "$rc" -lt 128 ] || exit "$rc"
+    if [ -s "$dir/steps" ] && ! _group_step_complete "$verb" "$(<"$dir/steps")"; then
+        _group_uncertain "$id"
+        exit 1
+    fi
     _group_request_finish "$dir" "$rc" "$job" || exit 1
     _request_status "$journal" "$launch" "$seq"
 )
