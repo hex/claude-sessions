@@ -309,7 +309,7 @@ _cs_tmux_new_window() {  # window, cmd
         return 0
     fi
     _CS_TMUX_WID=$(_tmux new-window -t =cs -n "$1" -P -F '#{window_id}' "$2") \
-        || error "tmux new-window failed for $1"
+        || _group_tmux_failure window "tmux new-window failed for $1"
 }
 
 # The sections a feature's brief carries, the feature skill's shape: the

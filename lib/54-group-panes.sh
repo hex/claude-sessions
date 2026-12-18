@@ -147,7 +147,7 @@ _group_open_pane() {  # member
         || error "cs -group open: $_GROUP_NAME has no pane in tmux; open the group with cs $_GROUP_NAME --panes"
     folder=$(_group_member_folder "$m") || error "cs -group open: no pane for $m: $folder"
     _group_step begun pane
-    reason=$(_group_split_member "$pane" "$folder" "$m") || error "cs -group open: no pane for $m: $reason"
+    reason=$(_group_split_member "$pane" "$folder" "$m") || _group_tmux_failure pane "cs -group open: no pane for $m: $reason"
     _group_step "done" pane
     _tmux select-layout -t "$pane" tiled < /dev/null \
         || warn "cs -group open: tmux could not tile the window of pane $pane; its panes keep the sizes they were split at"

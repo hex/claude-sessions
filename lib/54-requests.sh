@@ -1289,6 +1289,15 @@ _group_step() {
         error "cannot record $1 $2 in $_GROUP_STEPS"
 }
 
+# Publish the diagnostic before the failure marker so replay can use it
+# even if the runner stops before writing the receipt.
+_group_tmux_failure() {
+    [ -n "${_GROUP_STEPS:-}" ] || error "$2"
+    printf "${RED}Error: %s${NC}\n" "$2" >&2 || exit 1
+    _group_step failed "$1"
+    exit 1
+}
+
 # Each of these verbs performs one recorded effect. A begun line by
 # itself, or a torn completion, cannot authorize a receipt or a retry.
 _group_step_complete() {
@@ -1296,7 +1305,8 @@ _group_step_complete() {
     case "$1:$steps" in
         job-send:$'begun mail\ndone mail '"$detail")
             [[ "$detail" =~ ^[0-9]+-[0-9]+-[0-9]+$ ]] ;;
-        open:$'begun pane\ndone pane') return 0 ;;
+        open:$'begun pane\ndone pane'|open:$'begun pane\nfailed pane') return 0 ;;
+        job-send:$'begun window\nfailed window'|spawn:$'begun window\nfailed window') return 0 ;;
         job-send:$'begun window\ndone window '"$detail"|spawn:$'begun window\ndone window '"$detail")
             [ -n "$detail" ] ;;
         *) return 1 ;;
@@ -1446,7 +1456,8 @@ _group_request_run() (
                 cs_append_inside "$sent" printf '%s\t%s\t%s\n' "$(date +%s)" mail "$detail" || exit 1
             fi
         fi
-        _group_request_finish "$dir" 0 "$job" && _request_status "$journal" "$launch" "$seq"
+        if [[ "$steps" = *$'\nfailed '* ]]; then rc=1; fi
+        _group_request_finish "$dir" "$rc" "$job" && _request_status "$journal" "$launch" "$seq"
         exit
     fi
     _group_request_intent || exit 1
