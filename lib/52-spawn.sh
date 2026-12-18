@@ -278,7 +278,7 @@ _spawn_window() {  # name, token
     cmd="env $(_sq "CS_SPAWN_TOKEN=$token") $(_sq "$(_cs_self)") $(_sq "$name")"
     _group_step begun window
     _cs_tmux_window "$name" "$cmd"
-    _group_step done window "$_CS_TMUX_WID"
+    _group_step "done" window "$_CS_TMUX_WID"
     info "spawned $name in tmux session cs (window $_CS_TMUX_WID). Attach: $(_spawn_attach_hint)"
 }
 

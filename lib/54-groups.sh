@@ -1026,7 +1026,7 @@ _job_send_mail() {  # job dir, id
     _MAIL_JOB_ID="$2"
     _group_step begun mail
     CLAUDE_SESSION_NAME="$_GROUP_NAME" _mail_send "$_JOB_MEMBER" --kind task "$body"
-    _group_step done mail "$_MAIL_SENT_ID"
+    _group_step "done" mail "$_MAIL_SENT_ID"
     _MAIL_JOB_ID=""
     [ -n "$_MAIL_SENT_ID" ] || error "cs -group job-send: the mail to $_JOB_MEMBER named no id; job $2 is not sent"
     cs_append_inside "$1/sent" printf '%s\t%s\t%s\n' "$(date +%s)" mail "$_MAIL_SENT_ID" \
