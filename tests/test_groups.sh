@@ -4640,7 +4640,7 @@ _group_unusable_thread() (
     expected=$(
         _load_runner || exit 1
         local n
-        n=$(_mail_print_files "$file" | wc -c) || exit 1
+        n=$(_mail_print_files "$file" | wc -c) || { echo "  FAIL: format $2" >&2; exit 1; }
         echo "$MAIL_READ_NOTE"
         jq -r --argjson n "$n" '"mail \(.id) from \(.from) is \($n) bytes, too long to list here; it names no thread cs can show"' "$file"
     ) || return 1
@@ -4654,6 +4654,33 @@ test_group_unsafe_thread() { _group_unusable_thread '.thread="x; touch /tmp/p #"
 test_group_missing_thread() { _group_unusable_thread 'del(.thread)' "missing thread"; }
 run_test test_group_unsafe_thread
 run_test test_group_missing_thread
+
+test_group_numeric_thread() { _group_unusable_thread '.thread=123' "numeric thread"; }
+run_test test_group_numeric_thread
+
+test_group_mail_prefix() (
+    _coordinator && _mail_studio paint || return 1
+    local mail="$CLAUDE_SESSION_META_DIR/local/mail" expected
+    mv "$mail/new/"*.json "$mail/new/1.json" || return 1
+    expected=$(
+        _load_runner || exit 1
+        local overhead
+        # The note, the middle line with an empty body and the reserved
+        # footer use this many bytes, including all three newlines.
+        # Pad to exactly 8192 so even one preceding line forces a stop.
+        jq -c '.body=""' "$mail/new/1.json" > "$mail/new/2.json" || exit 1
+        overhead=$( { echo "$MAIL_READ_NOTE"; _mail_print_files "$mail/new/2.json"; echo "1 more unread; run cs -msg again"; } | wc -c)
+        jq -c --arg body "$(printf '%0*d' "$((8192-overhead))" 0)" '.body=$body' "$mail/new/1.json" > "$mail/new/2.json" || exit 1
+        jq -c '.body="notes"' "$mail/new/1.json" > "$mail/new/3.json" || exit 1
+        echo "$MAIL_READ_NOTE"
+        _mail_print_files "$mail/new/1.json"
+        echo "2 more unread; run cs -msg again"
+    ) || return 1
+    _coordinator_submit 1 "$CS_BIN" -msg || return 1
+    assert_eq "$expected" "$(jq -r .output "$journal/$op/receipt")" "stop at first non-fitting line" &&
+        assert_eq $'2.json\n3.json' "$(ls -A "$mail/new")" "later messages stay unread"
+)
+run_test test_group_mail_prefix
 
 test_group_bad_mail_progress() (
     _coordinator && _mail_studio paint || return 1
@@ -4874,6 +4901,15 @@ test_group_hook_link() (
     assert_not_exists "$hook_bin/cs.called" "linked slot starts no cs"
 )
 
+test_group_hook_linked_meta() (
+    _coordinator && _hook_stub || return 1
+    mkdir "$slot" && touch "$slot/$op" || return 1
+    mv "$CLAUDE_SESSION_META_DIR" "$TEST_TMPDIR/notes" &&
+        ln -s "$TEST_TMPDIR/notes" "$CLAUDE_SESSION_META_DIR" || return 1
+    _hook_silent 1 post && assert_not_exists "$hook_bin/cs.called" "linked metadata starts no cs"
+)
+run_test test_group_hook_linked_meta
+
 test_group_hook_arguments() (
     local out rc=0
     out=$("$BASH" "$SCRIPT_DIR/../hooks/fence-guard.sh" group-post "$CS_SESSIONS_ROOT" studio 2>&1) || rc=$?
@@ -5006,6 +5042,19 @@ test_group_refuse_history() { _sandbox_refuses -session-history-dirs -session-hi
 test_group_refuse_paths() { _sandbox_refuses -commit-paths -commit-paths --job studio/x; }
 test_group_refuse_checkpoint() { _sandbox_refuses -checkpoint -checkpoint; }
 test_group_refuse_control() { _sandbox_refuses "-group a?b?" -group $'a\nb\t'; }
+
+test_group_secrets_help() (
+    _sandbox_fixture || return 1
+    # find_secrets_script checks the executable beside cs first.
+    local bin="$TEST_TMPDIR/bin"
+    mkdir "$bin" && cp "$CS_BIN" "$bin/cs" || return 1
+    printf '#!/bin/sh\n: > "$0.called"\n' > "$bin/cs-secrets" || return 1
+    chmod +x "$bin/cs-secrets" || return 1
+    _sandbox_snapshot > "$TEST_TMPDIR/before"
+    _group_refusal "cs -secrets writes outside studio's sandbox; run it from a terminal" "$bin/cs" -secrets --help &&
+        assert_not_exists "$bin/cs-secrets.called" "no secrets helper" && _sandbox_unchanged -secrets --help
+)
+run_test test_group_secrets_help
 
 test_group_terminal_list() (
     _coordinator && chmod 755 "$launch_dir" || return 1
