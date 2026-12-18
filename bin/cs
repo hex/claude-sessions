@@ -14576,7 +14576,9 @@ _spawn_window() {  # name, token
     # `env` rather than a VAR=value prefix, which tmux's default-shell need
     # not understand.
     cmd="env $(_sq "CS_SPAWN_TOKEN=$token") $(_sq "$(_cs_self)") $(_sq "$name")"
+    _group_step begun window
     _cs_tmux_window "$name" "$cmd"
+    _group_step done window "$_CS_TMUX_WID"
     info "spawned $name in tmux session cs (window $_CS_TMUX_WID). Attach: $(_spawn_attach_hint)"
 }
 
@@ -21702,7 +21704,9 @@ _group_open_pane() {  # member
     [ -n "$pane" ] \
         || error "cs -group open: $_GROUP_NAME has no pane in tmux; open the group with cs $_GROUP_NAME --panes"
     folder=$(_group_member_folder "$m") || error "cs -group open: no pane for $m: $folder"
+    _group_step begun pane
     reason=$(_group_split_member "$pane" "$folder" "$m") || error "cs -group open: no pane for $m: $reason"
+    _group_step done pane
     _tmux select-layout -t "$pane" tiled < /dev/null \
         || warn "cs -group open: tmux could not tile the window of pane $pane; its panes keep the sizes they were split at"
     info "$m opens in a pane beside $_GROUP_NAME"
@@ -22727,7 +22731,9 @@ _job_send_mail() {  # job dir, id
     fi
     _MAIL_SENT_ID=""
     _MAIL_JOB_ID="$2"
+    _group_step begun mail
     CLAUDE_SESSION_NAME="$_GROUP_NAME" _mail_send "$_JOB_MEMBER" --kind task "$body"
+    _group_step done mail "$_MAIL_SENT_ID"
     _MAIL_JOB_ID=""
     [ -n "$_MAIL_SENT_ID" ] || error "cs -group job-send: the mail to $_JOB_MEMBER named no id; job $2 is not sent"
     cs_append_inside "$1/sent" printf '%s\t%s\t%s\n' "$(date +%s)" mail "$_MAIL_SENT_ID" \
@@ -24509,8 +24515,17 @@ _group_request_finish() {
     _request_once "$1/receipt" "$result"
 }
 
+# Only the trusted verb subprocess records effects. A partial write must
+# leave the operation for review rather than authorize another attempt.
+_group_step() {
+    [ -n "${_GROUP_STEPS:-}" ] || return 0
+    printf '%s %s%s\n' "$1" "$2" "${3:+ $3}" >> "$_GROUP_STEPS" ||
+        error "cannot record $1 $2 in $_GROUP_STEPS"
+}
+
 _group_request_execute() (
     exec 8<&-
+    local _GROUP_STEPS="$dir/steps"
     local member
     case "$verb" in
         job-new)
@@ -33749,7 +33764,7 @@ cmd_vet_session() {  # session directory
 }
 
 main() {
-    unset _request_current _request_lock _GROUP_GIVEN_JOB _GROUP_SUBMIT _MAIL_GROUP_LITERAL
+    unset _request_current _request_lock _GROUP_GIVEN_JOB _GROUP_STEPS _GROUP_SUBMIT _MAIL_GROUP_LITERAL
     if [ "${1:-}" = -request-status ] && [ "$#" = 2 ]; then
         _request_lookup "$2"
         return

@@ -1273,8 +1273,17 @@ _group_request_finish() {
     _request_once "$1/receipt" "$result"
 }
 
+# Only the trusted verb subprocess records effects. A partial write must
+# leave the operation for review rather than authorize another attempt.
+_group_step() {
+    [ -n "${_GROUP_STEPS:-}" ] || return 0
+    printf '%s %s%s\n' "$1" "$2" "${3:+ $3}" >> "$_GROUP_STEPS" ||
+        error "cannot record $1 $2 in $_GROUP_STEPS"
+}
+
 _group_request_execute() (
     exec 8<&-
+    local _GROUP_STEPS="$dir/steps"
     local member
     case "$verb" in
         job-new)
