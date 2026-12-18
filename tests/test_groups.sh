@@ -4565,4 +4565,37 @@ run_test test_group_reconcile_missing_launch
 run_test test_group_runner_usage
 run_test test_group_runner_nonce
 
+test_group_large_mail_progress() (
+    _coordinator || return 1
+    local mail="$CLAUDE_SESSION_META_DIR/local/mail" expected output
+    _mail_studio "$(printf '%09000d' 0)" || return 1
+    mv "$mail/new/"*.json "$mail/new/0000000000-paint.json" || return 1
+    _mail_studio notes || return 1
+    expected=$(
+        _load_runner || exit 1
+        local first="$mail/new/0000000000-paint.json" n
+        n=$(_mail_print_files "$first" | wc -c) || exit 1
+        echo "$MAIL_READ_NOTE"
+        jq -r --argjson n "$n" '"mail \(.id) from \(.from) is \($n) bytes, too long to list here; read it with cs -msg thread \(.thread)"' "$first"
+        _mail_print_files "$mail/new/"[1-9]*.json
+    ) || return 1
+    _coordinator_submit 1 "$CS_BIN" -msg || return 1
+    output=$(jq -r .output "$journal/$op/receipt")
+    assert_eq "$expected" "$output" "oversized mail and next line" || return 1
+    assert_eq "" "$(ls -A "$mail/new")" "no stuck mail" || return 1
+    jq -es 'length==2' "$mail/cur/"*.json >/dev/null
+)
+
+test_group_bad_mail_progress() (
+    _coordinator && _mail_studio paint || return 1
+    local mail="$CLAUDE_SESSION_META_DIR/local/mail"
+    echo 'not json' > "$mail/new/0000000000-1-2-3.json"
+    _coordinator_submit 1 "$CS_BIN" -msg || return 1
+    assert_eq true "$(jq '.output | contains("paint") and (contains("more unread")|not)' "$journal/$op/receipt")" "no phantom unread count" || return 1
+    assert_eq "" "$(ls -A "$mail/new")" "unprintable mail retired" || return 1
+    assert_file_exists "$mail/cur/0000000000-1-2-3.json" "preserve malformed mail" || return 1
+)
+run_test test_group_large_mail_progress
+run_test test_group_bad_mail_progress
+
 report_results
