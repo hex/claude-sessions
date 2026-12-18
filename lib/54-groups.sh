@@ -72,6 +72,7 @@ run_group() {
         job-send) _group_require_current; _job_send "$@" ;;
         jobs) _group_require_current jobs; _job_list "$@" ;;
         job-close) _group_require_current jobs; _job_close_verb "$@" ;;
+        reconcile) _group_require_current; _group_reconcile "$@" ;;
         open) _group_require_current; _group_open_pane "$@" ;;
         *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned | open <member>" ;;
     esac

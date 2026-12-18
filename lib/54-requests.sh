@@ -1385,7 +1385,7 @@ _group_request_run() (
 _group_request_handles() {
     case "${1:-}" in
         -request-status|-request-resume|-request-ack) return 0 ;;
-        -group) case "${2:-}" in job-new|job-close|list|add|rm) return 0 ;; esac ;;
+        -group) case "${2:-}" in job-new|job-close|list|add|rm|reconcile) return 0 ;; esac ;;
         -msg)
             case "${2:-}" in ""|log|thread|--reply|-r) return 1 ;; esac
             [ "$#" = 3 ] || { [ "$#" = 5 ] && { [ "$3" = -k ] || [ "$3" = --kind ]; }; }
@@ -1395,10 +1395,14 @@ _group_request_handles() {
 }
 
 _group_request_sandboxed() {
-    local group="${CLAUDE_SESSION_NAME:-}" probe
+    local group="${CLAUDE_SESSION_NAME:-}"
     ( validate_session_name "$group" ) >/dev/null 2>&1 &&
         _group_launch_matches "$group" "$CS_GROUP_LAUNCH" || return 1
-    probe="$SESSIONS_ROOT/.groups/launch/$group/.probe.$$"
+    _group_probe_denied "$group"
+}
+
+_group_probe_denied() {
+    local probe="$SESSIONS_ROOT/.groups/launch/$1/.probe.$$"
     if ( set -C; : > "$probe" ) 2>/dev/null; then
         unlink "$probe" || exit 1
         return 1
@@ -1448,3 +1452,22 @@ _group_request_cli() {
             _request_codec resume "$slot" "$top" "$launch" "" "$seq" group ;;
     esac
 }
+
+_group_reconcile() (
+    local op="${1:-}" label="cs -group reconcile" dir result
+    if [ -n "${_GROUP_SUBMIT:-}" ] || _group_probe_denied "$_GROUP_NAME"; then
+        _request_error "$_GROUP_NAME" "reconcile needs your approval; type: !cs -group reconcile $op"
+        exit 1
+    fi
+    dir="$SESSIONS_ROOT/.groups/requests/$_GROUP_NAME/$op"
+    [ "$#" = 1 ] && [[ "$op" =~ ^[0-9a-f]{32}\.[1-9][0-9]*$ ]] &&
+        _claim_listable "${dir%/*}" && _claim_listable "$dir" && _claim_has "$dir" intent ||
+        { _request_error "$label" "$_GROUP_NAME has no operation $op"; exit 1; }
+    _group_request_lock "$dir" 2>/dev/null ||
+        { _request_error "$label" "operation $op is running; nothing to reconcile"; exit 1; }
+    [ ! -e "$dir/receipt" ] ||
+        { _request_error "$label" "operation $op has a receipt; nothing to reconcile"; exit 1; }
+    result=$(jq -cn --arg op "$op" --arg found "$(<"$dir/intent")" \
+        '{operation:$op,state:"reviewed-uncertain",head:"-",reviewer:"user",found:$found}') || exit 1
+    _request_once "$dir/receipt" "$result" && printf '%s\n' "$result"
+)
