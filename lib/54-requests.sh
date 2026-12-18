@@ -520,10 +520,14 @@ _request_codec() {
                 my $in=eval { $json->decode($bytes) };
                 if ($action eq "group") {
                     die "invalid request JSON\n" unless ref($in) eq "HASH";
+                    die "unsupported action ".$json->encode($in->{action})."\n"
+                        unless ($in->{action} // "") eq "group";
                     group_fields(@$in{qw(verb fields)});
                     die "invalid group request\n" unless $json->encode(\%r) eq $bytes;
                 } elsif (ref($in) ne "HASH") {
                     reject("invalid request JSON\n");
+                } elsif (($in->{action} // "") !~ /\A(?:commit|recover|report)\z/) {
+                    die "unsupported action ".$json->encode($in->{action})."\n";
                 } elsif (($in->{job} // "") ne $job) {
                     reject("foreign request\n");
                 } elsif (($in->{action} // "") eq "report") {
@@ -536,7 +540,7 @@ _request_codec() {
                     @r{qw(action job ref oid verb digest)}=@$in{qw(action job ref oid verb digest)};
                     snapshot(@r{qw(ref oid verb)});
                     die "invalid recovery\n" unless $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
-                } elsif (($in->{action} // "") eq "commit") {
+                } else {
                     $r{action}="commit";
                     for my $field (qw(paths leave dirty)) {
                         my $list=$in->{$field};
@@ -556,8 +560,6 @@ _request_codec() {
                     reject("invalid envelope\n") unless defined $r{message} && !ref($r{message}) &&
                         $r{message} !~ /\0/ && (length($r{message}) || $r{head}) &&
                         $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
-                } else {
-                    die "unsupported action ".$json->encode($in->{action})."\n";
                 }
                 mkdir($op,0700) or -d $op && !-l $op or die;
                 my ($fh,$stage)=tempfile(".accept.XXXXXXXX",DIR=>$op,UNLINK=>1);
