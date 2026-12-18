@@ -4373,10 +4373,19 @@ _check_uncertain() {
     _in_group studio reconcile "$op" | jq -e '.state=="reviewed-uncertain"' >/dev/null || return 1
 }
 
+_check_sent_mail() {
+    local mid
+    mid=$(jq -esr --arg job "$send_id" 'select(length==1 and .[0].job==$job and .[0].to=="game") | .[0].id' \
+        "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json) ||
+        { echo "  FAIL: game received one job mail"; return 1; }
+    assert_eq "mail"$'\t'"$mid" "$(cut -f2- "$CLAUDE_SESSION_META_DIR/local/jobs/$send_id/sent")" "single matching sent line" || return 1
+}
+
 test_group_send_request() (
     _send_fixture mail || return 1
     _coordinator_submit 1 _in_group studio job-send "$send_id" || return 1
     assert_eq "$send_id" "$(jq -r .job "$journal/$op/receipt")" "job-send receipt" || return 1
+    _check_sent_mail || return 1
 )
 
 _send_stop() (
@@ -4659,5 +4668,62 @@ test_group_message_size() (
     assert_not_exists "$slot/$op" "no oversized submission" || return 1
 )
 run_test test_group_message_size
+
+test_group_steps_ignored() (
+    _coordinator && _request_tmux || return 1
+    chmod 755 "$launch_dir"
+    _GROUP_STEPS="$TEST_TMPDIR/steps" "$CS_BIN" -spawn game@t >/dev/null || return 1
+    assert_not_exists "$TEST_TMPDIR/steps" "direct spawn ignores inherited steps" || return 1
+)
+
+test_group_sent_replay() (
+    _send_fixture mail || return 1
+    _in_group studio job-send "$send_id" >/dev/null || return 1
+    local rc=0
+    _interrupt_group_mail || rc=$?
+    assert_eq 143 "$rc" "stop after sent" || return 1
+    _check_sent_mail || return 1
+    assert_eq 0 "$(_drain | jq -r .exit)" "already recorded mail" || return 1
+    _check_sent_mail || return 1
+)
+
+_replay_finished_effect() (
+    local step=window call=new-window
+    if [ "$1" = job-send ]; then
+        _send_fixture window || return 1
+        _in_group studio job-send "$send_id" >/dev/null || return 1
+    else
+        _coordinator && _request_tmux || return 1
+        if [ "$1" = spawn ]; then
+            "$CS_BIN" -spawn game@t --task one >/dev/null || return 1
+        else
+            step=pane call=split-window
+            _in_group studio open game >/dev/null || return 1
+        fi
+    fi
+    _check_stop "after done $step" || return 1
+    assert_eq 1 "$(grep -c "^$call " "$FAKE_TMUX_DIR/log")" "$1 happened before replay" || return 1
+    assert_eq 0 "$(_drain | jq -r .exit)" "$1 replay completed" || return 1
+    assert_eq 1 "$(grep -c "^$call " "$FAKE_TMUX_DIR/log")" "$1 effect not repeated" || return 1
+)
+test_group_sent_window_replay() { _replay_finished_effect job-send; }
+test_group_spawn_window_replay() { _replay_finished_effect spawn; }
+test_group_open_pane_replay() { _replay_finished_effect open; }
+
+test_group_spawn_payload() (
+    _coordinator && _request_tmux || return 1
+    local brief="$TEST_TMPDIR/brief.md" seed="$CS_SESSIONS_ROOT/.spawn/game@t.seed"
+    printf '## Goal\npaint\n## Done when\n## Constraints\n## Context\n## Review\n## Report back\n\n' > "$brief"
+    _coordinator_submit 1 "$CS_BIN" -spawn game@t --task one --task two --brief "$brief" || return 1
+    { printf 'one\ntwo\n--- cs-spawn-brief ---\n'; cat "$brief"; } > "$TEST_TMPDIR/expected"
+    tail -n +3 "$seed" > "$TEST_TMPDIR/payload" || return 1
+    cmp -s "$TEST_TMPDIR/expected" "$TEST_TMPDIR/payload" || { echo "  FAIL: seed preserves tasks and brief bytes"; return 1; }
+)
+run_test test_group_steps_ignored
+run_test test_group_sent_replay
+run_test test_group_sent_window_replay
+run_test test_group_spawn_window_replay
+run_test test_group_open_pane_replay
+run_test test_group_spawn_payload
 
 report_results
