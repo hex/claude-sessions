@@ -3965,4 +3965,74 @@ test_fenced_send_damaged_identity() (
 
 run_test test_fenced_send_damaged_identity
 
+_coordinator() {
+    _studio_with_game || return 1
+    export CS_GROUP_LAUNCH=0123456789abcdef0123456789abcdef
+    export CLAUDE_SESSION_NAME=studio CLAUDE_SESSION_DIR="$CS_SESSIONS_ROOT/studio"
+    export CLAUDE_SESSION_META_DIR="$CLAUDE_SESSION_DIR/.cs"
+    launch_dir="$CS_SESSIONS_ROOT/.groups/launch/studio"
+    slot="$CLAUDE_SESSION_META_DIR/group-requests"
+    journal="$CS_SESSIONS_ROOT/.groups/requests/studio"
+    op="$CS_GROUP_LAUNCH.1"
+    mkdir -p "$launch_dir" || return 1
+    echo "$CS_GROUP_LAUNCH" > "$launch_dir/launch"
+    trap 'chmod 755 "$launch_dir"' EXIT
+    chmod 555 "$launch_dir"
+}
+
+_group_codec() {
+    _request_codec "$1" "$slot" "$CLAUDE_SESSION_DIR" "$CS_GROUP_LAUNCH" "" 1 group "${@:2}"
+}
+
+_group_bad_envelope() (
+    _coordinator || return 1
+    source "$SCRIPT_DIR/../lib/54-requests.sh"
+    mkdir -p "$slot" "$journal" || return 1
+    local out rc=0
+    printf '{"action":"group","fields":{},"launch":"%s","sequence":1,"verb":"list","version":1}' "$CS_GROUP_LAUNCH" |
+        perl -0777 -pe "$1" > "$slot/$op" || return 1
+    out=$(_group_codec accept "$journal" 2>&1) || rc=$?
+    assert_eq "$op: $2" "$out" "reject $3" || return 1
+    assert_eq 1 "$rc" "refusal status" || return 1
+    assert_not_exists "$journal/$op" "no journal entry" || return 1
+)
+
+test_group_envelope() (
+    _coordinator || return 1
+    source "$SCRIPT_DIR/../lib/54-requests.sh"
+    mkdir -p "$slot" "$journal" || return 1
+    assert_eq queued "$(_group_codec submit list 2>&1)" "canonical group submission" || return 1
+    assert_eq "$op" "$(_group_codec accept "$journal")" "accepted group request" || return 1
+    cmp "$slot/$op" "$journal/$op/request"
+)
+run_test test_group_envelope
+test_group_bad_verb() { _group_bad_envelope 's/list/open/' 'invalid group request' verb; }
+run_test test_group_bad_verb
+test_group_bad_extra() { _group_bad_envelope 's/1}$/1,"x":1}/' 'invalid group request' extra; }
+run_test test_group_bad_extra
+test_group_bad_missing() { _group_bad_envelope 's/"fields":{},//' 'invalid group request' missing; }
+run_test test_group_bad_missing
+test_group_bad_field() { _group_bad_envelope 's/{}/{"x":1}/' 'invalid group request' field; }
+run_test test_group_bad_field
+test_group_bad_required() { _group_bad_envelope 's/list/rm/' 'invalid group request' required; }
+run_test test_group_bad_required
+test_group_bad_duplicate() { _group_bad_envelope 's/1}$/1,"version":1}/' 'invalid group request' duplicate; }
+run_test test_group_bad_duplicate
+test_group_bad_trailing() { _group_bad_envelope 's/$/ /' 'invalid group request' trailing; }
+run_test test_group_bad_trailing
+test_group_bad_version() { _group_bad_envelope 's/1}$/2}/' 'invalid group request' version; }
+run_test test_group_bad_version
+test_group_bad_nul() { _group_bad_envelope 's/list/rm/;s/{}/{"member":"\\u0000"}/' 'invalid group request' nul; }
+run_test test_group_bad_nul
+test_group_bad_consent() { _group_bad_envelope 's/list/add/;s/{}/{"consent":"yes","member":"game"}/' 'invalid group request' consent; }
+run_test test_group_bad_consent
+test_group_bad_size() { _group_bad_envelope '$_="x"x1048577' 'oversized request' size; }
+run_test test_group_bad_size
+test_group_bad_body() { _group_bad_envelope 's/list/msg/;s/{}/qq|{"body":"|.("x"x8193).qq|","kind":"text","to":"game"}|/e' 'invalid group request' body; }
+run_test test_group_bad_body
+test_group_bad_brief() { _group_bad_envelope 's/list/job-new/;s/{}/qq|{"brief":"|.("x"x65537).qq|","fenced":false,"member":"game","mode":"read","self":false,"writes":[]}|/e' 'invalid group request' brief; }
+run_test test_group_bad_brief
+test_group_bad_utf8() { _group_bad_envelope 's/list/\xff/' 'invalid request JSON' utf8; }
+run_test test_group_bad_utf8
+
 report_results
