@@ -24623,8 +24623,8 @@ _group_tmux_failure() {
 # Each of these verbs performs one recorded effect. A begun line by
 # itself, or a torn completion, cannot authorize a receipt or a retry.
 _group_step_complete() {
-    local steps="$2" detail="${2##* }"
-    case "$1:$steps" in
+    local record="$2" detail="${2##* }"
+    case "$1:$record" in
         job-send:$'begun mail\ndone mail '"$detail")
             [[ "$detail" =~ ^[0-9]+-[0-9]+-[0-9]+$ ]] ;;
         open:$'begun pane\ndone pane'|open:$'begun pane\nfailed pane') return 0 ;;
