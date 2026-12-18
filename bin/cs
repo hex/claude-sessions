@@ -24133,15 +24133,21 @@ _request_cli() {
 
 # Receipt lookup after claim retirement needs no checkout, lock or startup.
 _request_lookup() {
-    local journal found="" root="$SESSIONS_ROOT/.checkouts/.operations"
-    [[ "$1" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
+    local journal found="" root="$SESSIONS_ROOT/.checkouts/.operations" receipt
+    [[ "$1" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] ||
+        { _request_error "cs -request-status" "${1//[[:cntrl:]]/?} is not an operation id"; return 1; }
     for journal in "$root"/*/requests "$SESSIONS_ROOT/.groups/requests"/*; do
-        [ -f "$journal/$1/receipt" ] || continue
-        [ -z "$found" ] && _claim_listable "$journal" && _claim_listable "$journal/$1" &&
-            _claim_has "$journal/$1" receipt || return 1
+        [ -e "$journal/$1/receipt" ] || [ -L "$journal/$1/receipt" ] || continue
+        [ -z "$found" ] ||
+            { _request_error "cs -request-status" "multiple receipts for $1"; return 1; }
+        _claim_listable "$journal" && _claim_listable "$journal/$1" && _claim_has "$journal/$1" receipt ||
+            { _request_error "cs -request-status" "cannot verify receipt for $1"; return 1; }
         found="$journal"
     done
-    [ -n "$found" ] && _request_status "$found" "${1%.*}" "${1##*.}"
+    [ -n "$found" ] || { _request_error "cs -request-status" "no receipt for $1 yet"; return 1; }
+    receipt=$(_request_status "$found" "${1%.*}" "${1##*.}" 2>/dev/null) ||
+        { _request_error "cs -request-status" "cannot read receipt for $1"; return 1; }
+    printf '%s\n' "$receipt"
 }
 
 # A missing delivery copy is never authority to run the helper again.
