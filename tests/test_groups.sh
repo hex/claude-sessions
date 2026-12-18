@@ -4035,4 +4035,17 @@ run_test test_group_bad_brief
 test_group_bad_utf8() { _group_bad_envelope 's/list/\xff/' 'invalid request JSON' utf8; }
 run_test test_group_bad_utf8
 
+test_group_worker_action() (
+    _coordinator || return 1
+    source "$SCRIPT_DIR/../lib/54-requests.sh"
+    mkdir -p "$slot" "$journal" || return 1
+    echo '{"action":"commit"}' > "$slot/$op"
+    local out rc=0
+    out=$(_group_codec accept "$journal" 2>&1) || rc=$?
+    assert_eq "$op: unsupported action \"commit\"" "$out" "group rejects worker action" || return 1
+    assert_eq 1 "$rc" "wrong runner" || return 1
+    assert_not_exists "$journal/$op" "no accepted worker request" || return 1
+)
+run_test test_group_worker_action
+
 report_results
