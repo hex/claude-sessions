@@ -1359,10 +1359,11 @@ _group_request_execute() (
 )
 
 _group_request_run() (
-    [ "$#" = 2 ] || exit 1
+    [ "$#" = 2 ] || { echo "Usage: cs -group-requests <group> <nonce>" >&2; exit 1; }
     local group="$1" launch="$2" top slot journal seq id dir parent verb intent replay="" rc=0 job=""
     validate_session_name "$group"
-    [[ "$launch" =~ ^[0-9a-f]{32}$ ]] || exit 1
+    [[ "$launch" =~ ^[0-9a-f]{32}$ ]] ||
+        { _request_error "cs -group-requests" "$launch is not a launch nonce"; exit 1; }
     journal="$SESSIONS_ROOT/.groups/requests/$group"
     seq=$(_request_sequence "$journal" "$launch") || exit 1
     id="$launch.$seq"
@@ -1463,6 +1464,7 @@ _group_request_sandboxed() {
 
 _group_probe_denied() {
     local probe="$SESSIONS_ROOT/.groups/launch/$1/.probe.$$"
+    [ -d "${probe%/*}" ] || return 1
     if ( set -C; : > "$probe" ) 2>/dev/null; then
         unlink "$probe" || exit 1
         return 1
