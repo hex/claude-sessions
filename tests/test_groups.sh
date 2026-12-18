@@ -4183,6 +4183,37 @@ _coordinator_submit() {
     assert_not_exists "$slot/$id" "retired request" || return 1
 }
 
+_lookup_refusal() {
+    local rc=0 out
+    out=$("$CS_BIN" -request-status "$1" 2>"$TEST_TMPDIR/diagnostic") || rc=$?
+    assert_eq "cs -request-status: $2" "$(cat "$TEST_TMPDIR/diagnostic")" "lookup diagnostic" &&
+        assert_eq "" "$out" "no receipt output" && assert_eq 1 "$rc" "lookup exit"
+}
+
+test_group_lookup_pending() (
+    _coordinator && "$CS_BIN" -msg game hi >/dev/null || return 1
+    _lookup_refusal "$op" "no receipt for $op yet"
+)
+test_group_lookup_bad_id() (
+    _coordinator || return 1
+    _lookup_refusal nope "nope is not an operation id" &&
+        _lookup_refusal $'no\npe\t' "no?pe? is not an operation id"
+)
+test_group_lookup_invalid_receipt() (
+    _coordinator && mkdir -p "$journal/$op" || return 1
+    echo '{}' > "$journal/$op/receipt"
+    _lookup_refusal "$op" "cannot read receipt for $op"
+)
+test_group_lookup_duplicate() (
+    _coordinator && mkdir -p "$journal/$op" "$CS_SESSIONS_ROOT/.groups/requests/art/$op" || return 1
+    touch "$journal/$op/receipt" "$CS_SESSIONS_ROOT/.groups/requests/art/$op/receipt"
+    _lookup_refusal "$op" "multiple receipts for $op"
+)
+run_test test_group_lookup_pending
+run_test test_group_lookup_bad_id
+run_test test_group_lookup_invalid_receipt
+run_test test_group_lookup_duplicate
+
 test_group_submit_sequence() (
     _coordinator || return 1
     create_test_session notes >/dev/null || return 1
