@@ -126,7 +126,7 @@ _request_codec() {
             my %schema=(
                 "job-new"=>[qw(member mode writes self fenced brief)],
                 spawn=>[qw(name tasks brief)], "job-send"=>["id"], "job-close"=>[qw(id as)], add=>[qw(member consent)],
-                rm=>["member"], list=>[], msg=>[qw(to kind body)]
+                open=>["member"], rm=>["member"], list=>[], msg=>[qw(to kind body)]
             );
             my $bad="invalid group request\n";
             die $bad unless defined $verb && !ref($verb) && $schema{$verb} &&
@@ -609,7 +609,7 @@ _request_codec() {
             } elsif ($verb eq "job-close") { @f{qw(id as)}=@args }
             elsif ($verb eq "job-send") { $f{id}=$args[0] }
             elsif ($verb eq "add") { @f{qw(member consent)}=@args }
-            elsif ($verb eq "rm") { $f{member}=$args[0] }
+            elsif ($verb eq "rm" || $verb eq "open") { $f{member}=$args[0] }
             elsif ($verb eq "msg") { @f{qw(to kind body)}=@args }
             group_fields($verb,\%f);
         } elsif ($action eq "report") {
@@ -1326,6 +1326,9 @@ _group_request_execute() (
             fi
             outcome=$(jq -er .fields.as "$dir/request") || exit 1
             run_group job-close "$job" --as "$outcome" ;;
+        open)
+            member=$(jq -er .fields.member "$dir/request") || exit 1
+            run_group open "$member" ;;
         list) run_group list --porcelain ;;
         add|rm)
             member=$(jq -er .fields.member "$dir/request") || exit 1
@@ -1422,6 +1425,7 @@ _group_request_run() (
                 if ! awk -F '\t' -v id="$detail" '$2=="mail" && $3==id {found=1} END {exit !found}' "$sent" 2>/dev/null; then
                     cs_append_inside "$sent" printf '%s\t%s\t%s\n' "$(date +%s)" mail "$detail" || exit 1
                 fi ;;
+            open:$'begun pane\ndone pane') ;;
             job-send:$'begun window\ndone window '?*|spawn:$'begun window\ndone window '?*) ;;
             *) _group_uncertain "$id"; exit 1 ;;
         esac
@@ -1439,7 +1443,7 @@ _group_request_run() (
 _group_request_handles() {
     case "${1:-}" in
         -spawn|-request-status|-request-resume|-request-ack) return 0 ;;
-        -group) case "${2:-}" in job-new|job-close|job-send|list|add|rm|reconcile) return 0 ;; esac ;;
+        -group) case "${2:-}" in job-new|job-close|job-send|open|list|add|rm|reconcile) return 0 ;; esac ;;
         -msg)
             case "${2:-}" in ""|log|thread|--reply|-r) return 1 ;; esac
             [ "$#" = 3 ] || { [ "$#" = 5 ] && { [ "$3" = -k ] || [ "$3" = --kind ]; }; }

@@ -129,6 +129,7 @@ _group_open_window() {  # group
 _group_open_pane() {  # member
     local m="${1:-}" members line found="" pane="" id name folder reason
     [ $# -eq 1 ] && [ -n "$m" ] || error "Usage: cs -group open <member>"
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit open "$m"; return; fi
     members=$(_group_members "$_GROUP_DIR") || members=""
     while IFS= read -r line; do
         [ "$line" != "$m" ] || found=1
