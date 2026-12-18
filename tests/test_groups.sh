@@ -4231,7 +4231,7 @@ test_group_reconcile() (
     _group_refusal "studio: reconcile needs your approval; type: !cs -group reconcile $first" _in_group studio reconcile "$first" || return 1
     assert_not_exists "$journal/$first/receipt" "no sandboxed review" || return 1
     chmod 755 "$launch_dir"
-    expected=$(jq -cn --arg op "$first" --arg found "$(cat "$journal/$first/intent")" '{operation:$op,state:"reviewed-uncertain",head:"-",reviewer:"user",found:$found}')
+    expected=$(jq -cn --arg op "$first" '{operation:$op,state:"reviewed-uncertain",head:"-",reviewer:"user",found:"msg"}')
     receipt=$(_in_group studio reconcile "$first") || return 1
     assert_eq "$expected" "$receipt" "reviewed intent" || return 1
     assert_eq "$expected" "$(cat "$journal/$first/receipt")" "durable review" || return 1
@@ -4528,5 +4528,30 @@ run_test test_group_msg_reply
 run_test test_group_mail_read
 run_test test_group_mail_bound
 run_test test_group_msg_log
+
+test_group_reconcile_missing_launch() (
+    _coordinator || return 1
+    chmod 755 "$launch_dir"
+    mv "$launch_dir" "$TEST_TMPDIR/launch" || return 1
+    launch_dir="$TEST_TMPDIR/launch"
+    mkdir -p "$journal/$op"
+    echo msg > "$journal/$op/intent"
+    local rc=0 out
+    out=$(_in_group studio reconcile "$op" 2>&1) || rc=$?
+    assert_eq 0 "$rc" "review without launch ($out)" || return 1
+    jq -e '.state=="reviewed-uncertain" and .found=="msg"' "$journal/$op/receipt" >/dev/null
+)
+
+test_group_runner_usage() (
+    _coordinator || return 1
+    _group_refusal "Usage: cs -group-requests <group> <nonce>" "$CS_BIN" -group-requests studio || return 1
+)
+test_group_runner_nonce() (
+    _coordinator || return 1
+    _group_refusal "cs -group-requests: paint is not a launch nonce" "$CS_BIN" -group-requests studio paint || return 1
+)
+run_test test_group_reconcile_missing_launch
+run_test test_group_runner_usage
+run_test test_group_runner_nonce
 
 report_results
