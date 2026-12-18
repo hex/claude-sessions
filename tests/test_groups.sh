@@ -4301,4 +4301,18 @@ test_group_probe_under_sandbox_exec() (
 )
 run_test test_group_probe_under_sandbox_exec
 
+test_group_steps() (
+    _coordinator || return 1
+    _load_runner || return 1
+    local _GROUP_STEPS="$TEST_TMPDIR/steps"
+    _spawn_window game paint >/dev/null || return 1
+    assert_eq $'begun window\ndone window @0' "$(cat "$_GROUP_STEPS")" "window boundaries" || return 1
+    _GROUP_STEPS="$TEST_TMPDIR/missing/steps"
+    local rc=0
+    ( _spawn_window game paint ) >/dev/null 2>&1 || rc=$?
+    assert_eq 1 "$rc" "failed append stops spawn" || return 1
+    assert_eq 1 "$(grep -c '^new-session ' "$FAKE_TMUX_DIR/log")" "one window" || return 1
+)
+run_test test_group_steps
+
 report_results
