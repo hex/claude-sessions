@@ -222,9 +222,10 @@ _group_attach_args() {  # session name
 # when the fence guard the hooks run is missing, when the sessions root,
 # the group's folder or a cache folder holds [, ], *, ? or a line break or
 # is not valid UTF-8, which the sandbox would read as a pattern or mangle,
-# and when cs cannot write either file.
+# when a settings tier its claude would load is refused
+# (_group_launch_admission), and when cs cannot write either file.
 _group_launch_args() {  # session name, member folders
-    local name="$1" folders="$2" guard root folder cache p f top gits="" dir nonce
+    local name="$1" folders="$2" guard root folder cache p f top gits="" dir nonce rules
     guard="$HOOKS_DEPLOY_DIR/fence-guard.sh"
     [ -x "$guard" ] && [ ! -L "$guard" ] ||
         error "$name: cs cannot find its fence guard $guard, so its claude would start without the hook that keeps its file tools out of the group's records. Reinstall cs, then reopen."
@@ -240,6 +241,8 @@ _group_launch_args() {  # session name, member folders
         _group_utf8_ok "$p" ||
             error "$name: cs cannot write its claude's launch settings, as $p is not valid UTF-8 or jq cannot check it. Reach it by a path that is, or fix jq, then reopen."
     done
+    rules=$(_group_launch_admission "$name" "$folder" "$folder"$'\n'"$HOME/Library/Caches"$'\n'"$cache") ||
+        error "${rules:-$name: cs cannot read the settings tiers its claude would load, so it cannot write its launch settings. Fix them, then reopen.}"
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         top=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$f" && git rev-parse --show-toplevel) 2>/dev/null ) && [ -n "$top" ] || continue
@@ -259,13 +262,47 @@ _group_launch_args() {  # session name, member folders
         error "$name: $dir/settings.json or $dir/launch is a link, so cs cannot write its claude's launch settings. Remove it, then reopen."
     nonce=$(_claim_new_generation) && [ -n "$nonce" ] ||
         error "$name: cs cannot make a launch nonce from /dev/urandom, so it cannot start its claude. Fix it, then reopen."
-    cs_write_atomic "$dir/settings.json" _group_launch_json "$name" "$folder" "$root" "$guard" "$nonce" "$folders" "$gits" "$cache" ||
+    cs_write_atomic "$dir/settings.json" _group_launch_json "$name" "$folder" "$root" "$guard" "$nonce" "$folders" "$gits" "$cache" "$rules" ||
         error "$name: cs cannot write $dir/settings.json, so its claude would start outside its sandbox. Fix it, then reopen."
     cs_write_atomic "$dir/launch" printf '%s\n' "$nonce" ||
         error "$name: cs cannot write $dir/launch, so no request of its claude would match its launch. Fix it, then reopen."
     export CS_GROUP_LAUNCH="$nonce"
     _CS_CLAUDE_ARGS+=(--settings "$dir/settings.json")
 }
+
+# The Bash deny rules of group <name>'s launch settings, one per line, once
+# a fenced start's tier reader (_fence_tier, in coordinator mode) admits
+# each settings tier its claude would load, the managed ones, the user's and
+# the two in the group's own .claude, with <roots> (M3). A command a tier's
+# sandbox.excludedCommands lists would run outside the sandbox, so it gets
+# Bash(<command>) and, unless it ends in *, Bash(<command> *) (Q2(b)), and
+# each tier that lists any is named on one line on stderr, once per
+# process. A tier the reader refuses prints its line on stdout instead, and
+# the call returns 1.
+_group_launch_admission() (  # name, physical folder, roots
+    local rules=""
+    _group_launch_tier() {  # session, file, tier, physical folder, roots
+        local entries e named=""
+        _fence_tier "$@" coordinator || exit 1
+        [ -e "$2" ] || return 0
+        entries=$(jq -r '.sandbox.excludedCommands // [] | .[]' "$2") || { echo "$1: cannot verify $2"; exit 1; }
+        [ -n "$entries" ] || return 0
+        while IFS= read -r e; do
+            rules="${rules}Bash($e)"$'\n'
+            case "$e" in
+                *'*') ;;
+                *) rules="${rules}Bash($e *)"$'\n' ;;
+            esac
+            named="${named:+$named, }$e"
+        done <<< "$entries"
+        [ -n "$_GROUP_ATTACH_NAMED" ] ||
+            warn "$1: sandbox.excludedCommands in $2 would run outside the sandbox, so $1's claude is denied them: $named" >&2
+    }
+    _fence_managed_and_user_tiers _group_launch_tier "$1" "$2" "$3" || exit 1
+    _group_launch_tier "$1" "$2/.claude/settings.json" project "$2" "$3"
+    _group_launch_tier "$1" "$2/.claude/settings.local.json" project "$2" "$3"
+    printf '%s' "$rules"
+)
 
 # The launch settings of group <name> (design 3.3), for
 # _group_launch_args. The sandbox denies writes, in this order and each
@@ -277,18 +314,19 @@ _group_launch_args() {  # session name, member folders
 # no network key. The deny rules are Edit rules alone, as Claude Code never
 # matches a Write or NotebookEdit one: two per denied path (the path and
 # its subtree), _group_deny_json's on each member's .cs in its other letter
-# cases, and the group's .cs/local spelled through the sessions root. The
+# cases, the group's .cs/local spelled through the sessions root, and the
+# Bash rules of <bash rules> (_group_launch_admission), one per line. The
 # hooks run the fence guard's group modes with the sessions root, the group
 # and the nonce: group-pre before each file tool, which denies a write
 # into a denied path in any letter case, then group-post and group-failure
 # after each Bash call and group-stop at each stop, which drain the group's
 # requests.
-_group_launch_json() {  # name, physical folder, physical sessions root, guard, nonce, member folders, member .git paths, cache folder
+_group_launch_json() {  # name, physical folder, physical sessions root, guard, nonce, member folders, member .git paths, cache folder, bash rules
     local rules
     rules=$(_group_deny_json "$6") || return 1
     jq -n --arg folder "$2" --arg root "$3" --arg guard "$(_sq "$4")" \
         --arg args "$(_sq "$SESSIONS_ROOT") $(_sq "$1") $(_sq "$5")" \
-        --arg folders "$6" --arg gits "$7" --arg cache "$8" --arg home "$HOME" \
+        --arg folders "$6" --arg gits "$7" --arg cache "$8" --arg bash "$9" --arg home "$HOME" \
         --arg own "$(_fence_protected "$2")" --arg spelled "$SESSIONS_ROOT/$1/.cs/local" \
         --argjson rules "$rules" '
       def lines: split("\n") | map(select(length > 0));
@@ -301,7 +339,7 @@ _group_launch_json() {  # name, physical folder, physical sessions root, guard, 
       {sandbox: {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
                  filesystem: {allowWrite: [$home+"/Library/Caches", $cache], denyWrite: $paths}},
        permissions: {deny: ([$paths[] | "Edit(/"+.+")", "Edit(/"+.+"/**)"] + $rules.permissions.deny
-                            + ["Edit(/"+$spelled+"/**)"] | once)},
+                            + ["Edit(/"+$spelled+"/**)"] + ($bash | lines) | once)},
        hooks: {PreToolUse: hook("Edit|Write|NotebookEdit"; "pre"; 10), PostToolUse: hook("Bash"; "post"; 60),
                PostToolUseFailure: hook("Bash"; "failure"; 60), Stop: hook(""; "stop"; 60)}}'
 }
