@@ -59,6 +59,15 @@ this command queues a request, and when the receipt's `exit` is 0, its
 sandbox, give it `--write` paths: when its write set is the member's whole
 folder, the receipt's diagnostic ends in `committer profile unavailable`.
 
+When only the member's own session runs in its checkout and the member gave
+this group control (`/group`), the self job shares the checkout with it, and
+cs says so on one line. Then send the member a text note (below) that names
+the write set and asks it to leave those paths alone, and not to stash,
+reset or check out, until the job closes. Commit each finished path at
+once. Pass `--accept-shared` only on the user's word, as cs says when it
+refuses the commit. The job closes as `done-unverified`. Taking control
+back does not close a job it let in; `/job close` does.
+
 ## /job send <id>
 
 Run `cs -group job-send <id>` and relay what it printed. cs picks the

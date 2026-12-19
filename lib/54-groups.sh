@@ -790,7 +790,7 @@ _job_text() {  # member, mode, self, created, fenced, route, task, write-set pat
 }
 
 _job_new() {
-    local route="" task="" explicit_mode=no has_task=no
+    local route="" task="" explicit_mode=no has_task=no _JOB_SHARED_WITH=""
     local fenced=no member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock lock_rc=0 lock_why
     local -a writes=()
     local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>"
@@ -943,6 +943,17 @@ _job_new() {
             ( _claim_release "$key" "$_GROUP_NAME" "$id" ) || true
             _job_unmake "$jobdir"
             error "cs -group job-new: no job made"
+        fi
+        # A job beside the member's own session (_job_refuse_writer) marks
+        # its claim shared, so the helper wants --accept-shared and the close
+        # is done-unverified. The notice goes to stderr: stdout is the id.
+        if [ -n "$_JOB_SHARED_WITH" ]; then
+            if ! _claim_mark_shared "$key" "$_JOB_SHARED_WITH"; then
+                ( _claim_release "$key" "$_GROUP_NAME" "$id" ) || true
+                _job_unmake "$jobdir"
+                error "cs -group job-new: cs cannot record in $(_claim_dir "$key")/shared that $member shares its checkout; no job made"
+            fi
+            printf '%s\n' "job $id shares $member's checkout with $member's open session: commits need --accept-shared and the job closes as done-unverified. Tell $member which paths the job writes: cs -msg $member -k text \"...\"" >&2
         fi
     fi
     printf '%s\n' "$id"
@@ -1169,9 +1180,14 @@ _job_unmake() {  # job dir
 # checkout: a job's claim, or any running session there but the group's own,
 # the member's own included. Errors naming the writer. A stale claim is let
 # through here: _claim_publish refuses it with the line that says how to
-# remove it (ruling 13), as it does a stale claim under another key.
+# remove it (ruling 13), as it does a stale claim under another key. The
+# member's own session is let through when the member gave the group
+# control (_group_controls) and every session running there is the member
+# or the group (-ef): cs_checkout_writer names only the first, so the whole
+# list comes from cs_checkout_sessions. The job then shares the checkout
+# with the member, and _JOB_SHARED_WITH, a local of _job_new, names it.
 _job_refuse_writer() {  # member, folder
-    local rec rc=0
+    local rec rc=0 sessions name other="" member_runs=""
     rec=$(cs_checkout_writer "$2" "$_GROUP_NAME") || rc=$?
     [ "$rc" != 0 ] || _claim_refuse_fenced "$1" "$rec"
     case "$rc" in
@@ -1183,7 +1199,23 @@ _job_refuse_writer() {  # member, folder
                     error "cs -group job-new: $1's checkout is held by job ${rec%%$'\037'*}/$(printf '%s' "$rec" | cut -d $'\037' -f 2); a coordinator edit job waits until that job is closed"
                     ;;
                 session$'\037'*)
-                    error "cs -group job-new: session ${rec#session$'\037'} runs in $1's checkout; a coordinator edit job needs it closed first"
+                    sessions=$(cs_checkout_sessions "$2") \
+                        || error "cs -group job-new: cs could not list processes with ps, so it cannot tell who writes in $2"
+                    while IFS= read -r name; do
+                        [ -n "$name" ] || continue
+                        if [ "$SESSIONS_ROOT/$name" -ef "$SESSIONS_ROOT/$1" ]; then
+                            member_runs=yes
+                        elif [ ! "$SESSIONS_ROOT/$name" -ef "$_GROUP_DIR" ]; then
+                            other="$name"
+                            break
+                        fi
+                    done <<< "$sessions"
+                    [ -z "$other" ] || error "cs -group job-new: session $other runs in $1's checkout; a coordinator edit job needs it closed first"
+                    # Nobody runs there any more: the job holds the checkout alone.
+                    [ -n "$member_runs" ] || return 0
+                    _group_controls "$_GROUP_NAME" "$1" \
+                        || error "cs -group job-new: session $1 runs in $1's checkout; a coordinator edit job needs it closed first, or $1's control (type: !cs -group control $1 yes)"
+                    _JOB_SHARED_WITH="$1"
                     ;;
                 *) error "cs -group job-new: cs could not tell who writes in $2" ;;
             esac
