@@ -60,6 +60,7 @@ _group_link_only_why_open() {  # name
 # cs -group job-close <id> --as done|failed|abandoned
 # cs -group open <member>      splits a pane for <member> off the group's pane
 # cs -group control <member> yes|no   the member's user gives the group control, or takes it back
+# cs -group task <member> "<task>"     queues a task in the queue of a member that gave control
 # Hidden: the user-only /group skill and the /job skill run it inside the
 # group's session.
 run_group() {
@@ -76,7 +77,8 @@ run_group() {
         reconcile) _group_require_current; _group_reconcile "$@" ;;
         open) _group_require_current; _group_open_pane "$@" ;;
         control) _group_require_current; _group_control "$@" ;;
-        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned | open <member> | control <member> yes|no" ;;
+        task) _group_require_current; _group_task "$@" ;;
+        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned | open <member> | control <member> yes|no | task <member> \"<task>\"" ;;
     esac
 }
 

@@ -68,7 +68,10 @@ takes it back. Never run either command yourself. If the user asks for
 control, relay this line word for word:
 `<group>: control needs your approval; type: !cs -group control <member> yes`
 cs refuses the command from the sandbox with that same line. Removing the
-member drops its control, and adding it again starts with none.
+member drops its control, and adding it again starts with none. With
+control, this group queues tasks straight into the member's queue
+(`/job task`) and may make a self job beside the member's own open
+session (`/job new` with `--self`).
 
 ## /group remove <member>
 

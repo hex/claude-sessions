@@ -20,7 +20,7 @@ commands below, and when its receipt's `exit` is 0, the receipt's `head` field
 holds the commit it made. The sandbox refuses every other `cs -commit-paths`
 form, `--accept-head` included. Run those from a terminal.
 Receipt commands run directly. Every other cs command in this skill queues
-a request, including `cs -group list --porcelain`, and prints
+a request, including `cs -group list --porcelain` and `cs -group task`, and prints
 `request <operation> queued; its result comes back after this command`.
 The receipt arrives after the command. Its `job` field holds the job's id
 and its `output` field holds the command's output. If a sub-agent ran the
@@ -92,6 +92,20 @@ SendMessage says the member is unreachable, the member is not open and
 mail alone carries the job.
 The user can run `/list-agents` to see which sessions are open; its output
 reaches the user, not you.
+
+## /job task <member> "<task>"
+
+A member whose user gave this group control (`/group`) takes tasks
+straight into its queue. Run `cs -group task <member> "<task>"` and relay
+what it printed. The task is one line of at most 8192 bytes. cs sends the
+member task mail from this group, queues it, and says whether the member's
+queue runs now: a running queue takes the task after the ones before it,
+and the member's user starts a stopped one with `cs -queue start`. This
+group never starts a member's queue. Without control cs refuses: send the
+task as task mail instead (`cs -msg <member> -k task "<task>"`), which the
+member's user accepts, or ask the user to give control. cs checks control
+again when it runs the request, so it refuses a task once the member's
+user takes control back.
 
 ## /job list
 
