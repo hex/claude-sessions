@@ -5363,4 +5363,44 @@ test_run_job_approval() (
 run_test test_run_job_consent
 run_test test_run_job_approval
 
+test_run_job_send_approval() (
+    _coordinator && _run_job_fixture && _coordinator_submit 1 _new_run_job || return 1
+    local id
+    id=$(jq -r .job "$journal/$op/receipt")
+    _group_refusal "studio: job-send needs your approval; type: !cs -group job-send $id" _in_group studio job-send "$id" || return 1
+    assert_not_exists "$slot/$CS_GROUP_LAUNCH.2" "no submission" || return 1
+    jq -cSj --arg id "$id" '.sequence=2 | .verb="job-send" | .fields={id:$id}' "$journal/$op/request" > "$slot/$CS_GROUP_LAUNCH.2"
+    _group_refusal "$CS_GROUP_LAUNCH.2: invalid group request" _drain &&
+        assert_not_exists "$CS_SESSIONS_ROOT/.spawn/game@paint.seed" "no seed"
+)
+
+test_run_job_send() (
+    _studio_with_game && _run_job_fixture || return 1
+    local game="$CS_SESSIONS_ROOT/game" seed="$CS_SESSIONS_ROOT/.spawn/game@paint.seed" id
+    id=$(_new_run_job) || return 1
+    _group_refusal 'Error: cs -group job-send: game has not consented to unattended runs for studio' _in_group studio job-send "$id" || return 1
+    assert_not_exists "$seed" "no consent" || return 1
+    _in_group studio job-close "$id" --as abandoned && _in_group studio rm game &&
+        _in_group studio add game --consent yes --unattended yes || return 1
+    id=$(_new_run_job) || return 1
+    echo notes > "$game/notes"
+    git -C "$game" add notes || return 1
+    _group_refusal 'Error: cs -group job-send: game has uncommitted tracked changes; an unattended run starts from a clean base' _in_group studio job-send "$id" || return 1
+    assert_not_exists "$seed" "dirty" || return 1
+    git -C "$game" reset -q HEAD -- notes || return 1
+    _in_group studio job-send "$id" || return 1
+    assert_eq studio "$(sed -n 2p "$seed")" "no job" &&
+        assert_eq '--- cs-spawn-unattended ---' "$(sed -n 3p "$seed")" "run" &&
+        assert_eq "$(printf 'unattended\t%s' "$(git -C "$game" rev-parse HEAD)")" "$(cut -f2- "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent")" "start" &&
+        assert_eq 'studio notify' "$(jq -r '.from+" "+.kind' "$game/.cs/local/mail/new"/*.json)" "one notify"
+)
+
+test_run_job_spawn_invariant() (
+    _studio_with_game && _run_job_fixture || return 1
+    _group_refusal 'Error: cs -spawn --job: a job is no unattended run; drop --unattended' "$CS_BIN" -spawn game --job x --unattended --brief "$brief"
+)
+run_test test_run_job_send_approval
+run_test test_run_job_send
+run_test test_run_job_spawn_invariant
+
 report_results
