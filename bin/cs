@@ -22262,12 +22262,8 @@ _group_control() {  # member, yes|no
 # and so does the group's roster, so a line left for a session that is no
 # longer a member gives nothing. The one reader of the grant.
 _group_controls() {  # group, member
-    local file="$SESSIONS_ROOT/.groups/control/$1" line found="" members m
-    [ -f "$file" ] || return 1
-    while IFS= read -r line || [ -n "$line" ]; do
-        [ "$line" != "$2" ] || found=1
-    done < "$file"
-    [ -n "$found" ] || return 1
+    local members m
+    _group_listed control "$1" "$2" || return 1
     members=$(_group_members "$SESSIONS_ROOT/$1") || return 1
     while IFS= read -r m; do
         [ "$m" != "$2" ] || return 0
@@ -22608,15 +22604,29 @@ _group_members() {  # group dir
     [ -n "$any" ]
 }
 
+# The member lists at the sessions root: each folder .groups/<list> holds
+# one file a group, .groups/<list>/<group>, naming a member a line whose
+# user said yes to that group by name: spawn consent (consent), unattended
+# consent (consent-unattended) and control. _group_listed reads them,
+# _group_forget takes a removed group's files and _group_forget_member a
+# removed member's lines. The picker's delete names the same folders
+# (GROUP_MEMBER_LISTS in tui/src/session.rs).
+_GROUP_MEMBER_LISTS=(consent consent-unattended control)
+
+# True when the member list <list> of <group> names <member>.
+_group_listed() {  # list, group, member
+    local file="$SESSIONS_ROOT/.groups/$1/$2" line
+    [ -f "$file" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        [ "$line" != "$3" ] || return 0
+    done < "$file"
+    return 1
+}
+
 # True when the consent file of <group> names <member>: the member's user
 # said yes, at /group add, to the group spawning it with a job.
 _group_consents() {  # group, member
-    local file="$SESSIONS_ROOT/.groups/consent${3:-}/$1" line
-    [ -f "$file" ] || return 1
-    while IFS= read -r line || [ -n "$line" ]; do
-        [ "$line" != "$2" ] || return 0
-    done < "$file"
-    return 1
+    _group_listed "consent${3:-}" "$1" "$2"
 }
 
 # True when <path> is valid UTF-8: jq reads --arg as UTF-8 and writes
@@ -23179,23 +23189,25 @@ _group_abandon_jobs() {  # name
     done <<< "$jobs"
 }
 
-# Removes the consent file of group <group> once cs -rm removed it, so a
-# session given its name later is spawned by no member's word. Its control
-# file goes too, so that session is given no member's control either.
+# Removes the member lists of group <group> once cs -rm removed it, so a
+# session given its name later is spawned by no member's word and given no
+# member's control, and its launch folder, so that session's claude starts
+# under no settings or nonce written for this one.
 _group_forget() {  # group
-    rm -f -- "$SESSIONS_ROOT/.groups/consent-unattended/$1" || error "cs -rm: cannot remove $SESSIONS_ROOT/.groups/consent-unattended/$1"
-    rm -f -- "$SESSIONS_ROOT/.groups/control/$1" || error "cs -rm: cannot remove $SESSIONS_ROOT/.groups/control/$1"
-    rm -f -- "$SESSIONS_ROOT/.groups/consent/$1" \
-        || error "cs -rm removed $1, but not its consent file $SESSIONS_ROOT/.groups/consent/$1; delete it by hand"
+    local list
+    [ -n "$1" ] || error "cs -rm: _group_forget was given no group name"
+    for list in "${_GROUP_MEMBER_LISTS[@]}"; do
+        rm -f -- "$SESSIONS_ROOT/.groups/$list/$1" \
+            || error "cs -rm removed $1, but not its member list $SESSIONS_ROOT/.groups/$list/$1; delete it by hand"
+    done
+    rm -rf -- "$SESSIONS_ROOT/.groups/launch/$1" \
+        || error "cs -rm removed $1, but not its launch folder $SESSIONS_ROOT/.groups/launch/$1; delete it by hand"
 }
 
 # Takes the line <name> out of every group's member lists once cs -rm
 # removed the session <name>, a folder or a link, so a session given the
-# name later is spawned by no group on that word: the member lists are the
-# files at the sessions root that record, one file a group, the members
-# whose user said yes to it by name, and the list of their folders below is
-# the one this walk reads, so another member list is one more entry in it.
-# Each roster keeps the name, and shows the member as not attached. Only a
+# name later is spawned by no group on that word nor given its control:
+# it walks every folder _GROUP_MEMBER_LISTS names. Each roster keeps the name, and shows the member as not attached. Only a
 # file that holds the line is rewritten, under its group's roster.lock,
 # which /group add and /group remove hold to write it (no lock when the
 # group has no folder for one). Called directly, with no lock held: each
@@ -23203,7 +23215,7 @@ _group_forget() {  # group
 # is named on a line of its own, and rc is 1 when there was one.
 _group_forget_member() {  # name
     local list dir file found lock lock_rc why rc=0 but="cs -rm removed $1, but"
-    for list in consent consent-unattended; do
+    for list in "${_GROUP_MEMBER_LISTS[@]}"; do
         dir="$SESSIONS_ROOT/.groups/$list"
         [ -e "$dir" ] || continue
         if [ ! -d "$dir" ] || [ ! -r "$dir" ] || [ ! -x "$dir" ]; then

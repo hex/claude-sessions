@@ -1701,7 +1701,8 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
         // the file, and so does a feature git removed above, as `cs -rm`'s
         // worktree arm returns before `_group_forget`. A feature whose base is
         // gone is removed here, as `cs -rm` falls through to its `rm -rf`, and
-        // takes the file of its name. A session that is no group has none.
+        // takes the files and the launch folder of its name. A session that is
+        // no group has none.
         for list in GROUP_MEMBER_LISTS {
             let consent = root.join(list).join(name);
             if let Err(e) = fs::remove_file(&consent) {
@@ -1711,6 +1712,15 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
                         consent.display()
                     )));
                 }
+            }
+        }
+        let launch = root.join(".groups/launch").join(name);
+        if let Err(e) = fs::remove_dir_all(&launch) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                notes.push(RemovalNote::LeftBehind(format!(
+                    "could not delete its launch folder {}; delete it by hand: {e}",
+                    launch.display()
+                )));
             }
         }
     }
@@ -1729,9 +1739,10 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
 
 /// The member lists at the sessions root: each records, one file a group
 /// (`<list>/<group>`), the members whose user said yes to that group by
-/// name. The one place the picker names them; `cs -rm` walks the list in
-/// `_group_forget_member`.
-const GROUP_MEMBER_LISTS: [&str; 2] = [".groups/consent", ".groups/consent-unattended"];
+/// name: spawn consent, unattended consent and control. The one place the
+/// picker names them; `cs -rm` walks the same folders
+/// (`_GROUP_MEMBER_LISTS` in lib/54-groups.sh).
+const GROUP_MEMBER_LISTS: [&str; 3] = [".groups/consent", ".groups/consent-unattended", ".groups/control"];
 
 /// Takes the line `name` out of every group's member lists
 /// ([`GROUP_MEMBER_LISTS`]) once its session is removed, as `cs -rm` does

@@ -56,12 +56,8 @@ _group_control() {  # member, yes|no
 # and so does the group's roster, so a line left for a session that is no
 # longer a member gives nothing. The one reader of the grant.
 _group_controls() {  # group, member
-    local file="$SESSIONS_ROOT/.groups/control/$1" line found="" members m
-    [ -f "$file" ] || return 1
-    while IFS= read -r line || [ -n "$line" ]; do
-        [ "$line" != "$2" ] || found=1
-    done < "$file"
-    [ -n "$found" ] || return 1
+    local members m
+    _group_listed control "$1" "$2" || return 1
     members=$(_group_members "$SESSIONS_ROOT/$1") || return 1
     while IFS= read -r m; do
         [ "$m" != "$2" ] || return 0
