@@ -22740,9 +22740,11 @@ _group_attach_args() {  # session name
 
 # The physical folder git rev-parse <option> names for member folder
 # <folder>, printed with a "." after it so a line break that ends the path
-# survives the caller's $( ).
+# survives the caller's $( ). CDPATH goes too: git names a plain
+# checkout's common folder as the relative .git, which cd would look up
+# in CDPATH first and print.
 _group_git_folder() (  # member folder, rev-parse option
-    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR CDPATH
     local p
     cd -- "$1" && p=$(git rev-parse "$2" && echo .) || exit 1
     p=${p%.}
