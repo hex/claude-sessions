@@ -94,7 +94,7 @@ rotate_narrative() {
     # take out of the session even when the narrative there links back in.
     ! _cs_refuses_write rotate_narrative "$meta_dir/memory" || error "Cannot write to $meta_dir/memory"
     local snap
-    snap=$(mktemp "$meta_dir/memory/.narrative.$actor.rotate.XXXXXX") || error "Cannot write to $meta_dir/memory"
+    snap=$(cs_mktemp_in "$meta_dir/memory" ".narrative.$actor.rotate.XXXXXX") || error "Cannot write to $meta_dir/memory"
     cp "$live" "$snap"
     # grep -c exits 1 on zero matches; under set -e -o pipefail that would end
     # cs instead of reaching the warning below, hence the || true.
@@ -136,7 +136,7 @@ rotate_narrative() {
     # Every temp name here is unpredictable: a clone can commit any name it
     # can guess, as a link out of the session (audit M8, Codex r1).
     local body
-    body=$(mktemp "$arch_dir/.body.XXXXXX") || { rm -f "$snap"; error "Cannot write to $arch_dir"; }
+    body=$(cs_mktemp_in "$arch_dir" .body.XXXXXX) || { rm -f "$snap"; error "Cannot write to $arch_dir"; }
     # head first, tail second: the bounded producer runs to completion and the
     # consumer reads all of it. The other order lets head close the pipe early
     # and tail die of SIGPIPE, which pipefail turns into a failed rotation on
@@ -152,7 +152,7 @@ rotate_narrative() {
         rm -f "$body" "$snap"
         error "archive chunk $chunk is a symlink; cs will not rotate through it."
     fi
-    chunk_tmp=$(mktemp "$arch_dir/.chunk.XXXXXX") || { rm -f "$body" "$snap"; error "Cannot write to $arch_dir"; }
+    chunk_tmp=$(cs_mktemp_in "$arch_dir" .chunk.XXXXXX) || { rm -f "$body" "$snap"; error "Cannot write to $arch_dir"; }
     {
         printf '<!-- rotated from narrative.%s.md: %s sections through %s -->\n' "$actor" "$sections" "$through"
         printf '<!-- verbatim copy of the sections that preceded the live tail; never edited -->\n\n'

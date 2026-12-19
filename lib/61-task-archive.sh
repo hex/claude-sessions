@@ -346,7 +346,7 @@ archive_tasks_run() {
         if out=$(_cs_write_leaves_session "$session_dir" "$dst"); then
             error ".cs/${dst#"$meta_dir"/} leads to $out, outside the session; every row is still in the live list"
         fi
-        tmp=$(mktemp "$day_dir/json/.row.XXXXXX") \
+        tmp=$(cs_mktemp_in "$day_dir/json" .row.XXXXXX) \
             || error "could not copy task row #$id to .cs/${dst#"$meta_dir"/}; every row is still in the live list"
         if ! cp "$store/$id.json" "$tmp" || ! mv "$tmp" "$dst"; then
             rm -f "$tmp"

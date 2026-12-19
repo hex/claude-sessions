@@ -230,7 +230,7 @@ _clone_capability() {  # src_dir dest_dir
         return 0
     fi
     if _cp_is_gnu; then
-        if ! probe=$(mktemp "$2/.cs-clone-probe.XXXXXX") || ! printf 'x\n' > "$probe"; then
+        if ! probe=$(cs_mktemp_in "$2" .cs-clone-probe.XXXXXX) || ! printf 'x\n' > "$probe"; then
             [ -z "$probe" ] || rm -f "$probe"
             printf 'cs could not write a file in %s to learn whether its volume clones files\n' "$2"
             return 1

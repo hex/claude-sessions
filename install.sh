@@ -1738,12 +1738,12 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "d9c9740020db1b030c79e3e449e9371c7961bc57f94b839d6a0738ed2d56ffb4  bin/cs"
-    "9029840396b3d0f71cb8cdc7ccd43c49be0df3dca20b60da9aff710b5dff889d  bin/cs-secrets"
+    "484cc196f07321eceedb2edbccac2fe8bd9c6f08d49d453436998fc59d8be8fa  bin/cs"
+    "bfc5430e763286af86640f384d3be60a3a9949fc74d5a01b6af89c0dd49c71a2  bin/cs-secrets"
     "4a7654c48dfd846fa5d0f278b4e06248f7b3640b0971b758fc434b44ac2ad089  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "8a43535c0c6b2ba53c26b95ee15de5463b0d412ced7a042c7423fefc35410f46  hooks/cs-shared.sh"
+    "cbfcedf59fcd0362bbaf24c40f228d0aac039d24c6ebc37374b0e47471ffe40d  hooks/cs-shared.sh"
     "8f625ecb9ecfa1b58d62a1c8bf3c28567fbee53b1ded94706110bffc5cc75dcb  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "a211c66c4e84e38230eeec676e0a473e275438616f416254f256e9f8fcd29465  hooks/memory-index-guard.sh"
@@ -1752,7 +1752,7 @@ CS_PAYLOAD_SHA256=(
     "12f652d5dde509f2d6ed9922153210509e1dc3a809a6fe8abaca8d429b9f5910  hooks/prompt-rewriter-vendor.sh"
     "293b6da5250820f2247d1ba122cf4c732f0e987bc80cb8e7fe3500917d4f373f  hooks/wrap-sweep.md"
     "0d304935cf53b79ffa4fe35b1dc2eb7d64952f40f4bb632f642c494760e7ab9c  hooks/wrap-summary.md"
-    "06efed15f49c97a46ebb6401fffaf39e74964d2b01427c26c5a2be853218cd3e  hooks/unattended-guard.sh"
+    "8078079bd2ec3a5643918c95b326ce5c557aa32d7e19492e1a1f0cb23f5d882e  hooks/unattended-guard.sh"
     "76f05e1eb8f40fcd380c8ba80fcefd0639105cd808a069085b6d6ef6c3567507  hooks/fence-guard.sh"
     "b1092bad7ccb756c224d455d70565f284d04ba0a7914261a91591ee0b47d613f  hooks/unattended-policy.md"
     "96456fdef85868b4473ffd483a6ee97a4cede8bdda026d3f67ed431cdab635a3  hooks/unattended-check.sh"

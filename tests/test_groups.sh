@@ -3873,7 +3873,7 @@ test_fenced_failed_take_recovery() (
     REAL_MKTEMP=$(type -P mktemp) || return 1
     cat > "$TEST_TMPDIR/fail-snapshot/mktemp" <<'SH'
 #!/bin/sh
-case "$1" in */studio@paint/.snapshot.XXXXXX) exit 1 ;; esac
+case "$PWD/$1" in */studio@paint/.snapshot.XXXXXX) exit 1 ;; esac
 exec "$REAL_MKTEMP" "$@"
 SH
     chmod +x "$TEST_TMPDIR/fail-snapshot/mktemp" || return 1

@@ -391,7 +391,7 @@ _commit_paths_main() {
 _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its branch or "", index file
     local msg="$1" tmp="$2" prev="$3" startref="$4" index="$5" copy sha own p rc=0
     copy=$(_commit_paths_git_path "$PWD" cs-commit-paths-index) \
-        && copy=$(mktemp "$copy.XXXXXX") \
+        && copy=$(cs_mktemp_in "$(_cs_path_dir "$copy")" "$(_cs_path_base "$copy").XXXXXX") \
         || error "cannot make a copy of the index in the git folder of $PWD; nothing committed"
     _commit_paths_copy="$copy"
     cp -- "$index" "$copy" || error "cannot copy $index; nothing committed"

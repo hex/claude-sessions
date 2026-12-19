@@ -500,7 +500,7 @@ run_spawn() {
         # leaves only its own dot-named temp, which no launch reads. Each step
         # is an AND list, which errexit does not judge, so every abort is
         # explicit.
-        staged=$(mktemp "$sdir/.$name.seed.XXXXXX") \
+        staged=$(cs_mktemp_in "$sdir" ".$name.seed.XXXXXX") \
             || error "cs -spawn: cannot stage the seed in $sdir"
         # One printf for the lines before the brief, so one status covers
         # them: a brace group reports only its LAST command. An empty array is

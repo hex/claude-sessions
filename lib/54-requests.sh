@@ -661,7 +661,7 @@ _request_accept() { _request_codec accept "$1" "$2" "$3" "$4" "$5" commit "$6" "
 # exactly once. A crash after linking can leave a harmless staging name.
 _request_once() {
     local tmp rc=0
-    tmp=$(mktemp "$1.tmp.XXXXXX") || return 1
+    tmp=$(cs_mktemp_in "$(_cs_path_dir "$1")" "$(_cs_path_base "$1").tmp.XXXXXX") || return 1
     printf '%s\n' "$2" > "$tmp" && ln -- "$tmp" "$1" 2>/dev/null || rc=1
     unlink "$tmp" || return 1
     return "$rc"

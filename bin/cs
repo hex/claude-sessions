@@ -3055,6 +3055,21 @@ cs_stop_key() {  # stop input, the transcript path it names
     case "$s" in ''|*[!0-9]*) printf '%s' "$c" ;; *) printf '%s.%s' "$c" "$s" ;; esac
 }
 
+# Makes a new file from <template>, a name ending in XXXXXX, in <dir> and
+# prints its path. mktemp is handed the name alone, from inside the
+# directory: uutils mktemp refuses a template that is not UTF-8, and the
+# folder a session or project sits in need not be. A directory cs cannot
+# enter goes to mktemp whole, so the refusal is mktemp's own and names it.
+cs_mktemp_in() {  # dir, template
+    local made
+    if [ -d "$1" ] && [ -x "$1" ]; then
+        made=$(CDPATH='' cd -- "$1" && mktemp "$2") || return 1
+        printf '%s/%s\n' "${1%/}" "$made"
+    else
+        mktemp "$1/$2"
+    fi
+}
+
 cs_write_atomic() {  # dest, command [args...]
     local dest="$1"; shift
     (
@@ -3078,8 +3093,8 @@ cs_write_atomic() {  # dest, command [args...]
             exit 1
         fi
         dir=$(_cs_path_dir "$dest")
-        tmp=$dir/.cs-tmp.$(_cs_path_base "$dest").XXXXXX || exit 1
-        tmp=$(mktemp "$tmp") || exit 1
+        tmp=.cs-tmp.$(_cs_path_base "$dest").XXXXXX || exit 1
+        tmp=$(cs_mktemp_in "$dir" "$tmp") || exit 1
         trap 'rm -f "$tmp"' EXIT
         "$@" > "$tmp" || exit $?
         if [ -f "$dest" ]; then
@@ -9653,7 +9668,7 @@ _clone_capability() {  # src_dir dest_dir
         return 0
     fi
     if _cp_is_gnu; then
-        if ! probe=$(mktemp "$2/.cs-clone-probe.XXXXXX") || ! printf 'x\n' > "$probe"; then
+        if ! probe=$(cs_mktemp_in "$2" .cs-clone-probe.XXXXXX) || ! printf 'x\n' > "$probe"; then
             [ -z "$probe" ] || rm -f "$probe"
             printf 'cs could not write a file in %s to learn whether its volume clones files\n' "$2"
             return 1
@@ -14161,7 +14176,7 @@ rotate_narrative() {
     # take out of the session even when the narrative there links back in.
     ! _cs_refuses_write rotate_narrative "$meta_dir/memory" || error "Cannot write to $meta_dir/memory"
     local snap
-    snap=$(mktemp "$meta_dir/memory/.narrative.$actor.rotate.XXXXXX") || error "Cannot write to $meta_dir/memory"
+    snap=$(cs_mktemp_in "$meta_dir/memory" ".narrative.$actor.rotate.XXXXXX") || error "Cannot write to $meta_dir/memory"
     cp "$live" "$snap"
     # grep -c exits 1 on zero matches; under set -e -o pipefail that would end
     # cs instead of reaching the warning below, hence the || true.
@@ -14203,7 +14218,7 @@ rotate_narrative() {
     # Every temp name here is unpredictable: a clone can commit any name it
     # can guess, as a link out of the session (audit M8, Codex r1).
     local body
-    body=$(mktemp "$arch_dir/.body.XXXXXX") || { rm -f "$snap"; error "Cannot write to $arch_dir"; }
+    body=$(cs_mktemp_in "$arch_dir" .body.XXXXXX) || { rm -f "$snap"; error "Cannot write to $arch_dir"; }
     # head first, tail second: the bounded producer runs to completion and the
     # consumer reads all of it. The other order lets head close the pipe early
     # and tail die of SIGPIPE, which pipefail turns into a failed rotation on
@@ -14219,7 +14234,7 @@ rotate_narrative() {
         rm -f "$body" "$snap"
         error "archive chunk $chunk is a symlink; cs will not rotate through it."
     fi
-    chunk_tmp=$(mktemp "$arch_dir/.chunk.XXXXXX") || { rm -f "$body" "$snap"; error "Cannot write to $arch_dir"; }
+    chunk_tmp=$(cs_mktemp_in "$arch_dir" .chunk.XXXXXX) || { rm -f "$body" "$snap"; error "Cannot write to $arch_dir"; }
     {
         printf '<!-- rotated from narrative.%s.md: %s sections through %s -->\n' "$actor" "$sections" "$through"
         printf '<!-- verbatim copy of the sections that preceded the live tail; never edited -->\n\n'
@@ -14802,7 +14817,7 @@ run_spawn() {
         # leaves only its own dot-named temp, which no launch reads. Each step
         # is an AND list, which errexit does not judge, so every abort is
         # explicit.
-        staged=$(mktemp "$sdir/.$name.seed.XXXXXX") \
+        staged=$(cs_mktemp_in "$sdir" ".$name.seed.XXXXXX") \
             || error "cs -spawn: cannot stage the seed in $sdir"
         # One printf for the lines before the brief, so one status covers
         # them: a brace group reports only its LAST command. An empty array is
@@ -15084,7 +15099,7 @@ _unattended_keep_record() {  # path line
 # made by mktemp with O_EXCL: a short name of its own, so a name near the
 # 255-byte limit still keeps. Prints its path, or what mktemp said.
 _unattended_keep_new() {  # path
-    mktemp "${1%/*}/.cs-keep.XXXXXX" 2>&1
+    cs_mktemp_in "${1%/*}" .cs-keep.XXXXXX 2>&1
 }
 
 # Clear every file flag and the ACL of <path>, a file cs made, where find
@@ -18456,7 +18471,7 @@ _claim_reserve() (  # key, top, group, job, member, entries, records
     [ ! -L "$dir/.generation" ] || error "cannot verify $dir/.generation"
     generation=$(_claim_new_generation) || error "cannot generate a claim identity"
     cs_write_atomic "$dir/.generation" printf '%s\n' "$generation" || error "cannot write $dir/.generation"
-    stage=$(mktemp "$dir/.claim.XXXXXX") || error "cannot stage a claim in $dir"
+    stage=$(cs_mktemp_in "$dir" .claim.XXXXXX) || error "cannot stage a claim in $dir"
     if ! _claim_descriptor "$2" "$3" "$4" "$5" "$generation" "$tmp/writes" > "$stage" \
         || ! ln -- "$stage" "$dir/claim" 2>/dev/null; then
         rm -f -- "$stage"
@@ -18592,7 +18607,7 @@ _claim_publish() (  # key, toplevel, group, job, member, [--fenced NUL-file]
         printf '%s\n' "cs publishes the claim of job $3/$4 in $dir, which holds $foreign cs did not write" >&2
     fi
     cs_write_atomic "$dir/.generation" _claim_new_generation || error "cannot write $dir/.generation"
-    stage=$(mktemp "$dir/.claim.XXXXXX") || error "cannot stage a claim in $dir"
+    stage=$(cs_mktemp_in "$dir" .claim.XXXXXX) || error "cannot stage a claim in $dir"
     if ! printf 'group: %s\njob: %s\nmember: %s\npath: %s\n' "$3" "$4" "$5" "$top" > "$stage" \
         || ! ln -- "$stage" "$dir/claim" 2>/dev/null; then
         rm -f -- "$stage"
@@ -19026,7 +19041,7 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
         cs_write_atomic "$parent/state" printf '%s\n%s\n%s\n' "$branch" "$head" "$generation" \
             && _claim_record_head "$1" "$head" "$branch" || error "cannot initialize fenced history for $2/$3"
     fi
-    stage=$(mktemp "$dir/.cs-tmp.taken.XXXXXX") || error "cannot stage $dir/taken"
+    stage=$(cs_mktemp_in "$dir" .cs-tmp.taken.XXXXXX) || error "cannot stage $dir/taken"
     if ! printf 'route: %s\nsession: %s\nat: %s\ngeneration: %s\nlaunch: %s\nworker: disabled\n' \
         "$4" "$member" "$(date +%s)" "$generation" "${7:-$generation}" > "$stage" \
         || ! ln -- "$stage" "$dir/taken"; then
@@ -19084,7 +19099,7 @@ _claim_snapshot() {  # ref, toplevel
         branch=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$top" && git symbolic-ref -q HEAD) 2>/dev/null ) || branch=HEAD
         _claim_record_head "$1" "$head" "$branch" || error "cannot write $dir/head and $dir/branch"
     fi
-    stage=$(mktemp "$dir/.snapshot.XXXXXX") || error "cannot stage a snapshot in $dir"
+    stage=$(cs_mktemp_in "$dir" .snapshot.XXXXXX) || error "cannot stage a snapshot in $dir"
     if ! cs_checkout_status "$top" "$stage"; then
         rm -f -- "$stage"
         error "git status failed in $top; no snapshot taken"
@@ -19912,7 +19927,7 @@ _commit_paths_main() {
 _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its branch or "", index file
     local msg="$1" tmp="$2" prev="$3" startref="$4" index="$5" copy sha own p rc=0
     copy=$(_commit_paths_git_path "$PWD" cs-commit-paths-index) \
-        && copy=$(mktemp "$copy.XXXXXX") \
+        && copy=$(cs_mktemp_in "$(_cs_path_dir "$copy")" "$(_cs_path_base "$copy").XXXXXX") \
         || error "cannot make a copy of the index in the git folder of $PWD; nothing committed"
     _commit_paths_copy="$copy"
     cp -- "$index" "$copy" || error "cannot copy $index; nothing committed"
@@ -24000,7 +24015,7 @@ _request_accept() { _request_codec accept "$1" "$2" "$3" "$4" "$5" commit "$6" "
 # exactly once. A crash after linking can leave a harmless staging name.
 _request_once() {
     local tmp rc=0
-    tmp=$(mktemp "$1.tmp.XXXXXX") || return 1
+    tmp=$(cs_mktemp_in "$(_cs_path_dir "$1")" "$(_cs_path_base "$1").tmp.XXXXXX") || return 1
     printf '%s\n' "$2" > "$tmp" && ln -- "$tmp" "$1" 2>/dev/null || rc=1
     unlink "$tmp" || return 1
     return "$rc"
@@ -28330,7 +28345,7 @@ archive_tasks_run() {
         if out=$(_cs_write_leaves_session "$session_dir" "$dst"); then
             error ".cs/${dst#"$meta_dir"/} leads to $out, outside the session; every row is still in the live list"
         fi
-        tmp=$(mktemp "$day_dir/json/.row.XXXXXX") \
+        tmp=$(cs_mktemp_in "$day_dir/json" .row.XXXXXX) \
             || error "could not copy task row #$id to .cs/${dst#"$meta_dir"/}; every row is still in the live list"
         if ! cp "$store/$id.json" "$tmp" || ! mv "$tmp" "$dst"; then
             rm -f "$tmp"
@@ -30905,7 +30920,7 @@ _seed_session_claude_json() {  # session_config_dir, shell_claude_json
     local dest="$1/.claude.json" tmp
     [ -e "$dest" ] || [ -L "$dest" ] && return 0
     [ -e "$2" ] || return 0
-    tmp=$(mktemp "$1/.claude.json.XXXXXX") || error "could not create a temporary file in $1."
+    tmp=$(cs_mktemp_in "$1" .claude.json.XXXXXX) || error "could not create a temporary file in $1."
     if ! jq -e '.projects = {}' "$2" > "$tmp" 2>/dev/null; then
         rm -f "$tmp"
         error "$2 is not a JSON object cs can copy into $1; fix it, then reopen."

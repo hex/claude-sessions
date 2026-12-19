@@ -97,10 +97,14 @@ jobs:
       # comes with age, from the release tarball or Homebrew) and the expect macOS ships. tests/test_lib.sh's require_tool fails a
       # test whose listed tool is missing; any other missing tool skips, and
       # run_all.sh names every skip at the end of the log.
+      # CS_TEST_SUITE_TIMEOUT gives each suite 40 minutes: on a macOS runner
+      # test_worktrees ran past run_all.sh's default of 1200 s, where the
+      # Linux runner finished it in 488 s.
       - name: Run bash test suites
         env:
           CS_TEST_SHARD: ${{ matrix.shard }}/2
           CS_TEST_REQUIRE_TOOLS: age age-keygen jq bun expect rg
+          CS_TEST_SUITE_TIMEOUT: 2400
         run: bash tests/run_all.sh
 
   build-sync:
