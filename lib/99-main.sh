@@ -67,8 +67,10 @@ main() {
     fi
     if [ -n "${CS_FENCE_CLAIM:-}" ]; then
         # Reading the mail log or a thread writes nothing, as for a group.
+        # Only cs -msg log and cs -msg thread <id> read: a group may be
+        # named log or thread, and the report to it takes five words.
         case "${1:-}" in
-            -msg) case "${2:-}" in log|thread) ;; *) _request_cli "$@"; return ;; esac ;;
+            -msg) case "$#:${2:-}" in 2:log|3:thread) ;; *) _request_cli "$@"; return ;; esac ;;
             -commit-paths|-recover|-request-status|-request-ack|-request-resume) _request_cli "$@"; return ;;
         esac
     fi
