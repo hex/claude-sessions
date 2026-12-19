@@ -301,6 +301,16 @@ _fence_resolve_grants() {
     done <<< "$roster"
 }
 
+# The paths of session folder <folder> a sandboxed claude must not write,
+# one per line: what cs reads at the folder's next open (pre-open, the
+# claude config folder, .claude and its settings) and the session lock.
+# Both launches that sandbox a claude deny each, a fenced worker for its own
+# folder (_fence_settings_json) and a group's coordinator for the group's,
+# so a name added here lands in both.
+_fence_protected() {  # physical folder
+    printf '%s\n' "$1/.cs/local/pre-open" "$1/.cs/claude-config" "$1/.claude" "$1/.cs/session.lock"
+}
+
 _fence_settings_json() {
     local folder="$1" root="$2" dir="$3" session="$4" writes="$5" generation="$6"
     local guard args deny allow entry
@@ -315,7 +325,8 @@ _fence_settings_json() {
         else
             echo "$root/.git"
         fi
-        printf '%s\n' "$folder/.cs/local/pre-open" "$folder/.cs/claude-config" "$folder/.claude" "${dir%/*/*/*}" "$SESSIONS_ROOT/.groups"
+        _fence_protected "$folder"
+        printf '%s\n' "${dir%/*/*/*}" "$SESSIONS_ROOT/.groups"
         for entry in "$SESSIONS_ROOT"/*; do
             [ -d "$entry/.cs" ] && [ ! "$entry" -ef "$folder" ] || continue
             (cd -P -- "$entry" && printf '%s/.cs\n' "$PWD") || exit 1
@@ -328,7 +339,7 @@ _fence_settings_json() {
     # Keep canonical member bookkeeping writable. All other .cs spellings
     # and other sessions use the coordinator's subtree rules.
     metadata=$(_group_deny_json "$metadata") || return 1
-    jq --arg member "$folder" --arg root "$root" \
+    jq --arg member "$folder" --arg root "$root" --arg own "$(_fence_protected "$folder")" \
       --arg allow "$allow" --arg deny "$deny" --arg guard "$(_sq "$guard")" --arg args "$args" '
       def hook($match;$mode): [{matcher:$match,hooks:[{type:"command",timeout:(if $mode=="pre" then 10 else 60 end),command:($guard+" "+$mode+" "+$args)}]}];
       def spellings:
@@ -336,12 +347,11 @@ _fence_settings_json() {
           [.[] + ($c, ($c|ascii_upcase))]) | .[];
       ($deny | split("\n") | unique) as $paths |
       [.permissions.deny[] | select(endswith("/"+$member+"/.cs/**)")|not)] as $cs |
-      [($member+"/."+("claude"|spellings)), ($root+"/."+("git"|spellings)),
-       ($member+"/.cs/local/pre-open"), ($member+"/.cs/claude-config")] as $protected |
+      [($own | split("\n")[] | if . == $member+"/.claude" then $member+"/."+("claude"|spellings) else . end),
+       ($root+"/."+("git"|spellings))] as $protected |
       {sandbox:{enabled:true,failIfUnavailable:true,allowUnsandboxedCommands:false,
         filesystem:{allowWrite:($allow|split("\n")),denyWrite:$paths}},
-       permissions:{deny:([$paths[] as $p | "Edit","Write","NotebookEdit" | .+"(/"+$p+")"]
-         + $cs + [$protected[] as $p | "Edit","Write","NotebookEdit" | .+"(/"+$p+"/**)"])},
+       permissions:{deny:([$paths[] | "Edit(/"+.+")"] + $cs + [$protected[] | "Edit(/"+.+"/**)"])},
        hooks:{PreToolUse:hook("";"pre"),PostToolUse:hook("Bash";"post"),PostToolUseFailure:hook("Bash";"failure"),Stop:hook("";"stop")}}' <<< "$metadata"
 }
 

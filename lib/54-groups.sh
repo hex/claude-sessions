@@ -207,9 +207,11 @@ _group_attach_args() {  # session name
 }
 
 # The settings a group's claude starts with (architecture 7.10, design 3.3,
-# step 0): for each member folder of <folders>, one per line, a deny rule
-# per tool (Edit, Write, NotebookEdit) and per letter case of .cs (.cs, .cS,
-# .Cs, .CS), on that folder's .cs/**. Each folder is absolute, so "/" before
+# step 0): for each member folder of <folders>, one per line, an Edit deny
+# rule per letter case of .cs (.cs, .cS, .Cs, .CS), on that folder's .cs/**.
+# Claude Code 2.1.352 never matches a Write or NotebookEdit deny rule (it
+# says so at each start), and its Edit rules refused Write too (A1), so the
+# file holds no rule for either. Each folder is absolute, so "/" before
 # it makes the //abs form, which Claude Code roots at /; a single leading /
 # roots a rule at the settings file's folder. The folders hold no [, ], *, ?
 # or line break, which a rule would read as a pattern, and each is valid
@@ -219,9 +221,8 @@ _group_deny_json() {  # folders
     jq -n --arg folders "$1" '
         {permissions: {deny: [
             $folders | split("\n")[] | select(length > 0) as $x
-            | ("Edit", "Write", "NotebookEdit") as $tool
             | (".cs", ".cS", ".Cs", ".CS") as $spell
-            | "\($tool)(/\($x)/\($spell)/**)"
+            | "Edit(/\($x)/\($spell)/**)"
         ]}}'
 }
 
