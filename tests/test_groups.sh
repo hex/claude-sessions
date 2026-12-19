@@ -379,6 +379,23 @@ test_a_mac_root_group_denies_its_own_git_once() (
         "the shared .git is denied once" || return 1
 )
 
+# A member folder at or under a .git that git cannot read (here a .git file
+# naming no repository) has a checkout cs cannot name, so a macOS start
+# refuses rather than leave that .git writable by the group's claude.
+test_a_mac_group_start_refuses_a_member_git_cannot_place() (
+    local R="$CS_SESSIONS_ROOT" out rc=0
+    _on_a_mac || return 1
+    create_test_session studio > /dev/null || return 1
+    create_test_session game > /dev/null || return 1
+    _in_group studio add game --consent no > /dev/null || return 1
+    printf 'gitdir: %s\n' "$TEST_TMPDIR/nowhere" > "$R/game/.git" || return 1
+    out=$("$CS_BIN" studio < /dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the start is refused: $out" || return 1
+    assert_eq "Error: studio: git cannot name the checkout of member folder $R/game, though $R/game/.git exists, so cs cannot deny its claude that .git. Run git rev-parse --show-toplevel there to see why, fix it, then reopen." \
+        "$(printf '%s\n' "$out" | grep -F 'git cannot name')" "the refusal names the folder and its .git" || return 1
+    assert_not_exists "$R/.groups/launch/studio/settings.json" "no launch settings are written" || return 1
+)
+
 # Off macOS a group's claude starts with deny.json alone, as before the
 # launch settings: Edit rules on each member's .cs, no sandbox key, no
 # launch folder and no CS_GROUP_LAUNCH (T3).
@@ -3833,6 +3850,7 @@ run_test test_group_list_finds_a_members_record_under_its_claude_name
 run_test test_a_member_left_out_is_named_once_when_the_resume_fails
 run_test test_a_mac_group_starts_under_its_launch_settings
 run_test test_a_mac_root_group_denies_its_own_git_once
+run_test test_a_mac_group_start_refuses_a_member_git_cannot_place
 run_test test_a_linux_group_starts_with_its_deny_rules_only
 run_test test_a_mac_group_start_refuses_a_tier_that_widens_its_sandbox
 run_test test_a_mac_group_start_denies_its_claude_the_commands_a_tier_excludes
