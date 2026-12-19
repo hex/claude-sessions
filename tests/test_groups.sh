@@ -3932,6 +3932,34 @@ test_a_mac_group_denies_the_git_folders_a_member_git_file_names() (
 )
 
 run_test test_a_mac_group_denies_the_git_folders_a_member_git_file_names
+
+# A member's git folder or common folder that holds [, ], *, ? or a line
+# break refuses the start, as the sessions root does: its claude's sandbox
+# would read the first as a pattern for other paths and split the second.
+test_a_mac_group_start_refuses_a_git_folder_its_sandbox_would_misread() (
+    local R="$CS_SESSIONS_ROOT" group member main out rc
+    _on_a_mac || return 1
+    for group in studio crew; do
+        case "$group" in
+            studio) member=game main="$TEST_TMPDIR/main [v2]" ;;
+            crew) member=play main="$TEST_TMPDIR/main"$'\n'"two" ;;
+        esac
+        create_test_session "$group" > /dev/null || return 1
+        git init -q "$main" && git -C "$main" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init ||
+            { echo "  FAIL: cannot make the repository $main"; return 1; }
+        git -C "$main" worktree add -q -b "$member" "$R/$member" > /dev/null 2>&1 || { echo "  FAIL: cannot add the worktree $member"; return 1; }
+        mkdir -p "$R/$member/.cs/local" && printf '# Session\n' > "$R/$member/CLAUDE.md" || return 1
+        _in_group "$group" add "$member" --consent no > /dev/null || return 1
+        rc=0
+        out=$("$CS_BIN" "$group" < /dev/null 2>&1) || rc=$?
+        assert_eq "1" "$rc" "$group: the start is refused: $out" || return 1
+        assert_eq "Error: $group: the git folder $main/.git/worktrees/$member of member folder $R/$member holds [, ], *, ? or a line break, which its claude's sandbox would read as a pattern. Move it to a path without them, then reopen." \
+            "Error: ${out#*Error: }" "$group: the refusal names the git folder and its member" || return 1
+        assert_not_exists "$R/.groups/launch/$group/settings.json" "$group: no launch settings are written" || return 1
+    done
+)
+
+run_test test_a_mac_group_start_refuses_a_git_folder_its_sandbox_would_misread
 run_test test_a_mac_group_start_refuses_a_member_git_cannot_place
 run_test test_a_linux_group_starts_with_its_deny_rules_only
 run_test test_a_mac_group_start_refuses_a_tier_that_widens_its_sandbox
