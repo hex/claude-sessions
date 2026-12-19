@@ -4035,6 +4035,21 @@ mod tests {
     }
 
     #[test]
+    fn picker_refuses_open_unattended_member() {
+        let root = std::env::temp_dir().join(format!("cs-run-member-{}", std::process::id()));
+        let dir = root.join("studio/.cs/local/jobs/paint");
+        let game = root.join("game");
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(&game).unwrap();
+        fs::write(dir.join("job"), "member: game\nmode: read\nself: no\nroute: unattended\ntask: paint\ncreated: 1\n").unwrap();
+        assert_eq!(claimed_member_refusal(&root, "game", &game).as_deref(),
+            Some("cs -rm: unattended job studio/paint is open for game; close it with /job close paint in studio, then remove game"));
+        fs::write(dir.join("outcome"), "outcome: abandoned\n").unwrap();
+        assert_eq!(claimed_member_refusal(&root, "game", &game), None);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn job_member_reads_unattended_record() {
         let dir = std::env::temp_dir().join(format!("cs-job-member-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
