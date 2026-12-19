@@ -29,7 +29,7 @@ if [ "$ROLE" = post ]; then
     n=0
     [ ! -f "$RUN/tools" ] || IFS= read -r n < "$RUN/tools" || true
     case "$n" in ''|*[!0-9]*|??????????*) n=0 ;; esac
-    tmp=$(CDPATH= cd -- "$RUN" 2>/dev/null && mktemp .tools.XXXXXX 2>/dev/null) || exit 0
+    tmp=$(CDPATH='' cd -- "$RUN" 2>/dev/null && mktemp .tools.XXXXXX 2>/dev/null) || exit 0
     tmp=$RUN/$tmp
     printf '%s\n' "$((10#$n + 1))" > "$tmp" && mv -f "$tmp" "$RUN/tools" || rm -f "$tmp"
     exit 0

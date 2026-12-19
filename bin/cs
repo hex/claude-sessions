@@ -3063,7 +3063,7 @@ cs_stop_key() {  # stop input, the transcript path it names
 cs_mktemp_in() {  # dir, template
     local made
     if [ -d "$1" ] && [ -x "$1" ]; then
-        made=$(CDPATH= cd -- "$1" && mktemp "$2") || return 1
+        made=$(CDPATH='' cd -- "$1" && mktemp "$2") || return 1
         printf '%s/%s\n' "${1%/}" "$made"
     else
         mktemp "$1/$2"
