@@ -4037,6 +4037,29 @@ run_test test_group_bad_brief
 test_group_bad_utf8() { _group_bad_envelope 's/list/\xff/' 'invalid request JSON' utf8; }
 run_test test_group_bad_utf8
 
+# A self job's commit carries the worker's commit options with no head and
+# no digest: the paths on stdin, the leave file's paths, each dirty path.
+test_group_commit_envelope() (
+    _coordinator || return 1
+    source "$SCRIPT_DIR/../lib/54-requests.sh"
+    mkdir -p "$slot" "$journal" || return 1
+    printf 'art/a.txt\0' > "$TEST_TMPDIR/paths"
+    printf 'art/build.log\0' > "$TEST_TMPDIR/leave"
+    assert_eq queued "$(_group_codec submit commit -m 'Paint the sky' --job studio/paint --include-dirty art/b.txt \
+        --accept-shared --leave-file "$TEST_TMPDIR/leave" < "$TEST_TMPDIR/paths" 2>&1)" "self commit submission" || return 1
+    assert_eq "$(printf '{"action":"group","fields":{"dirty":["art/b.txt"],"job":"studio/paint","leave":["art/build.log"],"message":"Paint the sky","paths":["art/a.txt"],"shared":true},"launch":"%s","sequence":1,"verb":"commit","version":1}' "$CS_GROUP_LAUNCH")" \
+        "$(cat "$slot/$op")" "commit envelope" || return 1
+    assert_eq "$op" "$(_group_codec accept "$journal")" "accepted commit request" || return 1
+    cmp "$slot/$op" "$journal/$op/request"
+)
+run_test test_group_commit_envelope
+test_group_bad_commit_head() { _group_bad_envelope 's/list/commit/;s/{}/{"dirty":[],"head":false,"job":"studio\/paint","leave":[],"message":"m","paths":[],"shared":false}/' 'invalid group request' head; }
+run_test test_group_bad_commit_head
+test_group_bad_commit_paths() { _group_bad_envelope 's/list/commit/;s/{}/{"dirty":[],"job":"studio\/paint","leave":[],"message":"m","paths":"art\/a.txt","shared":false}/' 'invalid group request' paths; }
+run_test test_group_bad_commit_paths
+test_group_bad_commit_git() { _group_bad_envelope 's/list/commit/;s/{}/{"dirty":[],"job":"studio\/paint","leave":[],"message":"m","paths":[".git\/config"],"shared":false}/' 'invalid group request' git; }
+run_test test_group_bad_commit_git
+
 test_group_worker_action() (
     _coordinator || return 1
     source "$SCRIPT_DIR/../lib/54-requests.sh"
@@ -5124,7 +5147,8 @@ test_group_refuse_config() { _sandbox_refuses "-config set" -config set CS_QUEUE
 test_group_refuse_queue() { _sandbox_refuses "-queue accept" -queue accept 1; }
 test_group_refuse_who() { _sandbox_refuses -who -who; }
 test_group_refuse_history() { _sandbox_refuses -session-history-dirs -session-history-dirs; }
-test_group_refuse_paths() { _sandbox_refuses -commit-paths -commit-paths --job studio/x; }
+test_group_refuse_paths() { _sandbox_refuses -commit-paths -commit-paths --job studio/x --accept-head; }
+test_group_refuse_paths_without_job() { _sandbox_refuses -commit-paths -commit-paths -m m --since HEAD --within art/ --snapshot s; }
 test_group_refuse_checkpoint() { _sandbox_refuses -checkpoint -checkpoint; }
 test_group_refuse_control() { _sandbox_refuses "-group a?b?" -group $'a\nb\t'; }
 
@@ -5158,6 +5182,7 @@ run_test test_group_refuse_queue
 run_test test_group_refuse_who
 run_test test_group_refuse_history
 run_test test_group_refuse_paths
+run_test test_group_refuse_paths_without_job
 run_test test_group_refuse_checkpoint
 run_test test_group_refuse_control
 run_test test_group_terminal_list
