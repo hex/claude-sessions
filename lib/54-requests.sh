@@ -52,11 +52,17 @@ _request_codec() {
             pop @p;
             return [map {decode("UTF-8",$_,FB_CROAK)} @p];
         }
+        # A path no commit may name: not a string, or with a NUL, or with an
+        # empty, ., .. or .git component.
+        sub unsafe_path {
+            my $p=shift;
+            return ref($p) || !defined($p) || $p =~ m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+        }
         sub proof {
             my ($root,$paths,$logical,$planned_mode,$proofs)=@_;
             my $sha=Digest::SHA->new(256);
             for my $p (@$paths) {
-                die "invalid relative path\n" if ref($p) || $p =~ m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+                die "invalid relative path\n" if unsafe_path($p);
                 # Filesystem arguments are bytes. Recovery names already come from Git.
                 my $bytes=utf8::is_utf8($p) ? encode("UTF-8","$p",FB_CROAK) : $p;
                 my $file="$root/$bytes";
@@ -126,7 +132,8 @@ _request_codec() {
             my %schema=(
                 "job-new"=>[qw(member mode writes self fenced brief)],
                 spawn=>[qw(name tasks brief)], "job-send"=>["id"], "job-close"=>[qw(id as)], add=>[qw(member consent)],
-                open=>["member"], rm=>["member"], list=>[], "mail-read"=>[], msg=>[qw(to kind reply body)]
+                open=>["member"], rm=>["member"], list=>[], "mail-read"=>[], msg=>[qw(to kind reply body)],
+                commit=>[qw(job message paths leave dirty shared)]
             );
             my $bad="invalid group request\n";
             my $run=defined($verb) && $verb eq "job-new" && ref($f) eq "HASH" && exists $f->{route};
@@ -139,7 +146,11 @@ _request_codec() {
                 my $v=$f->{$k};
                 if ($k eq "writes" || $k eq "tasks") {
                     die $bad unless ref($v) eq "ARRAY" && !grep { !$string->($_) } @$v;
-                } elsif ($k eq "self" || $k eq "fenced") {
+                } elsif ($k eq "paths" || $k eq "leave" || $k eq "dirty") {
+                    # The path rule of the worker commit envelope.
+                    die $bad unless ref($v) eq "ARRAY" &&
+                        !grep { !$string->($_) || unsafe_path($_) } @$v;
+                } elsif ($k eq "self" || $k eq "fenced" || $k eq "shared") {
                     die $bad unless JSON::PP::is_bool($v);
                 } else {
                     die $bad unless $string->($v);
@@ -163,6 +174,7 @@ _request_codec() {
                     $f->{mode} eq "read" && !$f->{self} && !$f->{fenced} && !@{$f->{writes}};
             }
             die $bad if $verb eq "msg" && !length($f->{to}) && !length($f->{reply});
+            die $bad if $verb eq "commit" && !(length($f->{job}) && length($f->{message}));
             @r{qw(verb fields)}=($verb,$f);
         }
         sub snapshot {
@@ -563,7 +575,7 @@ _request_codec() {
                         my $list=$in->{$field};
                         die "bad list\n" unless ref($list) eq "ARRAY";
                         for (@$list) {
-                            die "bad path\n" if ref || !defined || m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+                            die "bad path\n" if unsafe_path($_);
                         }
                         $r{$field}=$list;
                     }
@@ -594,6 +606,27 @@ _request_codec() {
             print "$id\n";
             exit;
         }
+        # The cs -commit-paths options a submitter names, the paths on stdin:
+        # one reader for a worker commit and for a self commit by a coordinator.
+        sub commit_options {
+            my %c;
+            @c{qw(paths leave dirty shared head message job)}=(paths(\*STDIN),[],[],JSON::PP::false,JSON::PP::false,"","");
+            while (@_) {
+                my $k=shift;
+                if ($k eq "--accept-head") { $c{head}=JSON::PP::true; next }
+                if ($k eq "--accept-shared") { $c{shared}=JSON::PP::true; next }
+                die "missing argument\n" unless @_;
+                my $v=shift;
+                if ($k eq "--leave-file") { $c{leave}=paths(regular($v)); next }
+                $v=decode("UTF-8",$v,FB_CROAK);
+                if ($k eq "--include-dirty") { push @{$c{dirty}},$v }
+                elsif ($k eq "--job") { $c{job}=$v }
+                elsif ($k eq "-m") { $c{message}=$v }
+                else { die "unknown option\n" }
+            }
+            die "incomplete commit\n" unless length($c{job}) && (length($c{message}) || $c{head});
+            return %c;
+        }
         if ($action eq "group") {
             my $verb=shift @args;
             my %f;
@@ -618,7 +651,7 @@ _request_codec() {
                 $f{brief}=eval { decode("UTF-8",$buf,FB_CROAK) };
                 die "brief is not UTF-8\n" unless defined $f{brief};
             }
-            @args=map { decode("UTF-8",$_,FB_CROAK) } @args;
+            @args=map { decode("UTF-8",$_,FB_CROAK) } @args unless $verb eq "commit";
             if ($verb eq "job-new") {
                 @f{qw(member mode)}=splice(@args,0,2);
                 for (qw(self fenced)) {
@@ -633,6 +666,11 @@ _request_codec() {
             elsif ($verb eq "add") { @f{qw(member consent)}=@args }
             elsif ($verb eq "rm" || $verb eq "open") { $f{member}=$args[0] }
             elsif ($verb eq "msg") { @f{qw(to kind reply body)}=@args }
+            elsif ($verb eq "commit") {
+                # A self job commits from the head its claim records: no --accept-head.
+                %f=commit_options(@args);
+                die "invalid group request\n" if delete $f{head};
+            }
             group_fields($verb,\%f);
         } elsif ($action eq "report") {
             die "invalid report arguments\n" unless @args==2 && length($args[1]) && length($args[1]) <= 2048;
@@ -644,21 +682,7 @@ _request_codec() {
             $r{digest}=recovery(\%r,@args[4,5]);
         } else {
         die "unsupported action\n" unless $action eq "commit";
-        @r{qw(paths leave dirty shared head message job)}=(paths(\*STDIN),[],[],JSON::PP::false,JSON::PP::false,"","");
-        while (@args) {
-            my $k=shift @args;
-            if ($k eq "--accept-head") { $r{head}=JSON::PP::true; next }
-            if ($k eq "--accept-shared") { $r{shared}=JSON::PP::true; next }
-            die "missing argument\n" unless @args;
-            my $v=shift @args;
-            if ($k eq "--leave-file") { $r{leave}=paths(regular($v)); next }
-            $v=decode("UTF-8",$v,FB_CROAK);
-            if ($k eq "--include-dirty") { push @{$r{dirty}},$v }
-            elsif ($k eq "--job") { $r{job}=$v }
-            elsif ($k eq "-m") { $r{message}=$v }
-            else { die "unknown option\n" }
-        }
-        die "incomplete commit\n" unless length($r{job}) && (length($r{message}) || $r{head});
+        %r=(%r,commit_options(@args));
         $r{digest}=proof($top,$r{paths});
         }
         my $bytes=$json->encode(\%r);
@@ -1301,9 +1325,9 @@ _group_request_intent() (
 
 _group_request_finish() {
     local result
-    result=$(jq -cn --arg id "${1##*/}" --argjson rc "$2" --arg job "$3" \
+    result=$(jq -cn --arg id "${1##*/}" --argjson rc "$2" --arg job "$3" --arg head "${4:--}" \
         --rawfile out <(head -c 8192 "$1/out") --rawfile err <(head -c 2048 "$1/err") '
-        {operation:$id,state:"completed",exit:$rc,head:"-",diagnostic:$err,output:$out}
+        {operation:$id,state:"completed",exit:$rc,head:$head,diagnostic:$err,output:$out}
         + (if $job=="" then {} else {job:$job} end)') || return 1
     _request_once "$1/receipt" "$result"
 }
@@ -1384,6 +1408,40 @@ _group_request_execute() (
             member=$(jq -er .fields.member "$dir/request") || exit 1
             run_group open "$member" ;;
         list) run_group list --porcelain ;;
+        commit)
+            # A self job's commit, checked here against the job record and
+            # its claim, then made from the member's checkout as the group.
+            local spec self_id claim checkout arg head commit_rc=0
+            local -a argv=()
+            spec=$(jq -er .fields.job "$dir/request") || exit 1
+            self_id=${spec#*/}
+            spec=${spec//[[:cntrl:]]/?}
+            [ "${spec%%/*}" = "$group" ] && [ "$self_id" != "$spec" ] && _job_id_ok "$self_id" ||
+                error "job $spec is not a job of $group; nothing committed"
+            _job_record "$SESSIONS_ROOT/$group" "$self_id" || error "group $group has no job $self_id; nothing committed"
+            [ "$_JOB_SELF" = yes ] || error "job $spec is not a self job; nothing committed"
+            ! _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$self_id" || error "job $spec is closed; nothing committed"
+            claim=$(_claim_naming_job "$group" "$self_id") && [ "$claim" = "${claim%$'\n'*}" ] &&
+                [ "$(_claim_taken_field "$claim" route)" = self ] &&
+                [ "$(_claim_taken_field "$claim" session)" = "$group" ] ||
+                error "job $spec is not taken by $group on the self route; nothing committed"
+            checkout=$(_claim_checkout "$claim") && cd -- "$checkout" ||
+                error "cannot identify the checkout of job $spec; nothing committed"
+            jq -j '.fields.paths[] | ., "\u0000"' "$dir/request" > "$dir/paths" &&
+                jq -j '.fields.leave[] | ., "\u0000"' "$dir/request" > "$dir/leave" &&
+                jq -j --arg job "$group/$self_id" --arg leave "$dir/leave" '.fields |
+                    ("--job",$job,"-m",.message,"--leave-file",$leave,
+                    (if .shared then "--accept-shared" else empty end), (.dirty[] | "--include-dirty",.)) |
+                    ., "\u0000"' "$dir/request" > "$dir/args" || exit 1
+            while IFS= read -r -d '' arg; do argv+=("$arg"); done < "$dir/args"
+            # run_commit_paths runs git under the committer profile for
+            # this claim, and takes the checkout's commit lock itself.
+            local _commit_paths_self_claim="$claim"
+            run_commit_paths "${argv[@]}" < "$dir/paths" || commit_rc=$?
+            if head=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; git rev-parse --verify -q HEAD) ); then
+                printf '%s\n' "$head" > "$dir/head" || exit 1
+            fi
+            exit "$commit_rc" ;;
         add|rm)
             member=$(jq -er .fields.member "$dir/request") || exit 1
             _group_require_current
@@ -1449,7 +1507,9 @@ _group_request_run() (
     intent="$verb"
     if [ -f "$dir/intent" ]; then
         replay=yes
-        [ "$verb" != msg ] || { _group_uncertain "$id"; exit 1; }
+        # Nothing on record tells a message sent, or a commit made, from
+        # one never tried, so a replay never tries again.
+        [ "$verb" != msg ] && [ "$verb" != commit ] || { _group_uncertain "$id"; exit 1; }
     fi
     local jobdir state
     if [ "$verb" = job-new ]; then
@@ -1501,17 +1561,35 @@ _group_request_run() (
         _group_uncertain "$id"
         exit 1
     fi
-    _group_request_finish "$dir" "$rc" "$job" || exit 1
+    local head=-
+    if [ -f "$dir/head" ]; then head=$(cat "$dir/head") || exit 1; fi
+    _group_request_finish "$dir" "$rc" "$job" "$head" || exit 1
     _request_status "$journal" "$launch" "$seq"
 )
 
 _group_request_handles() {
     case "${1:-}" in
         -spawn|-request-status|-request-resume|-request-ack) return 0 ;;
+        -commit-paths) shift; _group_commit_form "$@"; return ;;
         -group) case "${2:-}" in job-new|job-close|job-send|open|list|add|rm|reconcile) return 0 ;; esac ;;
         -msg) case "${2:-}" in log|thread) return 1 ;; *) return 0 ;; esac ;;
     esac
     return 1
+}
+
+# The one cs -commit-paths form a sandboxed coordinator queues: a self job's
+# commit, --job without --accept-head. Every other form stays refused.
+_group_commit_form() {
+    local job=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --accept-head) return 1 ;;
+            --job) job=yes; shift ;;
+            -m|--since|--within|--snapshot|--leave-file|--include-dirty) shift ;;
+        esac
+        [ "$#" -eq 0 ] || shift
+    done
+    [ -n "$job" ]
 }
 
 _group_request_sandboxed() {
@@ -1550,6 +1628,7 @@ _group_request_cli() {
     case "$1" in
         -spawn) shift; _group_require_current; run_spawn "$@" ;;
         -group) shift; run_group "$@" ;;
+        -commit-paths) shift; _group_submit commit "$@" ;;
         -msg)
             shift
             local kind=text body="" reply_thread="" target="${1:-}"

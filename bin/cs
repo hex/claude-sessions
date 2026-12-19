@@ -48,186 +48,187 @@ HOOKS_DEPLOY_DIR="${CS_HOOKS_DIR:-$HOME/.claude/hooks/cs}"
 # carries its value into a child's environment.
 _CS_LOCAL_NAMES='
  _age _answer _armed _ask_keys _bind_uuid _c _claim _commit_paths_closed
- _commit_paths_restore _commit_paths_settled _consume _crit_default _crit_start _ctx_fig _discovered _emitted
- _existing _fm_field_re _fo _found _fresh_default _handoff_default _handoff_dir _has_brief
- _hf _hu _i _items _known _legacy_color _legacy_uuid _line
- _lineno _mark _marker _marker_dir _mod_withheld _n _name _new_color
- _newest _nf _now _origin _over _pad _payload _proj
- _qdir _queued _request_claim _request_current _request_lock _request_top _resume_default _retire_git_locale
- _ro _row _seed _seed_has_job _seed_job _seed_taken _seed_token _seg_ctx
- _seg_secrets _self_dir _shown _shown_spawner _shown_tasks _skipped _spawn_token _spawner
- _state _t _tab _take_rec _tasks _transcript _unattended _win
- _work a abandoned above accept_head accept_shared account_word action
- active actor actor_raw actor_slug actual actual_sha added adds_only
- adopt_objective adopt_proj adopt_uuid adopted advice advised after again
- age age_bin age_dir age_err age_output age_state_left age_stderr age_tmp
- agent ahead alias aliases all all_flag allow allow_unsigned
- allowed ancestor answer answer_file any apart_out apart_status append
- arch arch_dir arch_root archive archived_kb archived_only arg args
- argv arm artifacts_dir as aside ask asked asker
- asset assume_yes at attempt attempts attrs avail b
- b4 b64 back backend_line backup bad_record bar_idx bar_w
- bare_value bars base base_branch base_dir base_dirty base_head base_index
- base_name bash_completion_dir beat before began behind below bg
- bin bin_mode bin_mode_from blanks blob blocked blocks body
- bookkeeping bound branch brew brief brief_kept broken bucket
- budget build by_hand byte bytes c cache cache_dir
- cache_fresh cache_time cached_version caller cand candidate candidate_file candidates
- cap capability capl capr caps caps_file capsgr captured
- card_w carried carried_paths carries cc5 cdir cells certified
- cfg ch chains changed changelog changes char chars
- check checked checkout checkpoint_path checkpoints_dir checksumfile child children
- chipbg chipfg choice chunk chunk_rel chunk_tmp ci_green claim
- claim_file claim_rc claims claims_rc classic claude_dir claude_links_dir claude_local
- claude_md claude_md_p9 claude_name claude_session_color claude_session_id clean cleanup close
- closed closing cmd code codes collisions color color_arg
- colours cols commands commands_bound commands_dir commit commits common
- compact compact_body complete config confirm confirmed conflict conflicts
- consent consent_file container content control_mode conversation copied copy
- count counts create_confirmed create_status created created_date creds crit
- critbg critchip critfg cs cs_base cs_bin cs_own csi
- ctop ctx ctx_crit ctx_heat ctx_pct ctx_warn cur current
- current_tokens cursor cut cwd cwds d d_real dangling
- dark dash data day_dir dead deadline declined decrypted
- default_name deferred delete_files delete_flag delete_source deleted deleted_count deleted_path
- delivered denies deny deploy_root deployed deployed_version depth derived
- desc dest dest_dev dest_space destination detail diag diagnostic
- diagrams_off die differing digest digits dim_esc dir dir_p
- direct dirs dirt disabled_all disc disc_body discard dispatch
- dispatcher do_redact dog done_len dotgit drifted drop drop_age_state
- dry_run dst dstlog due_at dump e earlier edits
- effect elapsed empty enc_dir enc_output enc_tmp encoded_path encrypt_to
- encrypted encryption_keys end endopts entries entry entry_real entry_seen
- env_count ep epoch err errors esc escaped escaping
- event everywhere ex except exclude exclude_note excluded existing
- existing_canon existing_content existing_link existing_name expected expected_sha explicit_mode exps
- ext extra f f1 f2 f3 f4 fable
- fact facts facts_kept failed fails family feat feature
- feature_index features fenced fenced_job fetch fetched ff ff_err
- ff_status fields file file_had_secrets file_slug filename filepath files
- files_updated fill filled fillsgr filter finder fingerprint first
- first_head_line first_line first_sentinel fiveh fixed fixed_bytes flag flagged
- fmt fname fo fold fold_date folded folder folders
- footer force force_flag force_word forced foreign foreign_line foreign_listing
- fork format formatted found free from from_remote from_version
- fs full full_cache g g4 ga gap gaps
- gate gate_dirt gate_head gate_skipped gating gdir gen generation
- gh_status gid git_cmd git_dir git_head git_raw git_slug git_status_lines
- gitdir gitignore gitlinks given glob glob_was_off glyph gold_esc
- gone got grace grants group group_gone group_rc growth
- gtop guard h h1 h2 h3 had_e had_recipients
- handoff handoff_arg has_task have havepat hdr head head_branch
- head_end head_ok head_text header headings heads_up healthy held
- held_at held_by helper here hex hidden hidden_archived history
- hits holder home_p hook hook_dir hooks_count hooks_dir hooks_parent_dir
- hops host hosts how hu i icon id
- id_file ident identity identity_args ids idx ignored import_dest
- import_notice import_record imported in5 in_l in_sum inbox inchip
- include_archived incoming indent index index_ok indicator_len info_dir initial_scan
- ink inner input input_dir inputs inq inside install_dir
- installed installer intent internal is_lib is_new is_upgrade island
- iso item item_ended items j job jobdir jobs
- join joined journal json k kc_new kc_old keep
- kept kept_hup kept_int kept_term key key_body key_type keydir
- keygen keygen_notes keys kib kind known l label
- lacks landed landing last launch launch_argv launch_dir_only launch_prompt
- launch_unattended layout lead leaf leave left leftover legacy
- len letter level lib light limit line line1
- line2 line_digest line_max line_path lineno lines lines_read lines_to_append
- link linked links list listed listing literal live
- live_pid live_sessions local_entry local_md local_owned local_path lock lock_file
- lock_meta lock_pid lock_rc lock_session lock_why locked log log_dir
- log_file log_files log_mtimes logdir logged logged_files logrel long_valued
- longer lost lower lum m m1 m2 m3
- machine_id made made_cs made_info made_local mail_args mail_secs maildir
- mailed major malformed managed manager mark marked marker
- markers marks matches max max_5h max_attempts max_ctx max_fail
- max_len mb mcps_count mdir measure mem mem_dir member
- member_id members memo memory_path merge merge_feature merge_kick merge_status
- merged merged_names meta meta_dir meta_real metadata metas mid
- migrated mine minor misplaced missing mlabel mnt mod
- mod_file mod_srcs mode model modified more mounted move_rc
- moved moves msg mtime mutex n n1 n2
- n_after n_differing n_done n_inbox n_items n_merged n_open n_parked
- name named names namespace narrative narratives nc_esc nclaims
- near need nested new new_age new_canon new_content new_enc
- new_json new_uuid new_version newer newest newline next nl
- no_create_question no_hooks no_lock non_exec nonce not_integrated not_offered not_offered_file
- not_open not_utf8 note notes notes_cache notes_kept notice noun
- now now_kb nowref nsum number nver o occupied
- off offers_worktree offset oid old old_age old_c old_enc
- old_head old_ifs old_memory_dir old_sid old_tools old_tree old_uuid old_verdict
- old_window one op open opened opts order org
- origin origin_file original original_backend orphan orphans os other
- other_top others ours out out5 out_l out_sum outcome
- output outside over overwrites own own_key own_part own_rest
- owned_dir owner owns_base p pad pad_len padding page
- pair pane panes_flag panes_in_window parent parent_proj parents parsed
- part password past_frontmatter path paths paths_check pattern patterns
- payload pb pct peer peer_writes peers pending pending_handoff
- pending_ver perms_count person phys pid pidlist pinned pinned_keys
- placeholder_bytes placeholder_fill placeholder_open placeholders plain plan platform pointer
- porcelain pos pq pre prefix prefix_real prefs present
- preserved prev prev_org previous prior prior_binding prior_color private
- probe probe_rc probe_status profile prog program proj proj_dir
- project prompt prompted prune ps_out pubfile public_handoff publication_lock
- published purge_err purge_rc qdir qualified query question queued
- quoted r r4 ra ran ranges raw rc
- rc_file read_kc readable reader reading readme real real_dir
- real_path real_pwd real_root real_target reason reasons rec receipt
- recipient_args recipient_digest recipients_dir record record_path recorded recorded_head records
- redact_keys redact_values ref references refs refusal refuse refused
- regenerable registered rel relative releases_url relpath rem remaining
- remedy remote remote_flag remote_in_window remote_mode remote_version remove remove_err
- removed repair replay reply reply_parent reply_thread repo repo_name
- request rerun reserve reset reset_epoch resolved response rest
- restore result results resume resume_flag resume_id retired review_id
- reviewer revocation_args rewrite rewritten rg rgb rgbs ro
- role root root_known root_p root_seen roots roster rot_id
- rotate rotations rounds route row rows rpath rule
- rules run run_file runner runs s said salt
- salt_tmp same sample samples saved sb scope script
- script_dir scrub sdir sealed search_files search_globs sec second
- secret_count secret_counts secret_indicator secret_word secrets secrets_json secrets_script secs
- section sections seed seen seen_names seen_vars seg segments
- segs selected self self_bin sender sent sentence sep
- seq service service_word session session_color session_dir session_link session_name
- session_real session_reals sessions sessions_root set sets settings settings_file
- settings_lock settled sha sha7 shadow shadow_sha shared shell
- shell_config shift should_store shown sid sig_tmp since size
- sizes skill skills_dir skip skipped slabel slot slrc
- slug snap snapshot snapshot_dir sorted source source_backend sources
- space span spare spawn spawn_args spawn_dir spawn_kick spawner
- spec spelled spid split split_line sq src src_dev
- src_space src_version srclog srv stage staged staging stale
- stale_record stalls stamp stamped start start5 started startgone
- startref startw state state_file statements states status status_icon
- status_text statuses stayed staying stem step steps stop
- stops store store_real stored stored_names strip_name stripped stuck
- sub subbin subfolder submodules subrc suffix sum sums
- switched system sz t tab table tag tag_filter
- tags tail taken taken_ref taker tampered tarball target
- target_backend target_dir target_files targets task task_branch task_count tasks
- text them theme thread through tid tier timeline
- timeline_branch timeline_file timeout timer tip tips_rc title tmp
- tmpdir to todo tok token token_id tokens toks
- tool tools top total tracked tracked_tree_is_ours trailers transcript
- transcripts transport trash_cmd trash_err trash_paths trashed tree tries
- trimmed trip trusted try ts tty tui_bin tui_flags
- tui_output typed unattended unchanged uncopied unpinned unpinned_files unread
- unreadable unresolved unruled unsigned untargeted until untracked untracked_count
- untracked_listing untrusted unusable_age up update_arg update_cache_dir updated upper
- upto url usage use_age used user users_copies utf8_rc
- uuid v v1 v2 val value value_max valued
- var var_name vault vault_locked ver verb verdict version
- via via_tmux w w1 w2 w3 w5 wait
- waited wakes want warn was weight what when
- where wholesale why wid width win window with_sig
- within witness witness_file wk woke word words wrap_w
- wrapper wrc writer writes written wt wt_base wt_base_dir
- wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty wt_json wt_listing
- wt_name wt_real wt_root wt_shown wt_task wt_them wt_top wt_untracked
- x xy y y1 y2 yes zsh_completion_dirs zsh_dir
+ _commit_paths_restore _commit_paths_self_claim _commit_paths_settled _consume _crit_default _crit_start _ctx_fig _discovered
+ _emitted _existing _fm_field_re _fo _found _fresh_default _handoff_default _handoff_dir
+ _has_brief _hf _hu _i _items _known _legacy_color _legacy_uuid
+ _line _lineno _mark _marker _marker_dir _mod_withheld _n _name
+ _new_color _newest _nf _now _origin _over _pad _payload
+ _proj _qdir _queued _request_claim _request_current _request_lock _request_top _resume_default
+ _retire_git_locale _ro _row _seed _seed_has_job _seed_job _seed_taken _seed_token
+ _seg_ctx _seg_secrets _self_dir _shown _shown_spawner _shown_tasks _skipped _spawn_token
+ _spawner _state _t _tab _take_rec _tasks _transcript _unattended
+ _win _work a abandoned above accept_head accept_shared account_word
+ action active actor actor_raw actor_slug actual actual_sha added
+ adds_only adopt_objective adopt_proj adopt_uuid adopted advice advised after
+ again age age_bin age_dir age_err age_output age_state_left age_stderr
+ age_tmp agent ahead alias aliases all all_flag allow
+ allow_unsigned allowed ancestor answer answer_file any apart_out apart_status
+ append arch arch_dir arch_root archive archived_kb archived_only arg
+ args argv arm artifacts_dir as aside ask asked
+ asker asset assume_yes at attempt attempts attrs avail
+ b b4 b64 back backend_line backup bad_record bar_idx
+ bar_w bare_value bars base base_branch base_dir base_dirty base_head
+ base_index base_name bash_completion_dir beat before began behind below
+ bg bin bin_mode bin_mode_from blanks blob blocked blocks
+ body bookkeeping bound branch brew brief brief_kept broken
+ bucket budget build by_hand byte bytes c cache
+ cache_dir cache_fresh cache_time cached_version caller cand candidate candidate_file
+ candidates cap capability capl capr caps caps_file capsgr
+ captured card_w carried carried_paths carries cc5 cdir cells
+ certified cfg ch chains changed changelog changes char
+ chars check checked checkout checkpoint_path checkpoints_dir checksumfile child
+ children chipbg chipfg choice chunk chunk_rel chunk_tmp ci_green
+ claim claim_file claim_rc claims claims_rc classic claude_dir claude_links_dir
+ claude_local claude_md claude_md_p9 claude_name claude_session_color claude_session_id clean cleanup
+ close closed closing cmd code codes collisions color
+ color_arg colours cols commands commands_bound commands_dir commit commit_rc
+ commits common compact compact_body complete config confirm confirmed
+ conflict conflicts consent consent_file container content control_mode conversation
+ copied copy count counts create_confirmed create_status created created_date
+ creds crit critbg critchip critfg cs cs_base cs_bin
+ cs_own csi ctop ctx ctx_crit ctx_heat ctx_pct ctx_warn
+ cur current current_tokens cursor cut cwd cwds d
+ d_real dangling dark dash data day_dir dead deadline
+ declined decrypted default_name deferred delete_files delete_flag delete_source deleted
+ deleted_count deleted_path delivered denies deny deploy_root deployed deployed_version
+ depth derived desc dest dest_dev dest_space destination detail
+ diag diagnostic diagrams_off die differing digest digits dim_esc
+ dir dir_p direct dirs dirt disabled_all disc disc_body
+ discard dispatch dispatcher do_redact dog done_len dotgit drifted
+ drop drop_age_state dry_run dst dstlog due_at dump e
+ earlier edits effect elapsed empty enc_dir enc_output enc_tmp
+ encoded_path encrypt_to encrypted encryption_keys end endopts entries entry
+ entry_real entry_seen env_count ep epoch err errors esc
+ escaped escaping event everywhere ex except exclude exclude_note
+ excluded existing existing_canon existing_content existing_link existing_name expected expected_sha
+ explicit_mode exps ext extra f f1 f2 f3
+ f4 fable fact facts facts_kept failed fails family
+ feat feature feature_index features fenced fenced_job fetch fetched
+ ff ff_err ff_status fields file file_had_secrets file_slug filename
+ filepath files files_updated fill filled fillsgr filter finder
+ fingerprint first first_head_line first_line first_sentinel fiveh fixed fixed_bytes
+ flag flagged fmt fname fo fold fold_date folded
+ folder folders footer force force_flag force_word forced foreign
+ foreign_line foreign_listing fork format formatted found free from
+ from_remote from_version fs full full_cache g g4 ga
+ gap gaps gate gate_dirt gate_head gate_skipped gating gdir
+ gen generation gh_status gid git_cmd git_dir git_head git_raw
+ git_slug git_status_lines gitdir gitignore gitlinks given glob glob_was_off
+ glyph gold_esc gone got grace grants group group_gone
+ group_rc growth gtop guard h h1 h2 h3
+ had_e had_recipients handoff handoff_arg has_task have havepat hdr
+ head head_branch head_end head_ok head_text header headings heads_up
+ healthy held held_at held_by helper here hex hidden
+ hidden_archived history hits holder home_p hook hook_dir hooks_count
+ hooks_dir hooks_parent_dir hops host hosts how hu i
+ icon id id_file ident identity identity_args ids idx
+ ignored import_dest import_notice import_record imported in5 in_l in_sum
+ inbox inchip include_archived incoming indent index index_ok indicator_len
+ info_dir initial_scan ink inner input input_dir inputs inq
+ inside install_dir installed installer intent internal is_lib is_new
+ is_upgrade island iso item item_ended items j job
+ jobdir jobs join joined journal json k kc_new
+ kc_old keep kept kept_hup kept_int kept_term key key_body
+ key_type keydir keygen keygen_notes keys kib kind known
+ l label lacks landed landing last launch launch_argv
+ launch_dir_only launch_prompt launch_unattended layout lead leaf leave left
+ leftover legacy len letter level lib light limit
+ line line1 line2 line_digest line_max line_path lineno lines
+ lines_read lines_to_append link linked links list listed listing
+ literal live live_pid live_sessions local_entry local_md local_owned local_path
+ lock lock_file lock_meta lock_pid lock_rc lock_session lock_why locked
+ log log_dir log_file log_files log_mtimes logdir logged logged_files
+ logrel long_valued longer lost lower lum m m1
+ m2 m3 machine_id made made_cs made_info made_local mail_args
+ mail_secs maildir mailed major malformed managed manager mark
+ marked marker markers marks matches max max_5h max_attempts
+ max_ctx max_fail max_len mb mcps_count mdir measure mem
+ mem_dir member member_id members memo memory_path merge merge_feature
+ merge_kick merge_status merged merged_names meta meta_dir meta_real metadata
+ metas mid migrated mine minor misplaced missing mlabel
+ mnt mod mod_file mod_srcs mode model modified more
+ mounted move_rc moved moves msg mtime mutex n
+ n1 n2 n_after n_differing n_done n_inbox n_items n_merged
+ n_open n_parked name named names namespace narrative narratives
+ nc_esc nclaims near need nested new new_age new_canon
+ new_content new_enc new_json new_uuid new_version newer newest newline
+ next nl no_create_question no_hooks no_lock non_exec nonce not_integrated
+ not_offered not_offered_file not_open not_utf8 note notes notes_cache notes_kept
+ notice noun now now_kb nowref nsum number nver
+ o occupied off offers_worktree offset oid old old_age
+ old_c old_enc old_head old_ifs old_memory_dir old_sid old_tools old_tree
+ old_uuid old_verdict old_window one op open opened opts
+ order org origin origin_file original original_backend orphan orphans
+ os other other_top others ours out out5 out_l
+ out_sum outcome output outside over overwrites own own_key
+ own_part own_rest owned_dir owner owns_base p pad pad_len
+ padding page pair pane panes_flag panes_in_window parent parent_proj
+ parents parsed part password past_frontmatter path paths paths_check
+ pattern patterns payload pb pct peer peer_writes peers
+ pending pending_handoff pending_ver perms_count person phys pid pidlist
+ pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders plain plan
+ platform pointer porcelain pos pq pre prefix prefix_real
+ prefs present preserved prev prev_org previous prior prior_binding
+ prior_color private probe probe_rc probe_status profile prog program
+ proj proj_dir project prompt prompted prune ps_out pubfile
+ public_handoff publication_lock published purge_err purge_rc qdir qualified query
+ question queued quoted r r4 ra ran ranges
+ raw rc rc_file read_kc readable reader reading readme
+ real real_dir real_path real_pwd real_root real_target reason reasons
+ rec receipt recipient_args recipient_digest recipients_dir record record_path recorded
+ recorded_head records redact_keys redact_values ref references refs refusal
+ refuse refused regenerable registered rel relative releases_url relpath
+ rem remaining remedy remote remote_flag remote_in_window remote_mode remote_version
+ remove remove_err removed repair replay reply reply_parent reply_thread
+ repo repo_name request rerun reserve reset reset_epoch resolved
+ response rest restore result results resume resume_flag resume_id
+ retired review_id reviewer revocation_args rewrite rewritten rg rgb
+ rgbs ro role root root_known root_p root_seen roots
+ roster rot_id rotate rotations rounds route row rows
+ rpath rule rules run run_file runner runs s
+ said salt salt_tmp same sample samples saved sb
+ scope script script_dir scrub sdir sealed search_files search_globs
+ sec second secret_count secret_counts secret_indicator secret_word secrets secrets_json
+ secrets_script secs section sections seed seen seen_names seen_vars
+ seg segments segs selected self self_bin self_id sender
+ sent sentence sep seq service service_word session session_color
+ session_dir session_link session_name session_real session_reals sessions sessions_root set
+ sets settings settings_file settings_lock settled sha sha7 shadow
+ shadow_sha shared shell shell_config shift should_store shown sid
+ sig_tmp since size sizes skill skills_dir skip skipped
+ slabel slot slrc slug snap snapshot snapshot_dir sorted
+ source source_backend sources space span spare spawn spawn_args
+ spawn_dir spawn_kick spawner spec spelled spid split split_line
+ sq src src_dev src_space src_version srclog srv stage
+ staged staging stale stale_record stalls stamp stamped start
+ start5 started startgone startref startw state state_file statements
+ states status status_icon status_text statuses stayed staying stem
+ step steps stop stops store store_real stored stored_names
+ strip_name stripped stuck sub subbin subfolder submodules subrc
+ suffix sum sums switched system sz t tab
+ table tag tag_filter tags tail taken taken_ref taker
+ tampered tarball target target_backend target_dir target_files targets task
+ task_branch task_count tasks text them theme thread through
+ tid tier timeline timeline_branch timeline_file timeout timer tip
+ tips_rc title tmp tmpdir to todo tok token
+ token_id tokens toks tool tools top total tracked
+ tracked_tree_is_ours trailers transcript transcripts transport trash_cmd trash_err trash_paths
+ trashed tree tries trimmed trip trusted try ts
+ tty tui_bin tui_flags tui_output typed unattended unchanged uncopied
+ unpinned unpinned_files unread unreadable unresolved unruled unsigned untargeted
+ until untracked untracked_count untracked_listing untrusted unusable_age up update_arg
+ update_cache_dir updated upper upto url usage use_age used
+ user users_copies utf8_rc uuid v v1 v2 val
+ value value_max valued var var_name vault vault_locked ver
+ verb verdict version via via_tmux w w1 w2
+ w3 w5 wait waited wakes want warn was
+ weight what when where wholesale why wid width
+ win window with_sig within witness witness_file wk woke
+ word words wrap_w wrapper wrc writer writes written
+ wt wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir
+ wt_dirty wt_json wt_listing wt_name wt_real wt_root wt_shown wt_task
+ wt_them wt_top wt_untracked x xy y y1 y2
+ yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -19717,9 +19718,17 @@ _commit_paths_main() {
     _commit_paths_git=$(type -P git) && [ -n "$_commit_paths_git" ] || error "git is not on PATH"
     _commit_paths_real_git=("$_commit_paths_git") _commit_paths_scratch_git=("$_commit_paths_git")
     mkdir "$tmp/indexes" || error "cannot create index scratch"
-    if [ -n "${_request_current:-}" ]; then
-        [ -n "$_commit_paths_fenced" ] && [ "$_commit_paths_claim" = "${_request_claim:?}" ] &&
-            [ "$_commit_paths_top" = "${_request_top:?}" ] || error "request claim changed"
+    if [ -n "${_request_current:-}" ] || [ -n "${_commit_paths_self_claim:-}" ]; then
+        if [ -n "${_request_current:-}" ]; then
+            [ -n "$_commit_paths_fenced" ] && [ "$_commit_paths_claim" = "${_request_claim:?}" ] &&
+                [ "$_commit_paths_top" = "${_request_top:?}" ] || error "request claim changed"
+        else
+            # A self commit by request: the group runner checked this claim
+            # (_group_request_execute), and the profile grants its checkout.
+            [ -z "$_commit_paths_fenced" ] && [ -n "$_commit_paths_claim" ] &&
+                [ "$_commit_paths_claim" -ef "$_commit_paths_self_claim" ] &&
+                _commit_paths_top=$(_claim_checkout "$_commit_paths_claim") || error "self claim changed"
+        fi
         tmp=$(cd -P -- "$tmp" && pwd -P) || error "cannot resolve scratch"
         _commit_paths_scratch="$tmp"
         mkdir "$tmp/private" || error "cannot create Git temporary directory"
@@ -23553,11 +23562,17 @@ _request_codec() {
             pop @p;
             return [map {decode("UTF-8",$_,FB_CROAK)} @p];
         }
+        # A path no commit may name: not a string, or with a NUL, or with an
+        # empty, ., .. or .git component.
+        sub unsafe_path {
+            my $p=shift;
+            return ref($p) || !defined($p) || $p =~ m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+        }
         sub proof {
             my ($root,$paths,$logical,$planned_mode,$proofs)=@_;
             my $sha=Digest::SHA->new(256);
             for my $p (@$paths) {
-                die "invalid relative path\n" if ref($p) || $p =~ m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+                die "invalid relative path\n" if unsafe_path($p);
                 # Filesystem arguments are bytes. Recovery names already come from Git.
                 my $bytes=utf8::is_utf8($p) ? encode("UTF-8","$p",FB_CROAK) : $p;
                 my $file="$root/$bytes";
@@ -23627,7 +23642,8 @@ _request_codec() {
             my %schema=(
                 "job-new"=>[qw(member mode writes self fenced brief)],
                 spawn=>[qw(name tasks brief)], "job-send"=>["id"], "job-close"=>[qw(id as)], add=>[qw(member consent)],
-                open=>["member"], rm=>["member"], list=>[], "mail-read"=>[], msg=>[qw(to kind reply body)]
+                open=>["member"], rm=>["member"], list=>[], "mail-read"=>[], msg=>[qw(to kind reply body)],
+                commit=>[qw(job message paths leave dirty shared)]
             );
             my $bad="invalid group request\n";
             my $run=defined($verb) && $verb eq "job-new" && ref($f) eq "HASH" && exists $f->{route};
@@ -23640,7 +23656,11 @@ _request_codec() {
                 my $v=$f->{$k};
                 if ($k eq "writes" || $k eq "tasks") {
                     die $bad unless ref($v) eq "ARRAY" && !grep { !$string->($_) } @$v;
-                } elsif ($k eq "self" || $k eq "fenced") {
+                } elsif ($k eq "paths" || $k eq "leave" || $k eq "dirty") {
+                    # The path rule of the worker commit envelope.
+                    die $bad unless ref($v) eq "ARRAY" &&
+                        !grep { !$string->($_) || unsafe_path($_) } @$v;
+                } elsif ($k eq "self" || $k eq "fenced" || $k eq "shared") {
                     die $bad unless JSON::PP::is_bool($v);
                 } else {
                     die $bad unless $string->($v);
@@ -23664,6 +23684,7 @@ _request_codec() {
                     $f->{mode} eq "read" && !$f->{self} && !$f->{fenced} && !@{$f->{writes}};
             }
             die $bad if $verb eq "msg" && !length($f->{to}) && !length($f->{reply});
+            die $bad if $verb eq "commit" && !(length($f->{job}) && length($f->{message}));
             @r{qw(verb fields)}=($verb,$f);
         }
         sub snapshot {
@@ -24064,7 +24085,7 @@ _request_codec() {
                         my $list=$in->{$field};
                         die "bad list\n" unless ref($list) eq "ARRAY";
                         for (@$list) {
-                            die "bad path\n" if ref || !defined || m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+                            die "bad path\n" if unsafe_path($_);
                         }
                         $r{$field}=$list;
                     }
@@ -24095,6 +24116,27 @@ _request_codec() {
             print "$id\n";
             exit;
         }
+        # The cs -commit-paths options a submitter names, the paths on stdin:
+        # one reader for a worker commit and for a self commit by a coordinator.
+        sub commit_options {
+            my %c;
+            @c{qw(paths leave dirty shared head message job)}=(paths(\*STDIN),[],[],JSON::PP::false,JSON::PP::false,"","");
+            while (@_) {
+                my $k=shift;
+                if ($k eq "--accept-head") { $c{head}=JSON::PP::true; next }
+                if ($k eq "--accept-shared") { $c{shared}=JSON::PP::true; next }
+                die "missing argument\n" unless @_;
+                my $v=shift;
+                if ($k eq "--leave-file") { $c{leave}=paths(regular($v)); next }
+                $v=decode("UTF-8",$v,FB_CROAK);
+                if ($k eq "--include-dirty") { push @{$c{dirty}},$v }
+                elsif ($k eq "--job") { $c{job}=$v }
+                elsif ($k eq "-m") { $c{message}=$v }
+                else { die "unknown option\n" }
+            }
+            die "incomplete commit\n" unless length($c{job}) && (length($c{message}) || $c{head});
+            return %c;
+        }
         if ($action eq "group") {
             my $verb=shift @args;
             my %f;
@@ -24119,7 +24161,7 @@ _request_codec() {
                 $f{brief}=eval { decode("UTF-8",$buf,FB_CROAK) };
                 die "brief is not UTF-8\n" unless defined $f{brief};
             }
-            @args=map { decode("UTF-8",$_,FB_CROAK) } @args;
+            @args=map { decode("UTF-8",$_,FB_CROAK) } @args unless $verb eq "commit";
             if ($verb eq "job-new") {
                 @f{qw(member mode)}=splice(@args,0,2);
                 for (qw(self fenced)) {
@@ -24134,6 +24176,11 @@ _request_codec() {
             elsif ($verb eq "add") { @f{qw(member consent)}=@args }
             elsif ($verb eq "rm" || $verb eq "open") { $f{member}=$args[0] }
             elsif ($verb eq "msg") { @f{qw(to kind reply body)}=@args }
+            elsif ($verb eq "commit") {
+                # A self job commits from the head its claim records: no --accept-head.
+                %f=commit_options(@args);
+                die "invalid group request\n" if delete $f{head};
+            }
             group_fields($verb,\%f);
         } elsif ($action eq "report") {
             die "invalid report arguments\n" unless @args==2 && length($args[1]) && length($args[1]) <= 2048;
@@ -24145,21 +24192,7 @@ _request_codec() {
             $r{digest}=recovery(\%r,@args[4,5]);
         } else {
         die "unsupported action\n" unless $action eq "commit";
-        @r{qw(paths leave dirty shared head message job)}=(paths(\*STDIN),[],[],JSON::PP::false,JSON::PP::false,"","");
-        while (@args) {
-            my $k=shift @args;
-            if ($k eq "--accept-head") { $r{head}=JSON::PP::true; next }
-            if ($k eq "--accept-shared") { $r{shared}=JSON::PP::true; next }
-            die "missing argument\n" unless @args;
-            my $v=shift @args;
-            if ($k eq "--leave-file") { $r{leave}=paths(regular($v)); next }
-            $v=decode("UTF-8",$v,FB_CROAK);
-            if ($k eq "--include-dirty") { push @{$r{dirty}},$v }
-            elsif ($k eq "--job") { $r{job}=$v }
-            elsif ($k eq "-m") { $r{message}=$v }
-            else { die "unknown option\n" }
-        }
-        die "incomplete commit\n" unless length($r{job}) && (length($r{message}) || $r{head});
+        %r=(%r,commit_options(@args));
         $r{digest}=proof($top,$r{paths});
         }
         my $bytes=$json->encode(\%r);
@@ -24802,9 +24835,9 @@ _group_request_intent() (
 
 _group_request_finish() {
     local result
-    result=$(jq -cn --arg id "${1##*/}" --argjson rc "$2" --arg job "$3" \
+    result=$(jq -cn --arg id "${1##*/}" --argjson rc "$2" --arg job "$3" --arg head "${4:--}" \
         --rawfile out <(head -c 8192 "$1/out") --rawfile err <(head -c 2048 "$1/err") '
-        {operation:$id,state:"completed",exit:$rc,head:"-",diagnostic:$err,output:$out}
+        {operation:$id,state:"completed",exit:$rc,head:$head,diagnostic:$err,output:$out}
         + (if $job=="" then {} else {job:$job} end)') || return 1
     _request_once "$1/receipt" "$result"
 }
@@ -24885,6 +24918,40 @@ _group_request_execute() (
             member=$(jq -er .fields.member "$dir/request") || exit 1
             run_group open "$member" ;;
         list) run_group list --porcelain ;;
+        commit)
+            # A self job's commit, checked here against the job record and
+            # its claim, then made from the member's checkout as the group.
+            local spec self_id claim checkout arg head commit_rc=0
+            local -a argv=()
+            spec=$(jq -er .fields.job "$dir/request") || exit 1
+            self_id=${spec#*/}
+            spec=${spec//[[:cntrl:]]/?}
+            [ "${spec%%/*}" = "$group" ] && [ "$self_id" != "$spec" ] && _job_id_ok "$self_id" ||
+                error "job $spec is not a job of $group; nothing committed"
+            _job_record "$SESSIONS_ROOT/$group" "$self_id" || error "group $group has no job $self_id; nothing committed"
+            [ "$_JOB_SELF" = yes ] || error "job $spec is not a self job; nothing committed"
+            ! _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$self_id" || error "job $spec is closed; nothing committed"
+            claim=$(_claim_naming_job "$group" "$self_id") && [ "$claim" = "${claim%$'\n'*}" ] &&
+                [ "$(_claim_taken_field "$claim" route)" = self ] &&
+                [ "$(_claim_taken_field "$claim" session)" = "$group" ] ||
+                error "job $spec is not taken by $group on the self route; nothing committed"
+            checkout=$(_claim_checkout "$claim") && cd -- "$checkout" ||
+                error "cannot identify the checkout of job $spec; nothing committed"
+            jq -j '.fields.paths[] | ., "\u0000"' "$dir/request" > "$dir/paths" &&
+                jq -j '.fields.leave[] | ., "\u0000"' "$dir/request" > "$dir/leave" &&
+                jq -j --arg job "$group/$self_id" --arg leave "$dir/leave" '.fields |
+                    ("--job",$job,"-m",.message,"--leave-file",$leave,
+                    (if .shared then "--accept-shared" else empty end), (.dirty[] | "--include-dirty",.)) |
+                    ., "\u0000"' "$dir/request" > "$dir/args" || exit 1
+            while IFS= read -r -d '' arg; do argv+=("$arg"); done < "$dir/args"
+            # run_commit_paths runs git under the committer profile for
+            # this claim, and takes the checkout's commit lock itself.
+            local _commit_paths_self_claim="$claim"
+            run_commit_paths "${argv[@]}" < "$dir/paths" || commit_rc=$?
+            if head=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; git rev-parse --verify -q HEAD) ); then
+                printf '%s\n' "$head" > "$dir/head" || exit 1
+            fi
+            exit "$commit_rc" ;;
         add|rm)
             member=$(jq -er .fields.member "$dir/request") || exit 1
             _group_require_current
@@ -24950,7 +25017,9 @@ _group_request_run() (
     intent="$verb"
     if [ -f "$dir/intent" ]; then
         replay=yes
-        [ "$verb" != msg ] || { _group_uncertain "$id"; exit 1; }
+        # Nothing on record tells a message sent, or a commit made, from
+        # one never tried, so a replay never tries again.
+        [ "$verb" != msg ] && [ "$verb" != commit ] || { _group_uncertain "$id"; exit 1; }
     fi
     local jobdir state
     if [ "$verb" = job-new ]; then
@@ -25002,17 +25071,35 @@ _group_request_run() (
         _group_uncertain "$id"
         exit 1
     fi
-    _group_request_finish "$dir" "$rc" "$job" || exit 1
+    local head=-
+    if [ -f "$dir/head" ]; then head=$(cat "$dir/head") || exit 1; fi
+    _group_request_finish "$dir" "$rc" "$job" "$head" || exit 1
     _request_status "$journal" "$launch" "$seq"
 )
 
 _group_request_handles() {
     case "${1:-}" in
         -spawn|-request-status|-request-resume|-request-ack) return 0 ;;
+        -commit-paths) shift; _group_commit_form "$@"; return ;;
         -group) case "${2:-}" in job-new|job-close|job-send|open|list|add|rm|reconcile) return 0 ;; esac ;;
         -msg) case "${2:-}" in log|thread) return 1 ;; *) return 0 ;; esac ;;
     esac
     return 1
+}
+
+# The one cs -commit-paths form a sandboxed coordinator queues: a self job's
+# commit, --job without --accept-head. Every other form stays refused.
+_group_commit_form() {
+    local job=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --accept-head) return 1 ;;
+            --job) job=yes; shift ;;
+            -m|--since|--within|--snapshot|--leave-file|--include-dirty) shift ;;
+        esac
+        [ "$#" -eq 0 ] || shift
+    done
+    [ -n "$job" ]
 }
 
 _group_request_sandboxed() {
@@ -25051,6 +25138,7 @@ _group_request_cli() {
     case "$1" in
         -spawn) shift; _group_require_current; run_spawn "$@" ;;
         -group) shift; run_group "$@" ;;
+        -commit-paths) shift; _group_submit commit "$@" ;;
         -msg)
             shift
             local kind=text body="" reply_thread="" target="${1:-}"
