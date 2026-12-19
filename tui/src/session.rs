@@ -4034,6 +4034,15 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[test]
+    fn job_member_reads_unattended_record() {
+        let dir = std::env::temp_dir().join(format!("cs-job-member-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("job"), "member: game\nmode: read\nself: no\nroute: unattended\ntask: paint\ncreated: 1\n").unwrap();
+        assert_eq!(job_member(&dir).unwrap().as_deref(), Some("game"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     // `cs -rm` refuses a group whose jobs have no outcome; only its --force
     // closes them, and the picker offers no force, so it refuses whatever it
     // is granted, naming each open job. A closed job, a link to the group's

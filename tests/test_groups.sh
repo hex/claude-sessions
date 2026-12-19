@@ -5183,4 +5183,77 @@ test_job_skill_receipt() { _group_skill_receipt job; }
 run_test test_group_skill_receipt
 run_test test_job_skill_receipt
 
+_run_job_fixture() {
+    mkdir -p "$TEST_TMPDIR/pm" || return 1
+    _stub_uname "$TEST_TMPDIR" "${1:-Darwin}" || return 1
+    export PATH="$TEST_TMPDIR/pm:$PATH"
+    brief="$TEST_TMPDIR/brief.md"
+    printf '%s\n' '## Goal' paint '## Done when' '- notes' '## Constraints' notes '## Context' notes \
+        '## Review' notes '## Report back' notes '## Delivery' '- goal: branch' > "$brief"
+}
+
+# _group_refusal forwards the optional arguments.
+# shellcheck disable=SC2120
+_new_run_job() {
+    _in_group studio job-new --unattended --member game --task paint --brief "$brief" "$@"
+}
+
+test_run_job_record() (
+    _studio_with_game && _run_job_fixture || return 1
+    local id dir
+    id=$(_new_run_job) || { echo "  FAIL: unattended job creation"; return 1; }
+    dir="$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id"
+    _load_runner && _job_record "$CS_SESSIONS_ROOT/studio" "$id" || return 1
+    assert_eq 'read unattended paint 0' "$_JOB_MODE $_JOB_ROUTE $_JOB_TASK ${#_JOB_WRITES[@]}" "unattended fields" || return 1
+    local bad
+    cp "$dir/job" "$dir/original"
+    for bad in '/^task:/d' 's/task: paint/task: ./' 's/self: no/self: yes/' 's/mode: read/fenced: yes/' 's/created:/write: notes/'; do
+        sed "$bad" "$dir/original" > "$dir/job"
+        printf 'created: 1\n' >> "$dir/job"
+        if _job_record "$CS_SESSIONS_ROOT/studio" "$id"; then echo "  FAIL: accepted $bad"; return 1; fi
+    done
+)
+
+test_run_job_request() (
+    _coordinator && _run_job_fixture || return 1
+    _coordinator_submit 1 _new_run_job || return 1
+    local id
+    id=$(jq -r .job "$journal/$op/receipt")
+    assert_file_contains "$CLAUDE_SESSION_META_DIR/local/jobs/$id/job" 'task: paint' "runner task" || return 1
+    jq -cSj '.sequence=2 | .fields.task="../paint"' "$journal/$op/request" > "$slot/$CS_GROUP_LAUNCH.2"
+    _group_refusal "$CS_GROUP_LAUNCH.2: invalid group request" _drain
+)
+
+test_run_job_options() (
+    _studio_with_game && _run_job_fixture || return 1
+    local opt
+    local -a args
+    for opt in '--mode read' '--write notes' --self --fenced; do
+        read -r -a args <<< "$opt"
+        _group_refusal 'Error: Usage: cs -group job-new --unattended --member <m> --task <t> --brief <file>' _new_run_job "${args[@]}" || return 1
+    done
+    _group_refusal 'Error: Worktree feature name cannot start with a dot' _new_run_job --task . || return 1
+    echo notes > "$brief"
+    _group_refusal "Error: cs -spawn --unattended: $brief has no item under ## Done when; an unattended run ends when its items hold, one per line" _new_run_job
+)
+
+test_run_job_platform() (
+    _studio_with_game && _run_job_fixture Linux || return 1
+    _group_refusal 'Error: cs -group job-new: unattended jobs require macOS (platform Linux)' _new_run_job
+)
+
+test_run_job_subfolder() (
+    _studio_with_game && _run_job_fixture || return 1
+    create_test_session art >/dev/null
+    mkdir "$TEST_TMPDIR/repo" && git init -q "$TEST_TMPDIR/repo" || return 1
+    mv "$CS_SESSIONS_ROOT/art" "$TEST_TMPDIR/repo/art" && ln -s "$TEST_TMPDIR/repo/art" "$CS_SESSIONS_ROOT/art" || return 1
+    _in_group studio add art --consent no >/dev/null || return 1
+    _group_refusal 'Error: cs -group job-new: art is a subfolder member; an unattended job needs a whole-repository member' _new_run_job --member art
+)
+run_test test_run_job_record
+run_test test_run_job_request
+run_test test_run_job_options
+run_test test_run_job_platform
+run_test test_run_job_subfolder
+
 report_results
