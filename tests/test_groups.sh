@@ -5256,4 +5256,86 @@ run_test test_run_job_options
 run_test test_run_job_platform
 run_test test_run_job_subfolder
 
+_run_job_open() {
+    _studio_with_game && _run_job_fixture || return 1
+    id=$(_new_run_job) || return 1
+    group_dir="$CS_SESSIONS_ROOT/studio"
+    job="$group_dir/.cs/local/jobs/$id"
+    run="$CS_SESSIONS_ROOT/.unattended/game@paint"
+    start=$(git -C "$CS_SESSIONS_ROOT/game" rev-parse HEAD) || return 1
+    mkdir -p "$run" && _load_runner
+}
+
+_run_job_facts() (
+    local CLAUDE_SESSION_NAME=game@paint RUN_DIR="$run" RUN_VERIFY="$run" CS_FILES="$run" QREFUSED="" QUEUE="$run/queue" NL=$'\n'
+    sed -n '/^_run_facts() {/,/^}/p' "$SCRIPT_DIR/../hooks/stop-blocks.sh" > "$run/helper.sh"
+    export RUN_DIR RUN_VERIFY CS_FILES QREFUSED QUEUE NL
+    source "$run/helper.sh"
+    _run_git() { git -C "$CS_SESSIONS_ROOT/game" "$@"; }
+    _run_round_load() { :; }
+    _run_goal_task() { :; }
+    _run_base_tasks() { :; }
+    _run_commits_tagged() { :; }
+    _run_delivery_mode() { :; }
+    _run_delivered() { :; }
+    _run_done_items() { :; }
+    _run_open_decisions() { :; }
+    echo "$start" > "$run/start-sha"
+    echo "$1" > "$run/state"
+    _run_facts "$1" "$2" > "$run/facts.md"
+)
+
+test_run_job_state() (
+    _run_job_open || return 1
+    assert_eq new "$(_job_state "$group_dir" "$id")" "new" || return 1
+    printf '1\tunattended\t%s\n' "$start" > "$job/sent"
+    assert_eq sent "$(_job_state "$group_dir" "$id")" "sent" || return 1
+    _run_job_facts "done" notes || return 1
+    assert_eq taken "$(_job_state "$group_dir" "$id")" "run took job" || return 1
+    _job_close studio "$id" "done" || return 1
+    assert_file_contains "$job/outcome" 'outcome: done-unverified' "branch" &&
+        assert_file_contains "$job/outcome" 'reason: work on cs/paint until /finish' "finish" &&
+        assert_eq closed "$(_job_state "$group_dir" "$id")" "closed"
+)
+
+test_run_job_live() (
+    _run_job_open || return 1
+    cs_session_running() { [ "$1" = game@paint ]; }
+    local state
+    for state in running verifying; do
+        echo "$state" > "$run/state"
+        _group_refusal 'Error: cs -group job-close: game@paint is still running' _job_close studio "$id" "done" || return 1
+    done
+    echo running > "$run/state"
+    cs_session_running() { return 1; }
+    for state in failed abandoned; do
+        _job_close studio "$id" "$state" || return 1
+        assert_file_contains "$job/outcome" "outcome: $state" "given up" || return 1
+        mv "$job/outcome" "$job/$state"
+    done
+    _job_close studio "$id" "done" && assert_file_contains "$job/outcome" 'outcome: done-unverified' "dead run"
+)
+
+test_run_job_kept() (
+    _run_job_open || return 1
+    local kept="$CS_SESSIONS_ROOT/game/.cs/local/unattended/paint"
+    _run_job_facts parked notes || return 1
+    _job_close studio "$id" "done" || { echo "  FAIL: parked run"; return 1; }
+    assert_file_contains "$job/outcome" 'reason: notes' "park reason" || return 1
+    mv "$job/outcome" "$job/parked"
+    mkdir -p "$kept" && cp "$run/facts.md" "$kept/"
+    _run_job_facts "done" notes && mv "$run" "$kept@2" || return 1
+    sed '7s/since .*/since 0123:/' "$kept@2/facts.md" > "$job/copy"
+    mv "$job/copy" "$kept@2/facts.md"
+    _group_refusal "Error: cs -group job-close: no matching run for studio/$id" _job_close studio "$id" "done" || return 1
+    printf '1\tunattended\t%s\n' "$start" > "$job/sent"
+    _job_close studio "$id" "done" && assert_file_contains "$job/outcome" 'outcome: failed' "kept park" || return 1
+    mv "$job/outcome" "$job/failed"
+    printf '1\tunattended\t0123\n' > "$job/sent"
+    _job_close studio "$id" "done" && assert_file_contains "$job/outcome" 'outcome: done-unverified' "second run"
+)
+run_test test_run_job_state
+run_test test_run_job_live
+run_test test_run_job_kept
+
 report_results
