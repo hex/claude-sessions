@@ -644,7 +644,7 @@ test_job_new_self_refuses_while_the_members_session_runs() {
     printf 'brief\n' > "$TEST_TMPDIR/brief.md"
     out=$(_in_group studio job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
     assert_eq "1" "$rc" "job-new --self exits 1" || return 1
-    assert_eq "Error: cs -group job-new: session game runs in game's checkout; a coordinator edit job needs it closed first" "$out" "the refusal names the session" || return 1
+    assert_eq "Error: cs -group job-new: session game runs in game's checkout; a coordinator edit job needs it closed first, or game's control (type: !cs -group control game yes)" "$out" "the refusal names the session" || return 1
     assert_not_exists "$(_claim_dir "$CS_SESSIONS_ROOT/game")" "no claim folder" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/jobs" "no job" || return 1
 }
@@ -859,6 +859,56 @@ test_a_shared_checkout_needs_accept_shared_and_closes_done_unverified() {
     _in_group studio job-close "$id" --as "done" > /dev/null || return 1
     assert_eq "$(printf 'outcome: done-unverified\nreason: the checkout was shared with session helper at 1796000000\ncommit: %s\nshared: helper 1796000000' "$sha")" \
         "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the outcome names the session" || return 1
+}
+
+# A coordinator edit job beside the member's own running session, once the
+# member gave the group control and no other session runs in its checkout
+# (S3-7): job-new prints the id alone and the notice on stderr, the claim is
+# marked shared with the member, the helper refuses a commit until
+# --accept-shared, and the close is done-unverified, naming the member. With
+# control given, a second session in the checkout still refuses the job,
+# named, and leaves no claim.
+test_job_new_self_shares_the_checkout_with_the_members_own_session() {
+    local game id claim at head sha out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf '%s\n' "$$" > "$game/.cs/session.lock"
+    _in_group studio control game yes > /dev/null || return 1
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" 2> "$TEST_TMPDIR/notice") || return 1
+    [[ "$id" =~ ^[0-9]+-[0-9]+-[0-9]+$ ]] || { echo "  FAIL: job-new printed '$id', not a job id"; return 1; }
+    assert_eq "job $id shares game's checkout with game's open session: commits need --accept-shared and the job closes as done-unverified. Tell game which paths the job writes: cs -msg game -k text \"...\"" \
+        "$(cat "$TEST_TMPDIR/notice")" "the notice" || return 1
+    claim=$(_claim_dir "$game")
+    assert_eq "route: self" "$(sed -n 1p "$claim/taken")" "taken by the self route" || return 1
+    assert_eq game "$(cut -d' ' -f1 "$claim/shared")" "the claim is shared with game" || return 1
+    at=$(cut -d' ' -f2 "$claim/shared")
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    head=$(git -C "$game" rev-parse HEAD)
+    out=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt 2>&1) || rc=$?
+    assert_eq 1 "$rc" "a commit without --accept-shared exits 1" || return 1
+    assert_eq "Error: another session was let into the checkout while job studio/$id holds it ($claim/shared); nothing committed. Pass --accept-shared only on the user's word: the job then closes as done-unverified" \
+        "$out" "the refusal says why" || return 1
+    assert_eq "$head" "$(git -C "$game" rev-parse HEAD)" "nothing committed" || return 1
+    sha=$(cd "$game" && printf 'art/a.txt\0' \
+        | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Paint the sky" --job "studio/$id" --accept-shared) || return 1
+    assert_eq "$sha" "$(git -C "$game" rev-parse HEAD)" "--accept-shared commits" || return 1
+    assert_eq art/a.txt "$(git -C "$game" diff-tree -r --no-commit-id --name-only "$sha")" "the commit holds art/a.txt alone" || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done-unverified\nreason: the checkout was shared with session game at %s\ncommit: %s\nshared: game %s' "$at" "$sha" "$at")" \
+        "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the outcome names game" || return 1
+
+    # paint, a session whose folder lies inside game's checkout, runs there too.
+    create_test_session paint > /dev/null
+    mv "$CS_SESSIONS_ROOT/paint" "$game/paint" && ln -s "$game/paint" "$CS_SESSIONS_ROOT/paint" || return 1
+    printf '%s\n' "$$" > "$game/paint/.cs/session.lock"
+    rc=0
+    out=$(_in_group studio job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "a self job beside paint exits 1" || return 1
+    assert_eq "Error: cs -group job-new: session paint runs in game's checkout; a coordinator edit job needs it closed first" "$out" "the refusal names paint" || return 1
+    assert_not_exists "$(_claim_dir "$game")" "no claim folder" || return 1
+    assert_eq "$id" "$(ls "$CS_SESSIONS_ROOT/studio/.cs/local/jobs")" "no job" || return 1
 }
 
 # A job's commit that HEAD no longer reaches (the branch was reset past it)
@@ -3662,6 +3712,7 @@ run_test test_job_close_writes_the_outcome_before_it_releases_the_claim
 run_test test_group_rm_refuses_a_member_with_an_open_job
 run_test test_job_close_of_a_read_job_refuses_done_over_a_changed_path
 run_test test_a_shared_checkout_needs_accept_shared_and_closes_done_unverified
+run_test test_job_new_self_shares_the_checkout_with_the_members_own_session
 run_test test_job_close_gives_done_unverified_for_a_commit_off_head_or_outside_the_write_set
 run_test test_commit_paths_with_a_job_refuses_a_read_job_and_another_branch
 run_test test_a_job_whose_member_folder_is_gone_closes
@@ -4416,8 +4467,8 @@ _art_job_by_request() {  # [--self]
     mkdir -p "$CS_SESSIONS_ROOT/game/art" && printf 'sky\n' > "$CS_SESSIONS_ROOT/game/art/a.txt"
 }
 
-_art_commit() {
-    printf 'art/a.txt\0' | "$CS_BIN" -commit-paths -m 'Paint the sky' --job "studio/$art_id"
+_art_commit() {  # [commit-paths flags]
+    printf 'art/a.txt\0' | "$CS_BIN" -commit-paths -m 'Paint the sky' --job "studio/$art_id" "$@"
 }
 
 # The receipt of a commit request cs refused, nothing committed.
@@ -4454,6 +4505,27 @@ test_group_self_commit_closed() (
 test_group_self_commit_not_self() (
     _coordinator && _art_job_by_request || return 1
     _art_commit_refused - "Error: job studio/$art_id is not a self job; nothing committed"
+)
+
+# A shared self job commits by request: the request carries --accept-shared
+# as its shared field, and the runner's commit lands.
+test_group_shared_self_commit() (
+    _self_commit_platform || return $?
+    _coordinator || return 1
+    local game="$CS_SESSIONS_ROOT/game" head
+    printf '%s\n' "$$" > "$game/.cs/session.lock"
+    chmod 755 "$launch_dir"
+    _in_group studio control game yes > /dev/null || return 1
+    chmod 555 "$launch_dir"
+    _art_job_by_request --self || return 1
+    assert_eq game "$(cut -d' ' -f1 "$(_claim_dir "$game")/shared")" "the job shares game's checkout" || return 1
+    _coordinator_submit 2 _art_commit --accept-shared || return 1
+    assert_eq true "$(jq -r .fields.shared "$journal/$commit_op/request")" "the request is shared" || return 1
+    head=$(git -C "$game" rev-parse HEAD)
+    assert_eq "$(jq -cn --arg op "$commit_op" --arg head "$head" \
+        '{operation:$op,state:"completed",exit:0,head:$head,diagnostic:"",output:($head+"\n")}')" \
+        "$(cat "$journal/$commit_op/receipt")" "the commit lands" || return 1
+    assert_eq art/a.txt "$(git -C "$game" diff-tree -r --no-commit-id --name-only HEAD)" "the commit holds the one file" || return 1
 )
 
 # H2: a hook under an in-tree core.hooksPath, which the coordinator's Bash
@@ -4509,6 +4581,7 @@ run_test test_group_self_commit_closed
 run_test test_group_self_commit_not_self
 run_test test_group_self_commit_hook
 run_test test_group_self_commit_replay
+run_test test_group_shared_self_commit
 run_test test_group_self_fenced_refused
 
 test_group_direct_message() (
