@@ -2016,4 +2016,213 @@ test_remove_run_group() (
 run_test test_remove_run_member
 run_test test_remove_run_group
 
+# The group tests below run cs -group inside a group as its skill runs it
+# (_in_group), with a tmux that records what it is given and opens nothing,
+# so a spawn shows in its log and opens no window, and a claude that runs
+# nothing.
+_group_fakes() {
+    mkdir -p "$TEST_TMPDIR/tmux-state"
+    cat > "$TEST_TMPDIR/fake-tmux" << 'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$FAKE_TMUX_DIR/log"
+case "$1" in
+    has-session) exit 1 ;;
+    new-session|new-window) case "$*" in *" -P "*) echo '@0' ;; esac ;;
+esac
+exit 0
+FAKE
+    cat > "$TEST_TMPDIR/claude" << 'STUB'
+#!/bin/bash
+[ "$*" != --version ] || { echo '2.1.337 (Claude Code)'; exit 0; }
+exit 0
+STUB
+    chmod +x "$TEST_TMPDIR/fake-tmux" "$TEST_TMPDIR/claude"
+}
+
+_in_group() {  # group, args...
+    local group="$1"
+    shift
+    CS_TMUX_BIN="$TEST_TMPDIR/fake-tmux" FAKE_TMUX_DIR="$TEST_TMPDIR/tmux-state" \
+        CLAUDE_CODE_BIN="$TEST_TMPDIR/claude" CS_NO_ITERM2=1 \
+        CLAUDE_SESSION_NAME="$group" CLAUDE_SESSION_DIR="$CS_SESSIONS_ROOT/$group" \
+        CLAUDE_SESSION_META_DIR="$CS_SESSIONS_ROOT/$group/.cs" "$CS_BIN" -group "$@"
+}
+
+# The consent files at the sessions root, each named, then its lines.
+_consent_files() {
+    local f
+    for f in "$CS_SESSIONS_ROOT/.groups/consent"/* "$CS_SESSIONS_ROOT/.groups/consent-unattended"/*; do
+        [ -f "$f" ] || continue
+        printf '%s:\n' "${f#"$CS_SESSIONS_ROOT/"}"
+        cat "$f"
+    done
+}
+
+# Starts a process that holds <lock file> by flock, the lock _cs_lock
+# takes, for up to 30 s, and waits until it does; its pid goes in HOLDER.
+_hold_lock() {  # lock file
+    local i=0
+    rm -f "$TEST_TMPDIR/held"
+    perl -e 'use Fcntl qw(:flock); open(my $f, ">>", $ARGV[0]) or die; flock($f, LOCK_EX) or die; open(my $h, ">", $ARGV[1]) or die; close $h; sleep 30' \
+        "$1" "$TEST_TMPDIR/held" &
+    HOLDER=$!
+    until [ -e "$TEST_TMPDIR/held" ]; do
+        i=$((i + 1))
+        if [ "$i" -gt 100 ]; then
+            kill "$HOLDER" 2> /dev/null
+            echo "  FAIL: the holder never took $1"
+            return 1
+        fi
+        sleep 0.1
+    done
+}
+
+# cs -rm of a member takes its consent with it, so a session given the name
+# later has none: its group lists it with consent no, a job for it goes as
+# task mail, as to a member that never said yes, and its unattended run is
+# refused; neither spawns it.
+test_remove_member_leaves_no_consent_to_a_later_session_of_its_name() {
+    local id out rc=0 doc brief="$TEST_TMPDIR/brief.md"
+    _group_fakes
+    create_test_session studio > /dev/null
+    create_test_session_with_git game > /dev/null
+    _in_group studio add game --consent yes --unattended yes > /dev/null || return 1
+    "$CS_BIN" -rm game --force < /dev/null > /dev/null 2>&1 || return 1
+    create_test_session_with_git game > /dev/null
+    assert_eq "$(printf 'game\037no\037attached\037closed')" "$(_in_group studio list --porcelain)" \
+        "studio lists the new game with no consent" || return 1
+    printf '# Brief\n\nPaint the sky.\n' > "$brief"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$brief") || return 1
+    out=$(_in_group studio job-send "$id" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    doc=$(cat "$CS_SESSIONS_ROOT/game/.cs/local/mail/new"/*.json) || return 1
+    assert_eq "sent to game (thread $(printf '%s' "$doc" | jq -r .thread)); queued only once its user accepts it (cs -queue accept $(printf '%s' "$doc" | jq -r .id))
+game's address for SendMessage: game" "$out" "job-send mails the job to game" || return 1
+    assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/.spawn" 2> /dev/null)" "and stages no seed" || return 1
+    assert_not_exists "$TEST_TMPDIR/tmux-state/log" "and opens no window" || return 1
+    _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
+    mkdir -p "$TEST_TMPDIR/pm" && _stub_uname "$TEST_TMPDIR" Darwin || return 1
+    printf '%s\n' '## Goal' paint '## Done when' '- notes' '## Constraints' notes '## Context' notes \
+        '## Review' notes '## Report back' notes '## Delivery' '- goal: branch' > "$brief"
+    id=$(PATH="$TEST_TMPDIR/pm:$PATH" _in_group studio job-new --unattended --member game --task paint --brief "$brief") || return 1
+    out=$(PATH="$TEST_TMPDIR/pm:$PATH" _in_group studio job-send "$id" 2>&1) || rc=$?
+    assert_eq "1|Error: cs -group job-send: game has not consented to unattended runs for studio" "$rc|$out" \
+        "its unattended run is refused" || return 1
+    assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/.spawn" 2> /dev/null)" "and stages no seed" || return 1
+    assert_not_exists "$TEST_TMPDIR/tmux-state/log" "and opens no window" || return 1
+}
+
+# cs -rm of a member takes its line out of every group's consent files once
+# the member is gone, and out of none before: a removal the user declines,
+# or one cs refuses, leaves them as they were. Each roster keeps the name,
+# and another member's line stays byte for byte.
+test_remove_member_takes_its_consent_out_of_every_group() {
+    local root="$CS_SESSIONS_ROOT" before out rc=0
+    _group_fakes
+    create_test_session studio > /dev/null
+    create_test_session art > /dev/null
+    create_test_session_with_git game > /dev/null
+    create_test_session_with_git base > /dev/null
+    _in_group studio add base --consent yes --unattended yes > /dev/null || return 1
+    _in_group studio add game --consent yes --unattended yes > /dev/null || return 1
+    _in_group art add game --consent yes > /dev/null || return 1
+    before=$(_consent_files)
+    printf 'n\n' | CS_ASSUME_TTY=1 "$CS_BIN" -rm game > /dev/null 2>&1 || return 1
+    assert_eq "$before" "$(_consent_files)" "a removal the user declines leaves every consent file" || return 1
+    out=$("$CS_BIN" -rm game < /dev/null 2>&1) || rc=$?
+    assert_eq "1|Error: cs -rm needs a terminal to confirm removing 'game'; use --force to skip confirmation" "$rc|$out" \
+        "cs -rm with no terminal and no --force refuses" || return 1
+    assert_eq "$before" "$(_consent_files)" "and leaves every consent file" || return 1
+    out=$("$CS_BIN" -rm game --force < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "Removed session: game" "$out" "the removal says nothing more" || return 1
+    printf 'base\n' | cmp -s - "$root/.groups/consent/studio" \
+        || { echo "  FAIL: studio's consent file is not base's line alone: $(od -c "$root/.groups/consent/studio")"; return 1; }
+    printf 'base\n' | cmp -s - "$root/.groups/consent-unattended/studio" \
+        || { echo "  FAIL: studio's unattended consent file is not base's line alone: $(od -c "$root/.groups/consent-unattended/studio")"; return 1; }
+    assert_not_exists "$root/.groups/consent/art" "art's consent file goes with its last line" || return 1
+    printf 'base\ngame\n' | cmp -s - "$root/studio/.cs/local/group/members" \
+        || { echo "  FAIL: studio's roster changed: $(od -c "$root/studio/.cs/local/group/members")"; return 1; }
+    printf 'game\n' | cmp -s - "$root/art/.cs/local/group/members" \
+        || { echo "  FAIL: art's roster changed: $(od -c "$root/art/.cs/local/group/members")"; return 1; }
+    assert_eq "$(printf 'game\037no\037not attached: its folder is gone\037closed')" "$(_in_group art list --porcelain)" \
+        "art lists game with no consent" || return 1
+}
+
+# cs -rm rewrites only the consent files that hold the removed name, so the
+# removal of a session that is no member leaves a read-only one alone and
+# says nothing more. A consent file that holds it and that cs cannot read or
+# rewrite is named, every other file still loses the line, and the run
+# ends non-zero with the session gone.
+test_remove_member_names_each_consent_file_it_cannot_change() {
+    local root="$CS_SESSIONS_ROOT" unattended="$CS_SESSIONS_ROOT/.groups/consent-unattended" out rc=0 deny=0
+    _group_fakes
+    create_test_session studio > /dev/null
+    create_test_session art > /dev/null
+    create_test_session paint > /dev/null
+    create_test_session task1 > /dev/null
+    create_test_session_with_git game > /dev/null
+    create_test_session_with_git base > /dev/null
+    _in_group studio add game --consent yes > /dev/null || return 1
+    _in_group art add game --consent yes > /dev/null || return 1
+    _in_group paint add base --consent no --unattended yes > /dev/null || return 1
+    _in_group paint add game --consent no --unattended yes > /dev/null || return 1
+    _deny_writes "$unattended" || deny=$?
+    [ "$deny" = 0 ] || return 77
+    out=$("$CS_BIN" -rm task1 --force < /dev/null 2>&1) || rc=$?
+    if [ "$rc" != 0 ] || [ "$out" != "Removed session: task1" ]; then
+        _allow_writes "$unattended"
+        echo "  FAIL: the removal of task1, no member, exited $rc: $out"
+        return 1
+    fi
+    chmod 000 "$root/.groups/consent/art" || { _allow_writes "$unattended"; return 1; }
+    if cat "$root/.groups/consent/art" > /dev/null 2>&1; then
+        chmod 644 "$root/.groups/consent/art"
+        _allow_writes "$unattended"
+        echo "    SKIP (this process reads a file with no read permission)"
+        return 77
+    fi
+    rc=0
+    out=$("$CS_BIN" -rm game --force < /dev/null 2>&1) || rc=$?
+    chmod 644 "$root/.groups/consent/art"
+    _allow_writes "$unattended"
+    assert_eq "1" "$rc" "cs -rm exits 1: $out" || return 1
+    assert_eq "Removed session: game" "$(printf '%s\n' "$out" | sed -n 1p)" "the session goes first: $out" || return 1
+    assert_eq "cs -rm removed game, but cs cannot read $root/.groups/consent/art, which may hold game's consent; delete the line game from it by hand
+cs -rm removed game, but cs cannot rewrite $unattended/paint, so it still holds game's consent; delete the line game from it by hand" \
+        "$(printf '%s\n' "$out" | grep '^cs -rm removed')" "each file it cannot change is named: $out" || return 1
+    assert_eq "4" "$(printf '%s\n' "$out" | grep -c '')" "beside one line of the tool that could not rewrite the file: $out" || return 1
+    assert_not_exists "$root/game" "game is removed" || return 1
+    assert_not_exists "$root/.groups/consent/studio" "studio's consent file still loses the line" || return 1
+    assert_eq "game" "$(cat "$root/.groups/consent/art")" "art's keeps it" || return 1
+    printf 'base\ngame\n' | cmp -s - "$unattended/paint" \
+        || { echo "  FAIL: paint's unattended consent file changed: $(od -c "$unattended/paint")"; return 1; }
+}
+
+# cs -rm takes the line out of a group's consent file under the group's
+# roster.lock, which /group add and /group remove hold to write it: while
+# another cs -group holds it, cs -rm waits, then names the file it left,
+# and exits 1 once the other groups' files have lost the line.
+test_remove_member_waits_for_a_groups_roster_lock() {
+    local root="$CS_SESSIONS_ROOT" lock="$CS_SESSIONS_ROOT/studio/.cs/local/group/roster.lock" out rc=0
+    _group_fakes
+    create_test_session studio > /dev/null
+    create_test_session art > /dev/null
+    create_test_session_with_git game > /dev/null
+    _in_group studio add game --consent yes > /dev/null || return 1
+    _in_group art add game --consent yes > /dev/null || return 1
+    _hold_lock "$lock" || return 1
+    out=$("$CS_BIN" -rm game --force < /dev/null 2>&1) || rc=$?
+    kill "$HOLDER" 2> /dev/null
+    wait "$HOLDER" 2> /dev/null
+    assert_eq "1" "$rc" "cs -rm exits 1: $out" || return 1
+    assert_eq "Removed session: game
+cs -rm removed game, but another cs -group holds $lock, so $root/.groups/consent/studio still holds game's consent; delete the line game from it by hand" \
+        "$out" "the removal names the file it left" || return 1
+    assert_eq "game" "$(cat "$root/.groups/consent/studio")" "studio's consent file keeps the line" || return 1
+    assert_not_exists "$root/.groups/consent/art" "art's loses it" || return 1
+}
+run_test test_remove_member_leaves_no_consent_to_a_later_session_of_its_name
+run_test test_remove_member_takes_its_consent_out_of_every_group
+run_test test_remove_member_names_each_consent_file_it_cannot_change
+run_test test_remove_member_waits_for_a_groups_roster_lock
+
 report_results

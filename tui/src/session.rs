@@ -1607,7 +1607,9 @@ fn exclude_removal_note(path: &Path, name: &str) -> std::io::Result<Option<Remov
 /// ([`crate::checkouts::unresolved_operation_refusal`]). A removal of a folder, not a link or a
 /// worktree git removes (a feature whose base is a folder and whose `.git`
 /// is a file), takes the group consent file `.groups/consent/<name>` with
-/// it, as `cs -rm` does. A
+/// it, as `cs -rm` does. A removal of a folder or a link, as `cs -rm`'s,
+/// takes the line `name` out of every group's member lists
+/// ([`forget_member_consent`]). A
 /// removal that is done but left something behind, or took a crash
 /// snapshot's pin with it, returns a note for each.
 pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveGrants) -> std::io::Result<Vec<RemovalNote>> {
@@ -1628,7 +1630,8 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
     }
     // Held to the end, through the delete, as `cs -rm` holds it, and the
     // claims read again under it, so no claim lands between the check and
-    // the delete.
+    // the delete. The end is the delete's: it is let go of before a group's
+    // roster lock is taken, below, as `cs -rm` lets go of it first.
     let _claims = take_claims_lock(root, name).map_err(std::io::Error::other)?;
     if let Some(refusal) = claimed_member_refusal(root, name, path) {
         return Err(std::io::Error::other(refusal));
@@ -1678,6 +1681,7 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
         }
     }
     let mut notes = Vec::new();
+    let worktree = !is_link && is_worktree_beside_its_base(root, name, path);
     if is_link {
         match exclude_removal_note(path, name) {
             Ok(Some(note)) => notes.push(note),
@@ -1687,7 +1691,7 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
             ))),
         }
         fs::remove_file(path)?;
-    } else if is_worktree_beside_its_base(root, name, path) {
+    } else if worktree {
         notes = remove_worktree_session(root, name, path)?;
     } else {
         fs::remove_dir_all(path)?;
@@ -1698,7 +1702,7 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
         // worktree arm returns before `_group_forget`. A feature whose base is
         // gone is removed here, as `cs -rm` falls through to its `rm -rf`, and
         // takes the file of its name. A session that is no group has none.
-        for list in [".groups/consent", ".groups/consent-unattended"] {
+        for list in GROUP_MEMBER_LISTS {
             let consent = root.join(list).join(name);
             if let Err(e) = fs::remove_file(&consent) {
                 if e.kind() != std::io::ErrorKind::NotFound {
@@ -1710,8 +1714,173 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
             }
         }
     }
+    // The entry's name leaves the sessions root, a link's as a folder's, so
+    // no group keeps a member's yes under it for a later session of that
+    // name. A feature git removed is no member (`cs -group add` refuses
+    // one), and `cs -rm`'s worktree arm returns before
+    // `_group_forget_member`.
+    drop(_claims);
+    if !worktree {
+        notes.extend(forget_member_consent(root, name));
+    }
     discard_spawn_seeds(root, name);
     Ok(notes)
+}
+
+/// The member lists at the sessions root: each records, one file a group
+/// (`<list>/<group>`), the members whose user said yes to that group by
+/// name. The one place the picker names them; `cs -rm` walks the list in
+/// `_group_forget_member`.
+const GROUP_MEMBER_LISTS: [&str; 2] = [".groups/consent", ".groups/consent-unattended"];
+
+/// Takes the line `name` out of every group's member lists
+/// ([`GROUP_MEMBER_LISTS`]) once its session is removed, as `cs -rm` does
+/// (`_group_forget_member` in lib/54-groups.sh), so a session given the
+/// name later is spawned by no group on that word; the rosters keep it.
+/// Only a list that holds the line is rewritten, under its group's roster
+/// lock ([`take_roster_lock`]), to the bytes `_group_rewrite rm` leaves
+/// ([`rewrite_without_line`]). A folder of lists or a list cs cannot read,
+/// and a list it cannot lock or rewrite, is a note naming it.
+fn forget_member_consent(root: &Path, name: &str) -> Vec<RemovalNote> {
+    let mut notes = Vec::new();
+    for list in GROUP_MEMBER_LISTS {
+        let dir = root.join(list);
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                notes.push(RemovalNote::LeftBehind(format!(
+                    "cs cannot list {}, whose files may hold {name}'s consent; delete the line {name} from each by hand: {e}",
+                    dir.display()
+                )));
+                continue;
+            }
+        };
+        // As the shell's `*` lists them: no dot name, so no file being staged.
+        let mut files: Vec<PathBuf> = entries
+            .flatten()
+            .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+            .map(|entry| entry.path())
+            .collect();
+        files.sort();
+        for file in files {
+            let unread = |e: std::io::Error| {
+                RemovalNote::LeftBehind(format!(
+                    "cs cannot read {}, which may hold {name}'s consent; delete the line {name} from it by hand: {e}",
+                    file.display()
+                ))
+            };
+            match fs::metadata(&file) {
+                Ok(meta) if meta.is_file() => {}
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    notes.push(unread(e));
+                    continue;
+                }
+                _ => continue,
+            }
+            match fs::read(&file) {
+                Ok(bytes) if bytes.split(|&b| b == b'\n').any(|line| line == name.as_bytes()) => {}
+                Ok(_) => continue,
+                Err(e) => {
+                    notes.push(unread(e));
+                    continue;
+                }
+            }
+            let Some(group) = file.file_name() else { continue };
+            let _roster = match take_roster_lock(&root.join(group)) {
+                Ok(lock) => lock,
+                Err(why) => {
+                    notes.push(RemovalNote::LeftBehind(format!(
+                        "{why}, so {} still holds {name}'s consent; delete the line {name} from it by hand",
+                        file.display()
+                    )));
+                    continue;
+                }
+            };
+            if let Err(e) = rewrite_without_line(&file, name.as_bytes()) {
+                notes.push(RemovalNote::LeftBehind(format!(
+                    "cs cannot rewrite {}, so it still holds {name}'s consent; delete the line {name} from it by hand: {e}",
+                    file.display()
+                )));
+            }
+        }
+    }
+    notes
+}
+
+/// Writes `file` whole as its lines but `line` and the empty ones, each
+/// ending in a newline, as `_group_rewrite rm` does: staged beside it with
+/// its mode, then renamed over it, so no reader sees it torn. A file left
+/// with no line is removed.
+fn rewrite_without_line(file: &Path, line: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut kept = Vec::new();
+    for other in fs::read(file)?.split(|&b| b == b'\n').filter(|other| !other.is_empty() && *other != line) {
+        kept.extend_from_slice(other);
+        kept.push(b'\n');
+    }
+    if kept.is_empty() {
+        return fs::remove_file(file);
+    }
+    let mode = fs::metadata(file)?.permissions();
+    let mut staged = std::ffi::OsString::from(".cs-tmp.");
+    staged.push(file.file_name().unwrap_or_default());
+    staged.push(format!(".{}", std::process::id()));
+    let staged = file.with_file_name(staged);
+    let mut out = fs::OpenOptions::new().write(true).create_new(true).open(&staged)?;
+    let written = out.write_all(&kept).and_then(|()| out.set_permissions(mode)).and_then(|()| fs::rename(&staged, file));
+    if written.is_err() {
+        // The error returned is the write's; the staged copy is only ours.
+        let _ = fs::remove_file(&staged);
+    }
+    written
+}
+
+/// The roster lock of the group whose folder is `group`,
+/// `.cs/local/group/roster.lock`, which `/group add` and `/group remove`
+/// hold to write its roster and member lists (`_group_add`, `_group_rm` in
+/// lib/54-groups.sh), held until dropped. Waits up to ten seconds for
+/// another holder, as they do, and refuses a link or anything but a regular
+/// file at the lock path, as `_cs_lock` does. `None` when the group has no
+/// `.cs/local/group` folder: `/group add` makes it before it takes the
+/// lock, so nobody holds one there. Err says why the lock cannot be held.
+fn take_roster_lock(group: &Path) -> Result<Option<fs::File>, String> {
+    use std::os::unix::fs::MetadataExt;
+    let dir = group.join(".cs/local/group");
+    if !dir.is_dir() {
+        return Ok(None);
+    }
+    let lock = dir.join("roster.lock");
+    let not_regular = || format!("cs cannot take {} (not a regular file)", lock.display());
+    if let Ok(m) = lock.symlink_metadata() {
+        if !m.file_type().is_file() {
+            return Err(not_regular());
+        }
+    }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock)
+        .map_err(|e| format!("cs cannot take {} ({e})", lock.display()))?;
+    // A link swapped in between the check and the open is not the lock.
+    let held = file.metadata().map_err(|e| format!("cs cannot take {} ({e})", lock.display()))?;
+    match lock.symlink_metadata() {
+        Ok(m) if m.file_type().is_file() && m.dev() == held.dev() && m.ino() == held.ino() => {}
+        _ => return Err(not_regular()),
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(50))
+            }
+            Err(fs::TryLockError::WouldBlock) => return Err(format!("another cs -group holds {}", lock.display())),
+            Err(fs::TryLockError::Error(e)) => return Err(format!("cs cannot take {} ({e})", lock.display())),
+        }
+    }
 }
 
 /// What a removal that is done has to tell the user.
@@ -4392,6 +4561,97 @@ mod tests {
         assert!(!wt.exists(), "the feature goes");
         assert_eq!(fs::read_dir(&consents).unwrap().count(), 0, "the consent file of its name goes with it");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    // `cs -rm` takes the removed name's line out of every group's member
+    // lists (_group_forget_member, lib/54-groups.sh), so a session given the
+    // name later has no group's consent, and so does the picker's delete of a
+    // folder or a link: the rosters keep the name, another member's line
+    // stays byte for byte, a list left with no line goes, a list without the
+    // line is not rewritten, and a list it cannot rewrite or whose group's
+    // roster lock it cannot take is named in a note.
+    #[test]
+    fn remove_session_path_takes_the_names_consent_out_of_every_group() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let root = std::env::temp_dir().join(format!("cs-rm-member-consent-{}", std::process::id()));
+        let elsewhere = std::env::temp_dir().join(format!("cs-rm-member-consent-link-{}", std::process::id()));
+        let consents = root.join(".groups/consent");
+        let unattended = root.join(".groups/consent-unattended");
+        if unattended.is_dir() {
+            fs::set_permissions(&unattended, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&elsewhere);
+        fs::create_dir_all(&consents).unwrap();
+        fs::create_dir_all(&unattended).unwrap();
+        for (group, roster) in [("studio", "base\ngame\ntask1\n"), ("art", "game\n")] {
+            fs::create_dir_all(root.join(group).join(".cs/local/group")).unwrap();
+            fs::write(root.join(group).join(".cs/local/group/members"), roster).unwrap();
+        }
+        fs::write(consents.join("studio"), "base\ngame\ntask1\n").unwrap();
+        fs::write(unattended.join("studio"), "game\nbase\n").unwrap();
+        fs::write(consents.join("art"), "game\n").unwrap();
+        fs::write(consents.join("paint"), "base\n").unwrap();
+        let paint = fs::metadata(consents.join("paint")).unwrap().ino();
+        let game = root.join("game");
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        fs::create_dir_all(elsewhere.join(".cs/local")).unwrap();
+        let task1 = root.join("task1");
+        std::os::unix::fs::symlink(&elsewhere, &task1).unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+
+        assert_eq!(remove_session_path(&root, "game", &game, every).map_err(|e| e.to_string()), Ok(Vec::new()));
+        assert!(!game.exists(), "the member goes");
+        assert_eq!(fs::read(consents.join("studio")).unwrap(), b"base\ntask1\n", "its line leaves studio's consent");
+        assert_eq!(fs::read(unattended.join("studio")).unwrap(), b"base\n", "and studio's unattended consent");
+        assert!(consents.join("art").symlink_metadata().is_err(), "art's consent goes with its last line");
+        assert_eq!(fs::metadata(consents.join("paint")).unwrap().ino(), paint, "a list without the line is not rewritten");
+        assert_eq!(fs::read(consents.join("paint")).unwrap(), b"base\n");
+        assert_eq!(fs::read(root.join("studio/.cs/local/group/members")).unwrap(), b"base\ngame\ntask1\n", "studio's roster keeps the name");
+        assert_eq!(fs::read(root.join("art/.cs/local/group/members")).unwrap(), b"game\n", "and so does art's");
+        let mut left: Vec<String> = fs::read_dir(&consents).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, vec!["paint".to_string(), "studio".to_string()], "no staged file is left beside the lists");
+
+        assert_eq!(remove_session_path(&root, "task1", &task1, every).map_err(|e| e.to_string()), Ok(Vec::new()));
+        assert!(task1.symlink_metadata().is_err(), "the link goes");
+        assert!(elsewhere.join(".cs").is_dir(), "the folder it leads to stays");
+        assert_eq!(fs::read(consents.join("studio")).unwrap(), b"base\n", "a link's name leaves the lists too");
+
+        fs::write(unattended.join("studio"), "base\ngame\n").unwrap();
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        fs::set_permissions(&unattended, fs::Permissions::from_mode(0o555)).unwrap();
+        let notes = remove_session_path(&root, "game", &game, every);
+        fs::set_permissions(&unattended, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            notes.map_err(|e| e.to_string()),
+            Ok(vec![RemovalNote::LeftBehind(format!(
+                "cs cannot rewrite {}, so it still holds game's consent; delete the line game from it by hand: Permission denied (os error 13)",
+                unattended.join("studio").display()
+            ))])
+        );
+        assert!(!game.exists(), "the member goes though a list keeps its line");
+        assert_eq!(fs::read(unattended.join("studio")).unwrap(), b"base\ngame\n");
+
+        let lock = root.join("art/.cs/local/group/roster.lock");
+        assert!(lock.is_file(), "the first delete took art's roster lock to rewrite its list");
+        fs::remove_file(&lock).unwrap();
+        fs::create_dir(&lock).unwrap();
+        fs::write(consents.join("art"), "game\n").unwrap();
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        let notes = remove_session_path(&root, "game", &game, every);
+        assert_eq!(
+            notes.map_err(|e| e.to_string()),
+            Ok(vec![RemovalNote::LeftBehind(format!(
+                "cs cannot take {} (not a regular file), so {} still holds game's consent; delete the line game from it by hand",
+                lock.display(),
+                consents.join("art").display()
+            ))])
+        );
+        assert_eq!(fs::read(consents.join("art")).unwrap(), b"game\n", "a list whose group's lock it cannot take keeps the line");
+        assert_eq!(fs::read(unattended.join("studio")).unwrap(), b"base\n", "and another list loses it");
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&elsewhere);
     }
 
     // A job record the picker cannot read or make out could be an open job,

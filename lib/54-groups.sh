@@ -676,6 +676,68 @@ _group_forget() {  # group
         || error "cs -rm removed $1, but not its consent file $SESSIONS_ROOT/.groups/consent/$1; delete it by hand"
 }
 
+# Takes the line <name> out of every group's member lists once cs -rm
+# removed the session <name>, a folder or a link, so a session given the
+# name later is spawned by no group on that word: the member lists are the
+# files at the sessions root that record, one file a group, the members
+# whose user said yes to it by name, and the list of their folders below is
+# the one this walk reads, so another member list is one more entry in it.
+# Each roster keeps the name, and shows the member as not attached. Only a
+# file that holds the line is rewritten, under its group's roster.lock,
+# which /group add and /group remove hold to write it (no lock when the
+# group has no folder for one). Called directly, with no lock held: each
+# folder or file cs cannot read, and each file it cannot lock or rewrite,
+# is named on a line of its own, and rc is 1 when there was one.
+_group_forget_member() {  # name
+    local list dir file found lock lock_rc why rc=0 but="cs -rm removed $1, but"
+    for list in consent consent-unattended; do
+        dir="$SESSIONS_ROOT/.groups/$list"
+        [ -e "$dir" ] || continue
+        if [ ! -d "$dir" ] || [ ! -r "$dir" ] || [ ! -x "$dir" ]; then
+            warn "$but cs cannot list $dir, whose files may hold $1's consent; delete the line $1 from each by hand"
+            rc=1
+            continue
+        fi
+        for file in "$dir"/*; do
+            [ -f "$file" ] || continue
+            found=0
+            env LC_ALL=C grep -Fxq -- "$1" "$file" 2> /dev/null || found=$?
+            case "$found" in
+                0) ;;
+                1) continue ;;
+                *)
+                    warn "$but cs cannot read $file, which may hold $1's consent; delete the line $1 from it by hand"
+                    rc=1
+                    continue
+                    ;;
+            esac
+            lock="$SESSIONS_ROOT/${file##*/}/.cs/local/group/roster.lock"
+            lock_rc=0
+            [ ! -d "${lock%/*}" ] || _cs_lock "$lock" 10 || lock_rc=$?
+            case "$lock_rc" in
+                0) ;;
+                1)
+                    warn "$but another cs -group holds $lock, so $file still holds $1's consent; delete the line $1 from it by hand"
+                    rc=1
+                    continue
+                    ;;
+                *)
+                    why=$(_cs_lock_open_error "$lock")
+                    warn "$but cs cannot take $lock${why:+ ($why)}, so $file still holds $1's consent; delete the line $1 from it by hand"
+                    rc=1
+                    continue
+                    ;;
+            esac
+            if ! _group_rewrite rm "$file" "$1"; then
+                warn "$but cs cannot rewrite $file, so it still holds $1's consent; delete the line $1 from it by hand"
+                rc=1
+            fi
+            _cs_unlock "$lock"
+        done
+    done
+    return "$rc"
+}
+
 # The id of a job of the current group for <member> with no outcome, the
 # first in name order; rc 1 when there is none.
 _group_open_job_for() {  # member

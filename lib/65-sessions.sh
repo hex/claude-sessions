@@ -564,6 +564,9 @@ remove_session() {
     # Set by _remove_one_session when a session went but its age state did
     # not: the other names still go, and the run ends non-zero.
     local age_state_left=""
+    # Set by it, with the same outcome, when a session went but a group's
+    # member list still holds its name (_group_forget_member).
+    local consent_left=""
     # Before any name goes: a live session of another conversation's user,
     # or a base with a live feature when the caller is not that base, stops
     # the whole run, so none of the names before it is removed either. So
@@ -580,7 +583,7 @@ remove_session() {
     for _name in "${names[@]}"; do
         _remove_one_session "$_name" "$force" "$delete_files"
     done
-    [ -z "$age_state_left" ] || return 1
+    [ -z "$age_state_left" ] && [ -z "$consent_left" ] || return 1
 }
 
 # Refuses cs -rm of session <name>, --force or not, while a live claim names
@@ -1026,6 +1029,9 @@ Add --delete-files to remove $them with --force"
         esac
     fi
     [ "$group_rc" != 0 ] || _group_forget "$group_gone"
+    # The entry's name leaves the root, a link's as a folder's, so no group
+    # keeps a member's yes under it for a later session of that name.
+    _group_forget_member "$session_name" || consent_left="true"
     _spawn_discard_seeds "$session_name"
     if [ -n "$drop_age_state" ]; then
         _drop_session_age_state "$session_name" || age_state_left="true"
