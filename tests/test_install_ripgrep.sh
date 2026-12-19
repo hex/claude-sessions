@@ -190,7 +190,7 @@ test_enter_alone_does_not_answer_the_ripgrep_offer() {
     _stub_manager "$staged" brew 0 makes-rg
     _install_answering_ripgrep "$home" "$staged" queued-enter rg-enter || return 1
     assert_not_exists "$staged/brew.log" "no brew runs" || return 1
-    assert_eq 2 "$(grep -c 'Install ripgrep? \[y/n\]' "$TEST_TMPDIR/rg-enter.out")" "the Enter answers nothing, so the question asks again" || { cat "$TEST_TMPDIR/rg-enter.out"; return 1; }
+    assert_eq 2 "$(grep -o 'Install ripgrep? \[y/n\]' "$TEST_TMPDIR/rg-enter.out" | wc -l | tr -d ' ')" "the Enter answers nothing, so the question asks again" || { cat "$TEST_TMPDIR/rg-enter.out"; return 1; }
     assert_file_exists "$home/config/cs/ripgrep-declined" "the n after it records the no" || return 1
     grep -qxF "   · Not installed. You won't be asked again; to be asked, remove $home/config/cs/ripgrep-declined and run cs -update." "$TEST_TMPDIR/rg-enter.out" \
         || { echo "  FAIL: the install does not say the no is remembered"; cat "$TEST_TMPDIR/rg-enter.out"; return 1; }
