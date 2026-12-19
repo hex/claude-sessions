@@ -4684,6 +4684,23 @@ test_group_mail_prefix() (
 )
 run_test test_group_mail_prefix
 
+_group_mail_field() (
+    _coordinator || return 1
+    local mail="$CLAUDE_SESSION_META_DIR/local/mail" output
+    mkdir -p "$mail/new" || return 1
+    jq -cn "{from:\"game\",body:\"paint\"} | $1" > "$mail/new/1.json" || return 1
+    echo '{"from":"game","body":"notes"}' > "$mail/new/2.json"
+    _coordinator_submit 1 "$CS_BIN" -msg || return 1
+    output=$(jq -r .output "$journal/$op/receipt")
+    assert_eq "--:--  <- game  [text]  (------)  $2
+--:--  <- game  [text]  (------)  notes" "$(tail -n 2 <<< "$output")" "read past $1" &&
+        assert_eq "" "$(ls -A "$mail/new")" "no stuck mail"
+)
+test_group_numeric_kind() { _group_mail_field '.kind=5' paint; }
+test_group_object_body() { _group_mail_field '.body={"a":1}' ""; }
+run_test test_group_numeric_kind
+run_test test_group_object_body
+
 test_group_bad_mail_progress() (
     _coordinator && _mail_studio paint || return 1
     local mail="$CLAUDE_SESSION_META_DIR/local/mail"

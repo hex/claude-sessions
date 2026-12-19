@@ -1298,6 +1298,25 @@ _as_receiver() {
 
 # Reading moves what it printed from new/ to cur/ (spec test 3): a second read
 # reports nothing unread, and the read messages survive as history in cur/.
+_read_mail_field() {
+    local out rc=0
+    local first
+    first=$(jq -c "$1" <<< '{"from":"game","body":"paint"}') || return 1
+    _forge_mail 1 "$first" || return 1
+    _forge_mail 2 '{"from":"game","body":"notes"}' || return 1
+    out=$(rcv -msg 2>&1) || rc=$?
+    assert_eq 0 "$rc" "plain read past $1" || return 1
+    assert_eq "--:--  <- game  [text]  (------)  $2
+--:--  <- game  [text]  (------)  notes" "$(tail -n 2 <<< "$out")" "plain mail listing" &&
+        assert_eq 0 "$(NEW_COUNT)" "empty inbox"
+}
+test_read_numeric_kind() { _read_mail_field '.kind=5' paint; }
+test_read_object_body() { _read_mail_field '.body={"a":1}' ""; }
+test_read_out_of_range_time() { _read_mail_field '.ts=253402300800' paint; }
+run_test test_read_out_of_range_time
+run_test test_read_numeric_kind
+run_test test_read_object_body
+
 test_read_prints_unread_then_moves_to_cur() {
     "$CS_BIN" -msg receiver "first" >/dev/null 2>&1
     "$CS_BIN" -msg receiver "second" >/dev/null 2>&1
