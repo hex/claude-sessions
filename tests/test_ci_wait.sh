@@ -157,9 +157,9 @@ SLEEP
     _ci_reply $'bash\tUNKNOWN STEP\t2026-11-06T08:22:20Z job finished\n'
     _ci_wait 123
     assert_eq 0 "$CI_RC" 'transient server errors do not end the wait' || return 1
-    assert_eq $'retrying: gh run view 123 --json status,attempt,headSha,jobs failed: "failed to get run: HTTP 500 (https://api.github.com/repos/example/repo/actions/runs/123?exclude_pull_requests=true)" (retry 1 of 2)\nsuccess\t1\tbash\nretrying: gh run view 123 --log failed: "HTTP 503: Service Unavailable (https://api.github.com/repos/example/repo/actions/runs/123/logs)" (retry 1 of 2)\nskipped tests: none' "$CI_OUT" 'each retry is announced before the verdict' || return 1
+    assert_eq $'retrying: gh run view 123 --json status,attempt,headSha,jobs failed: "failed to get run: HTTP 500 (https://api.github.com/repos/example/repo/actions/runs/123?exclude_pull_requests=true)" (retry 1 of 4)\nsuccess\t1\tbash\nretrying: gh run view 123 --log failed: "HTTP 503: Service Unavailable (https://api.github.com/repos/example/repo/actions/runs/123/logs)" (retry 1 of 4)\nskipped tests: none' "$CI_OUT" 'each retry is announced before the verdict' || return 1
     assert_eq '' "$CI_ERR" 'a recovered read has no error output' || return 1
-    assert_eq $'["7"]\n["7"]' "$(cat "$TEST_TMPDIR/sleeps")" 'each retry waits one poll interval' || return 1
+    assert_eq $'["7"]\n["7"]' "$(cat "$TEST_TMPDIR/sleeps")" 'the first retry of each read waits one poll interval' || return 1
     _ci_calls $'["run","view","123","--json","status,attempt,headSha,jobs"]\n["run","view","123","--json","status,attempt,headSha,jobs"]\n["run","view","123","--log"]\n["run","view","123","--log"]'
 }
 
@@ -175,8 +175,8 @@ test_network_error_on_a_read_is_retried() {
     _ci_reply $'bash\tUNKNOWN STEP\t2026-11-06T08:22:20Z job finished\n'
     _ci_wait 123
     assert_eq 0 "$CI_RC" 'network errors on a read do not end the wait' || return 1
-    assert_eq "retrying: gh run view 123 --json status,attempt,headSha,jobs failed: \"failed to get run: Get \"$url\": net/http: TLS handshake timeout\" (retry 1 of 2)
-retrying: gh run view 123 --json status,attempt,headSha,jobs failed: \"failed to get run: Get \"$url\": unexpected EOF\" (retry 2 of 2)
+    assert_eq "retrying: gh run view 123 --json status,attempt,headSha,jobs failed: \"failed to get run: Get \"$url\": net/http: TLS handshake timeout\" (retry 1 of 4)
+retrying: gh run view 123 --json status,attempt,headSha,jobs failed: \"failed to get run: Get \"$url\": unexpected EOF\" (retry 2 of 4)
 success	1	bash
 skipped tests: none" "$CI_OUT" 'each retry is announced before the verdict' || return 1
     assert_eq '' "$CI_ERR" 'a recovered read has no error output'
@@ -220,23 +220,38 @@ test_client_error_after_a_server_error_is_not_retried() {
     _ci_run_json completed 1 '[{"name":"bash","status":"completed","conclusion":"success","steps":[{}],"databaseId":101}]'
     _ci_wait 123
     assert_eq 4 "$CI_RC" 'a 404 on the retry exits 4' || return 1
-    assert_eq 'retrying: gh run view 123 --json status,attempt,headSha,jobs failed: "HTTP 500: Internal Server Error (https://api.github.com/repos/example/repo/actions/runs/123)" (retry 1 of 2)' "$CI_OUT" 'only the server error is retried' || return 1
+    assert_eq 'retrying: gh run view 123 --json status,attempt,headSha,jobs failed: "HTTP 500: Internal Server Error (https://api.github.com/repos/example/repo/actions/runs/123)" (retry 1 of 4)' "$CI_OUT" 'only the server error is retried' || return 1
     assert_eq 'ci_wait: gh run view 123 --json status,attempt,headSha,jobs failed: "HTTP 404: Not Found (https://api.github.com/repos/example/repo/actions/runs/123)"' "$CI_ERR" 'the 404 is quoted' || return 1
     _ci_calls $'["run","view","123","--json","status,attempt,headSha,jobs"]\n["run","view","123","--json","status,attempt,headSha,jobs"]'
 }
 
-test_persistent_server_error_exits_four_after_two_retries() {
+# A read that keeps failing is tried four more times, each wait twice the
+# one before, so an outage of a few minutes does not end the wait.
+test_persistent_server_error_exits_four_after_four_retries() {
     _ci_fixture || return $?
-    local error='HTTP 502: Bad Gateway (https://api.github.com/repos/example/repo/actions/runs/123)'
+    CI_INTERVAL=7
+    cat > "$TEST_TMPDIR/fakebin/sleep" <<'SLEEP'
+#!/usr/bin/env bash
+set -euo pipefail
+jq -cn --args '$ARGS.positional' -- "$@" >> "$CI_FIXTURE/sleeps"
+SLEEP
+    chmod +x "$TEST_TMPDIR/fakebin/sleep"
+    local error='HTTP 502: Bad Gateway (https://api.github.com/repos/example/repo/actions/runs/123)' view
+    _ci_reply '' "$error" 1
+    _ci_reply '' "$error" 1
     _ci_reply '' "$error" 1
     _ci_reply '' "$error" 1
     _ci_reply '' "$error" 1
     _ci_wait 123
     assert_eq 4 "$CI_RC" 'a server error on every try exits 4' || return 1
-    assert_eq "retrying: gh run view 123 --json status,attempt,headSha,jobs failed: \"$error\" (retry 1 of 2)
-retrying: gh run view 123 --json status,attempt,headSha,jobs failed: \"$error\" (retry 2 of 2)" "$CI_OUT" 'both retries are announced' || return 1
+    assert_eq "retrying: gh run view 123 --json status,attempt,headSha,jobs failed: \"$error\" (retry 1 of 4)
+retrying: gh run view 123 --json status,attempt,headSha,jobs failed: \"$error\" (retry 2 of 4)
+retrying: gh run view 123 --json status,attempt,headSha,jobs failed: \"$error\" (retry 3 of 4)
+retrying: gh run view 123 --json status,attempt,headSha,jobs failed: \"$error\" (retry 4 of 4)" "$CI_OUT" 'every retry is announced' || return 1
     assert_eq "ci_wait: gh run view 123 --json status,attempt,headSha,jobs failed: \"$error\"" "$CI_ERR" 'the last failure is quoted' || return 1
-    _ci_calls $'["run","view","123","--json","status,attempt,headSha,jobs"]\n["run","view","123","--json","status,attempt,headSha,jobs"]\n["run","view","123","--json","status,attempt,headSha,jobs"]'
+    assert_eq $'["7"]\n["14"]\n["28"]\n["56"]' "$(cat "$TEST_TMPDIR/sleeps")" 'each wait doubles the one before' || return 1
+    view='["run","view","123","--json","status,attempt,headSha,jobs"]'
+    _ci_calls "$(printf '%s\n' "$view" "$view" "$view" "$view" "$view")"
 }
 
 test_invalid_interval_prints_usage_without_gh() {
@@ -815,7 +830,7 @@ run_test test_network_error_on_a_read_is_retried
 run_test test_each_network_error_on_a_read_is_retried
 run_test test_dns_failure_on_a_read_is_retried
 run_test test_client_error_after_a_server_error_is_not_retried
-run_test test_persistent_server_error_exits_four_after_two_retries
+run_test test_persistent_server_error_exits_four_after_four_retries
 run_test test_invalid_interval_prints_usage_without_gh
 run_test test_unavailable_temp_directory_is_a_command_error
 run_test test_invalid_arguments_print_usage_without_gh

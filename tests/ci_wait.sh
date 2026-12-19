@@ -53,12 +53,15 @@ _gh() {
     while ! gh "$@" > "$scratch/response" 2> "$scratch/error"; do
         # Only reads are retried: a 5xx or a lost connection on a rerun does not
         # prove the rerun did not start. A read is retried on a server error or
-        # on the errors gh prints when the connection to GitHub fails or drops.
-        if [ "$1 $2" = 'run view' ] && [ "$retries" -lt 2 ] &&
+        # on the errors gh prints when the connection to GitHub fails or drops,
+        # up to four times, each wait twice the one before (7.5 minutes in all
+        # at the default interval), so a network outage of a few minutes does
+        # not end the wait.
+        if [ "$1 $2" = 'run view' ] && [ "$retries" -lt 4 ] &&
             grep -qE 'HTTP 5[0-9][0-9]|TLS handshake timeout|unexpected EOF|: EOF$|i/o timeout|connection reset by peer|connection refused|^error connecting to |: Bad Gateway$|Client\.Timeout exceeded|context deadline exceeded|network is unreachable' "$scratch/error"; then
             retries=$((retries + 1))
-            printf 'retrying: gh %s failed: "%s" (retry %s of 2)\n' "$*" "$(cat "$scratch/error")" "$retries"
-            sleep "$interval"
+            printf 'retrying: gh %s failed: "%s" (retry %s of 4)\n' "$*" "$(cat "$scratch/error")" "$retries"
+            sleep "$((interval << (retries - 1)))"
             continue
         fi
         printf 'ci_wait: gh %s failed: "%s"\n' "$*" "$(cat "$scratch/error")" >&2
