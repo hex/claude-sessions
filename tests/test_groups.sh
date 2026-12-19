@@ -5028,6 +5028,78 @@ run_test test_group_unrecorded_mail
 run_test test_group_unrecorded_window
 run_test test_group_invalid_mail_detail
 
+# A delegated task (S3-6): without the member's control the group's request
+# is refused before anything is queued, naming task mail and the control
+# line; with it, the runner sends game task mail from studio and accepts it
+# into game's queue once, its receipt saying whether that queue runs, and
+# nothing writes queue.state. Control taken back before the drain refuses
+# the task the request carried.
+test_group_task_queues_once_into_a_member_that_gave_control() (
+    _coordinator || return 1
+    local files="$CS_SESSIONS_ROOT/game/.cs/local" refusal mid queued receipt
+    refusal="Error: cs -group task: game has not given studio control; send the task as mail for game's user to accept (cs -msg game -k task \"<task>\"), or ask the user to type: !cs -group control game yes"
+    _group_refusal "$refusal" _in_group studio task game "-k paint the sky" || return 1
+    assert_not_exists "$slot" "nothing queued without control" || return 1
+    assert_not_exists "$files/queue" "game's queue untouched" || return 1
+    chmod 755 "$launch_dir"
+    _in_group studio control game yes > /dev/null || return 1
+    chmod 555 "$launch_dir"
+    _group_refusal "Error: task bodies must be a single line (the queue's done log and listing are line-oriented)" \
+        _in_group studio task game $'paint\nthe sky' || return 1
+    assert_not_exists "$slot" "nothing queued for two lines" || return 1
+
+    _coordinator_submit 1 _in_group studio task game "-k paint the sky" || return 1
+    assert_eq 1 "$(ls -A "$files/mail/cur" | grep -c .)" "game has one mail" || return 1
+    mid=$(jq -er 'select(.from=="studio" and .kind=="task" and .to=="game" and .body=="-k paint the sky") | .id' "$files/mail/cur/"*.json) || return 1
+    assert_eq "$(printf "queued: -k paint the sky\ngame's queue is not running; game's user starts it with cs -queue start\n|")" \
+        "$(jq -r '.output + "|"' "$journal/$op/receipt")" "the receipt" || return 1
+    queued=$(ls -A "$files/queue")
+    [[ "$queued" =~ ^[0-9]{10}-accept-$mid$ ]] || { echo "  FAIL: game's queue holds '$queued', not the one accepted task"; return 1; }
+    assert_eq "-k paint the sky" "$(cat "$files/queue/$queued")" "the queued task" || return 1
+    assert_eq "$mid" "$(cat "$files/queue.accepted")" "accepted once" || return 1
+    assert_not_exists "$files/queue.state" "the group starts no queue" || return 1
+    assert_eq "$(printf 'begun mail\ndone mail %s\nbegun queue\ndone queue %s' "$mid" "$mid")" "$(cat "$journal/$op/steps")" "the steps" || return 1
+
+    printf 'draining\n' > "$files/queue.state"
+    _coordinator_submit 2 _in_group studio task game "paint the moon" || return 1
+    assert_eq "$(printf "queued: paint the moon\ngame's queue runs now; game takes this task after the ones before it\n|")" \
+        "$(jq -r '.output + "|"' "$journal/$CS_GROUP_LAUNCH.2/receipt")" "the receipt of a task for a running queue" || return 1
+    assert_eq draining "$(cat "$files/queue.state")" "the queue state is as it was" || return 1
+
+    _in_group studio task game "paint the stars" > /dev/null || return 1
+    chmod 755 "$launch_dir"
+    _in_group studio control game no > /dev/null || return 1
+    chmod 555 "$launch_dir"
+    receipt=$(_drain)
+    assert_eq "$(jq -cn --arg d "$refusal" '[1, ($d + "\n")]')" "$(jq -c '[.exit, .diagnostic]' <<< "$receipt")" "control taken back refuses the task: $receipt" || return 1
+    assert_eq "" "$(ls -A "$files/mail/new")" "no mail waits" || return 1
+    assert_eq 2 "$(ls -A "$files/mail/cur" | grep -c .)" "no new mail" || return 1
+)
+
+# A task whose steps were torn is not run again: a record that stops before
+# the accept's outcome awaits the user's review, and one ending in failed
+# queue gives the failure's receipt, with nothing sent or queued again.
+test_group_task_torn_steps_are_reviewed() (
+    _coordinator || return 1
+    local files="$CS_SESSIONS_ROOT/game/.cs/local" receipt
+    chmod 755 "$launch_dir"
+    _in_group studio control game yes > /dev/null || return 1
+    chmod 555 "$launch_dir"
+    _in_group studio task game "paint the sky" > /dev/null || return 1
+    _check_stop "begun mail" || return 1
+    printf 'begun mail\ndone mail 17-1-1\nbegun queue\n' > "$journal/$op/steps"
+    _group_refusal "uncertain operation $op requires review; type: !cs -group reconcile $op" _drain || return 1
+    assert_not_exists "$journal/$op/receipt" "no receipt for a torn record" || return 1
+    assert_not_exists "$files/queue" "game's queue is as it was" || return 1
+    printf 'begun mail\ndone mail 17-1-1\nbegun queue\nfailed queue\n' > "$journal/$op/steps"
+    receipt=$(_drain)
+    assert_eq 1 "$(jq -r .exit <<< "$receipt")" "the failed accept's receipt: $receipt" || return 1
+    assert_eq "" "$(ls -A "$files/mail/new" 2> /dev/null)" "no mail sent" || return 1
+    assert_not_exists "$files/queue" "nothing queued" || return 1
+)
+run_test test_group_task_queues_once_into_a_member_that_gave_control
+run_test test_group_task_torn_steps_are_reviewed
+
 test_group_read_replay() (
     _coordinator && _mail_studio paint || return 1
     "$CS_BIN" -msg >/dev/null || return 1
