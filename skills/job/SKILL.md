@@ -31,7 +31,8 @@ queued command. When asked to relay what cs printed, use the receipt's `output`.
 
 ## /job new <member> "<goal>"
 
-1. Write the brief to a file in this session's `.cs/local/`. The worker has
+1. Write the brief to `.cs/group-requests/drafts/<name>.md` in this
+   session, where your sandbox lets you write. The worker has
    nothing else of this conversation: the goal, what done looks like, the
    constraints decided here, and the paths it may change. cs copies the
    file into the job, so the original can go afterwards.
