@@ -10,6 +10,7 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::Terminal;
 
 mod app;
+mod checkouts;
 mod session;
 mod theme;
 mod ui;
@@ -113,8 +114,9 @@ fn run_event_loop(app: &mut app::App, terminal: &mut Tui) -> io::Result<app::Act
         let animating = app.is_animating(app.idle_elapsed());
         let refresh_due = REFRESH.saturating_sub(last_refresh.elapsed());
         // A rescan in flight also wakes on the heartbeat, only to drain its
-        // result; a wake that finds none paints nothing.
-        let timeout = if animating || app.scan_in_flight() {
+        // result, and so does a read of the checkout rows; a wake that finds
+        // none paints nothing.
+        let timeout = if animating || app.scan_in_flight() || app.checkouts_in_flight() {
             HEARTBEAT.min(refresh_due)
         } else {
             refresh_due
@@ -159,6 +161,10 @@ fn run_event_loop(app: &mut app::App, terminal: &mut Tui) -> io::Result<app::Act
 
         // A finished rescan lands here; the request below never blocks.
         if app.drain_scans() {
+            redraw = true;
+        }
+        // So does a finished read of the checkout rows.
+        if app.drain_checkouts() {
             redraw = true;
         }
 

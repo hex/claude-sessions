@@ -55,6 +55,11 @@ main() {
         _request_lookup "$2"
         return
     fi
+    if [ "${1:-}" = -checkouts ]; then
+        shift
+        _checkout_status_cli "$@"
+        return
+    fi
     if [ "${1:-}" = -group-requests ]; then
         shift
         _group_request_run "$@"

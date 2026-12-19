@@ -574,6 +574,7 @@ remove_session() {
         _refuse_base_with_live_feature "$_name" remove
         _remote_refuse_live "$_name" "$SESSIONS_ROOT/$_name/.cs" ""
         _refuse_claimed_member "$_name"
+        _refuse_unresolved_operation "$_name"
         [ -n "$force" ] || _refuse_group_with_open_jobs "$_name"
     done
     for _name in "${names[@]}"; do
@@ -615,7 +616,8 @@ _refuse_claimed_member() {  # name
 
 # Takes the claims' mutex, .checkouts/.mutex.lock, which _claim_publish
 # holds while it places a claim, then refuses as _refuse_claimed_member
-# does. The caller removes session <name> holding it and lets it go with
+# and _refuse_unresolved_operation do. The caller removes session <name>
+# holding it and lets it go with
 # _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock", so no claim lands
 # between this check and the removal. Called directly.
 _remove_hold_claims() {  # name
@@ -632,6 +634,7 @@ _remove_hold_claims() {  # name
             ;;
     esac
     _refuse_claimed_member "$1"
+    _refuse_unresolved_operation "$1"
 }
 
 # Top-level entries of a session root that cs did not put there, one name

@@ -1639,6 +1639,74 @@ fn card_frame(buf: &mut Buffer, area: Rect, title: &str, side: Color, p: Palette
     }
 }
 
+/// The preview's repo row: the session's own remote when it has one, else
+/// the checkout an adopted subfolder session lives in, else a dash.
+fn repo_value(app: &App, session: &crate::session::Session) -> String {
+    if let Some(repo) = &session.git_repo {
+        return repo.clone();
+    }
+    match app.preview_cache.get(&session.name).and_then(|preview| preview.subfolder_of.as_ref()) {
+        Some(top) => format!("subfolder of {}", top.display()),
+        None => "\u{2014}".into(),
+    }
+}
+
+/// The preview's Checkouts section for session `name`: a line per row
+/// `cs -checkouts` printed that names it as member or group (kind,
+/// group/job, id), the row's next action wrapped and indented beneath it, a
+/// failed read's reason, and a count of lines that were no row. Empty, and so
+/// hidden, when there is none of these.
+fn checkouts_section(app: &App, name: &str, width: usize) -> Vec<Line<'static>> {
+    let p = app.theme;
+    let mut body: Vec<Line<'static>> = Vec::new();
+    match &app.checkouts {
+        crate::app::CheckoutView::Unread => {}
+        crate::app::CheckoutView::Failed(why) => body.push(Line::from(vec![
+            Span::raw("  "),
+            Span::styled(format!("cs -checkouts failed: {why}"), Style::default().fg(p.red)),
+        ])),
+        crate::app::CheckoutView::Read(rows) => {
+            for row in crate::checkouts::naming(rows, name) {
+                let owner = match (&row.group, &row.job) {
+                    (Some(group), Some(job)) => Some(format!("{group}/{job}")),
+                    (Some(group), None) => Some(group.clone()),
+                    _ => None,
+                };
+                let head: Vec<String> = [Some(row.kind.word().to_string()), owner, row.id.clone()].into_iter().flatten().collect();
+                body.push(Line::from(vec![
+                    Span::raw("  "),
+                    Span::styled(truncate_str(&head.join("  "), width.saturating_sub(2)), Style::default().fg(p.ink)),
+                ]));
+                if let Some(next) = &row.next {
+                    for (start, end) in wrap_cols_ranges(next, width.saturating_sub(4)) {
+                        body.push(Line::from(vec![
+                            Span::raw("    "),
+                            Span::styled(next[start..end].to_string(), Style::default().fg(p.mut_)),
+                        ]));
+                    }
+                }
+            }
+            if rows.malformed > 0 {
+                let what = if rows.malformed == 1 { "line" } else { "lines" };
+                body.push(Line::from(vec![
+                    Span::raw("  "),
+                    Span::styled(
+                        format!("{} {what} from cs -checkouts could not be read", rows.malformed),
+                        Style::default().fg(p.red),
+                    ),
+                ]));
+            }
+        }
+    }
+    if body.is_empty() {
+        return body;
+    }
+    let mut lines = vec![section_header("Checkouts", p)];
+    lines.extend(body);
+    lines.push(Line::from(""));
+    lines
+}
+
 fn render_preview_pane(app: &App, frame: &mut Frame, area: Rect) {
     let p = app.theme;
     // Two clear columns inside each border so the content never touches the
@@ -1704,7 +1772,7 @@ fn render_preview_pane(app: &App, frame: &mut Frame, area: Rect) {
         ("created", session.created.clone().unwrap_or_else(|| "\u{2014}".into()), p.ink, None),
         ("modified", session.modified.clone().unwrap_or_else(|| "\u{2014}".into()), p.ink, None),
         ("state", state_value, state_color, state_dot),
-        ("repo", session.git_repo.clone().unwrap_or_else(|| "\u{2014}".into()), p.ink, None),
+        ("repo", repo_value(app, session), p.ink, None),
     ];
     // Worktree lineage: a task session names its base; a base session lists
     // its feature worktrees.
@@ -1765,6 +1833,7 @@ fn render_preview_pane(app: &App, frame: &mut Frame, area: Rect) {
         lines.push(Line::from(spans));
     }
     lines.push(Line::from(""));
+    lines.extend(checkouts_section(app, &session.name, inner.width as usize));
 
     // Body sections from .cs/ files, once the worker has read them.
     match cached_preview {
@@ -2463,6 +2532,7 @@ mod tests {
                 discoveries: Vec::new(),
                 memory_entries: Vec::new(),
                 contributors: Vec::new(),
+                subfolder_of: None,
             },
         );
         app
