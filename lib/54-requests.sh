@@ -1160,14 +1160,22 @@ _request_run() (
     printf '%s\0' "${_JOB_WRITES[@]}" > "$_request_current/grants" &&
         _claim_matches_take "$_request_claim" "$gen" "$group" "$job" "$member" "$_request_top" "$_request_current/grants" || _request_abort "claim or grants changed"
     if [ "$action" = report ]; then
-        local text
+        local text err
         IFS= read -r -d '' text < <(jq -j '.message, "\u0000"' "$_request_current/request") || _request_abort "invalid report"
+        head=$(head -1 "${_request_claim%/*}/head") || head=-
         # Delivery cannot be reconstructed from a mailbox the recipient may drain.
         _request_begin "$_request_current" report || _request_abort "cannot record report intent"
-        CLAUDE_SESSION_NAME="$member" CLAUDE_SESSION_META_DIR="" _MAIL_JOB_ID="$job" \
-            _mail_send "$group" -k result "$text" >/dev/null || _request_abort "report delivery failed"
-        head=$(head -1 "${_request_claim%/*}/head") || head=-
-        _request_finish "$_request_current" 0 - "$head" "" || _request_abort "cannot publish receipt"
+        # _mail_send refuses through error(), status 1, only before it writes
+        # the mail, so that refusal delivered nothing and its receipt says so.
+        # Any other status may come after the delivery.
+        err=$( (CLAUDE_SESSION_NAME="$member" CLAUDE_SESSION_META_DIR="" _MAIL_JOB_ID="$job" \
+            _mail_send "$group" -k result "$text") 2>&1 >/dev/null ) || rc=$?
+        case "$rc" in
+            0) err="" ;;
+            1) ;;
+            *) _request_abort "report delivery failed" ;;
+        esac
+        _request_finish "$_request_current" "$rc" - "$head" "$err" || _request_abort "cannot publish receipt"
     elif [ "$action" = recover ]; then
         [ -z "$(_claim_active_operation "$key")" ] || _request_abort "active operation prevents recovery"
         _request_restore "$SESSIONS_ROOT/$member" 2>"$_request_current/err" || rc=1
