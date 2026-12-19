@@ -255,7 +255,7 @@ _unattended_keep_record() {  # path line
 # made by mktemp with O_EXCL: a short name of its own, so a name near the
 # 255-byte limit still keeps. Prints its path, or what mktemp said.
 _unattended_keep_new() {  # path
-    mktemp "${1%/*}/.cs-keep.XXXXXX" 2>&1
+    cs_mktemp_in "${1%/*}" .cs-keep.XXXXXX 2>&1
 }
 
 # Clear every file flag and the ACL of <path>, a file cs made, where find

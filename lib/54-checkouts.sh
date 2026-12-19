@@ -1090,7 +1090,7 @@ _claim_reserve() (  # key, top, group, job, member, entries, records
     [ ! -L "$dir/.generation" ] || error "cannot verify $dir/.generation"
     generation=$(_claim_new_generation) || error "cannot generate a claim identity"
     cs_write_atomic "$dir/.generation" printf '%s\n' "$generation" || error "cannot write $dir/.generation"
-    stage=$(mktemp "$dir/.claim.XXXXXX") || error "cannot stage a claim in $dir"
+    stage=$(cs_mktemp_in "$dir" .claim.XXXXXX) || error "cannot stage a claim in $dir"
     if ! _claim_descriptor "$2" "$3" "$4" "$5" "$generation" "$tmp/writes" > "$stage" \
         || ! ln -- "$stage" "$dir/claim" 2>/dev/null; then
         rm -f -- "$stage"
@@ -1226,7 +1226,7 @@ _claim_publish() (  # key, toplevel, group, job, member, [--fenced NUL-file]
         printf '%s\n' "cs publishes the claim of job $3/$4 in $dir, which holds $foreign cs did not write" >&2
     fi
     cs_write_atomic "$dir/.generation" _claim_new_generation || error "cannot write $dir/.generation"
-    stage=$(mktemp "$dir/.claim.XXXXXX") || error "cannot stage a claim in $dir"
+    stage=$(cs_mktemp_in "$dir" .claim.XXXXXX) || error "cannot stage a claim in $dir"
     if ! printf 'group: %s\njob: %s\nmember: %s\npath: %s\n' "$3" "$4" "$5" "$top" > "$stage" \
         || ! ln -- "$stage" "$dir/claim" 2>/dev/null; then
         rm -f -- "$stage"
@@ -1660,7 +1660,7 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
         cs_write_atomic "$parent/state" printf '%s\n%s\n%s\n' "$branch" "$head" "$generation" \
             && _claim_record_head "$1" "$head" "$branch" || error "cannot initialize fenced history for $2/$3"
     fi
-    stage=$(mktemp "$dir/.cs-tmp.taken.XXXXXX") || error "cannot stage $dir/taken"
+    stage=$(cs_mktemp_in "$dir" .cs-tmp.taken.XXXXXX) || error "cannot stage $dir/taken"
     if ! printf 'route: %s\nsession: %s\nat: %s\ngeneration: %s\nlaunch: %s\nworker: disabled\n' \
         "$4" "$member" "$(date +%s)" "$generation" "${7:-$generation}" > "$stage" \
         || ! ln -- "$stage" "$dir/taken"; then
@@ -1718,7 +1718,7 @@ _claim_snapshot() {  # ref, toplevel
         branch=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$top" && git symbolic-ref -q HEAD) 2>/dev/null ) || branch=HEAD
         _claim_record_head "$1" "$head" "$branch" || error "cannot write $dir/head and $dir/branch"
     fi
-    stage=$(mktemp "$dir/.snapshot.XXXXXX") || error "cannot stage a snapshot in $dir"
+    stage=$(cs_mktemp_in "$dir" .snapshot.XXXXXX) || error "cannot stage a snapshot in $dir"
     if ! cs_checkout_status "$top" "$stage"; then
         rm -f -- "$stage"
         error "git status failed in $top; no snapshot taken"

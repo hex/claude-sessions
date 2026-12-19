@@ -1226,6 +1226,21 @@ cs_stop_key() {  # stop input, the transcript path it names
     case "$s" in ''|*[!0-9]*) printf '%s' "$c" ;; *) printf '%s.%s' "$c" "$s" ;; esac
 }
 
+# Makes a new file from <template>, a name ending in XXXXXX, in <dir> and
+# prints its path. mktemp is handed the name alone, from inside the
+# directory: uutils mktemp refuses a template that is not UTF-8, and the
+# folder a session or project sits in need not be. A directory cs cannot
+# enter goes to mktemp whole, so the refusal is mktemp's own and names it.
+cs_mktemp_in() {  # dir, template
+    local made
+    if [ -d "$1" ] && [ -x "$1" ]; then
+        made=$(CDPATH= cd -- "$1" && mktemp "$2") || return 1
+        printf '%s/%s\n' "${1%/}" "$made"
+    else
+        mktemp "$1/$2"
+    fi
+}
+
 cs_write_atomic() {  # dest, command [args...]
     local dest="$1"; shift
     (
@@ -1249,8 +1264,8 @@ cs_write_atomic() {  # dest, command [args...]
             exit 1
         fi
         dir=$(_cs_path_dir "$dest")
-        tmp=$dir/.cs-tmp.$(_cs_path_base "$dest").XXXXXX || exit 1
-        tmp=$(mktemp "$tmp") || exit 1
+        tmp=.cs-tmp.$(_cs_path_base "$dest").XXXXXX || exit 1
+        tmp=$(cs_mktemp_in "$dir" "$tmp") || exit 1
         trap 'rm -f "$tmp"' EXIT
         "$@" > "$tmp" || exit $?
         if [ -f "$dest" ]; then

@@ -1738,12 +1738,12 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "d9c9740020db1b030c79e3e449e9371c7961bc57f94b839d6a0738ed2d56ffb4  bin/cs"
+    "64a1d6af889aefd19e4b3414377c6e5a55174d313a66db026b0d0d85aa31f7e4  bin/cs"
     "9029840396b3d0f71cb8cdc7ccd43c49be0df3dca20b60da9aff710b5dff889d  bin/cs-secrets"
     "4a7654c48dfd846fa5d0f278b4e06248f7b3640b0971b758fc434b44ac2ad089  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "8a43535c0c6b2ba53c26b95ee15de5463b0d412ced7a042c7423fefc35410f46  hooks/cs-shared.sh"
+    "76e540d21448db56055f1e7bd4bb29aaf3ee131dcbc5957455161541a7b2a3b8  hooks/cs-shared.sh"
     "8f625ecb9ecfa1b58d62a1c8bf3c28567fbee53b1ded94706110bffc5cc75dcb  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "a211c66c4e84e38230eeec676e0a473e275438616f416254f256e9f8fcd29465  hooks/memory-index-guard.sh"

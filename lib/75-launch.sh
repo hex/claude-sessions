@@ -194,7 +194,7 @@ _seed_session_claude_json() {  # session_config_dir, shell_claude_json
     local dest="$1/.claude.json" tmp
     [ -e "$dest" ] || [ -L "$dest" ] && return 0
     [ -e "$2" ] || return 0
-    tmp=$(mktemp "$1/.claude.json.XXXXXX") || error "could not create a temporary file in $1."
+    tmp=$(cs_mktemp_in "$1" .claude.json.XXXXXX) || error "could not create a temporary file in $1."
     if ! jq -e '.projects = {}' "$2" > "$tmp" 2>/dev/null; then
         rm -f "$tmp"
         error "$2 is not a JSON object cs can copy into $1; fix it, then reopen."
