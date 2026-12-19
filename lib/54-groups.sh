@@ -59,6 +59,8 @@ _group_link_only_why_open() {  # name
 # cs -group job-send <id>
 # cs -group job-close <id> --as done|failed|abandoned
 # cs -group open <member>      splits a pane for <member> off the group's pane
+# cs -group control <member> yes|no   the member's user gives the group control, or takes it back
+# cs -group task <member> "<task>"     queues a task in the queue of a member that gave control
 # Hidden: the user-only /group skill and the /job skill run it inside the
 # group's session.
 run_group() {
@@ -74,7 +76,9 @@ run_group() {
         job-close) _group_require_current jobs; _job_close_verb "$@" ;;
         reconcile) _group_require_current; _group_reconcile "$@" ;;
         open) _group_require_current; _group_open_pane "$@" ;;
-        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned | open <member>" ;;
+        control) _group_require_current; _group_control "$@" ;;
+        task) _group_require_current; _group_task "$@" ;;
+        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned | open <member> | control <member> yes|no | task <member> \"<task>\"" ;;
     esac
 }
 
@@ -422,6 +426,8 @@ _group_add() {  # member --consent yes|no [--unattended yes|no]
         action=add
     fi
     _group_rewrite "$action" "$run_file" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $run_file"; }
+    # An add starts with no control (_group_control), whatever line a missed delete left.
+    _group_rewrite rm "$SESSIONS_ROOT/.groups/control/$_GROUP_NAME" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $SESSIONS_ROOT/.groups/control/$_GROUP_NAME"; }
     if [ "$consent" = yes ]; then
         _group_rewrite add "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $consent_file"; }
     else
@@ -511,9 +517,11 @@ _group_abandon_jobs() {  # name
 }
 
 # Removes the consent file of group <group> once cs -rm removed it, so a
-# session given its name later is spawned by no member's word.
+# session given its name later is spawned by no member's word. Its control
+# file goes too, so that session is given no member's control either.
 _group_forget() {  # group
     rm -f -- "$SESSIONS_ROOT/.groups/consent-unattended/$1" || error "cs -rm: cannot remove $SESSIONS_ROOT/.groups/consent-unattended/$1"
+    rm -f -- "$SESSIONS_ROOT/.groups/control/$1" || error "cs -rm: cannot remove $SESSIONS_ROOT/.groups/control/$1"
     rm -f -- "$SESSIONS_ROOT/.groups/consent/$1" \
         || error "cs -rm removed $1, but not its consent file $SESSIONS_ROOT/.groups/consent/$1; delete it by hand"
 }
@@ -558,6 +566,7 @@ _group_rm() {  # member
     fi
     local run_file="$SESSIONS_ROOT/.groups/consent-unattended/$_GROUP_NAME"
     _group_rewrite rm "$run_file" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $run_file"; }
+    _group_rewrite rm "$SESSIONS_ROOT/.groups/control/$_GROUP_NAME" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $SESSIONS_ROOT/.groups/control/$_GROUP_NAME"; }
     _group_rewrite rm "$roster" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $roster"; }
     _group_rewrite rm "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $consent_file"; }
     _cs_unlock "$lock"
@@ -783,7 +792,7 @@ _job_text() {  # member, mode, self, created, fenced, route, task, write-set pat
 }
 
 _job_new() {
-    local route="" task="" explicit_mode=no has_task=no
+    local route="" task="" explicit_mode=no has_task=no _JOB_SHARED_WITH=""
     local fenced=no member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock lock_rc=0 lock_why
     local -a writes=()
     local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>"
@@ -936,6 +945,17 @@ _job_new() {
             ( _claim_release "$key" "$_GROUP_NAME" "$id" ) || true
             _job_unmake "$jobdir"
             error "cs -group job-new: no job made"
+        fi
+        # A job beside the member's own session (_job_refuse_writer) marks
+        # its claim shared, so the helper wants --accept-shared and the close
+        # is done-unverified. The notice goes to stderr: stdout is the id.
+        if [ -n "$_JOB_SHARED_WITH" ]; then
+            if ! _claim_mark_shared "$key" "$_JOB_SHARED_WITH"; then
+                ( _claim_release "$key" "$_GROUP_NAME" "$id" ) || true
+                _job_unmake "$jobdir"
+                error "cs -group job-new: cs cannot record in $(_claim_dir "$key")/shared that $member shares its checkout; no job made"
+            fi
+            printf '%s\n' "job $id shares $member's checkout with $member's open session: commits need --accept-shared and the job closes as done-unverified. Tell $member which paths the job writes: cs -msg $member -k text \"...\"" >&2
         fi
     fi
     printf '%s\n' "$id"
@@ -1162,9 +1182,14 @@ _job_unmake() {  # job dir
 # checkout: a job's claim, or any running session there but the group's own,
 # the member's own included. Errors naming the writer. A stale claim is let
 # through here: _claim_publish refuses it with the line that says how to
-# remove it (ruling 13), as it does a stale claim under another key.
+# remove it (ruling 13), as it does a stale claim under another key. The
+# member's own session is let through when the member gave the group
+# control (_group_controls) and every session running there is the member
+# or the group (-ef): cs_checkout_writer names only the first, so the whole
+# list comes from cs_checkout_sessions. The job then shares the checkout
+# with the member, and _JOB_SHARED_WITH, a local of _job_new, names it.
 _job_refuse_writer() {  # member, folder
-    local rec rc=0
+    local rec rc=0 sessions name other="" member_runs=""
     rec=$(cs_checkout_writer "$2" "$_GROUP_NAME") || rc=$?
     [ "$rc" != 0 ] || _claim_refuse_fenced "$1" "$rec"
     case "$rc" in
@@ -1176,7 +1201,23 @@ _job_refuse_writer() {  # member, folder
                     error "cs -group job-new: $1's checkout is held by job ${rec%%$'\037'*}/$(printf '%s' "$rec" | cut -d $'\037' -f 2); a coordinator edit job waits until that job is closed"
                     ;;
                 session$'\037'*)
-                    error "cs -group job-new: session ${rec#session$'\037'} runs in $1's checkout; a coordinator edit job needs it closed first"
+                    sessions=$(cs_checkout_sessions "$2") \
+                        || error "cs -group job-new: cs could not list processes with ps, so it cannot tell who writes in $2"
+                    while IFS= read -r name; do
+                        [ -n "$name" ] || continue
+                        if [ "$SESSIONS_ROOT/$name" -ef "$SESSIONS_ROOT/$1" ]; then
+                            member_runs=yes
+                        elif [ ! "$SESSIONS_ROOT/$name" -ef "$_GROUP_DIR" ]; then
+                            other="$name"
+                            break
+                        fi
+                    done <<< "$sessions"
+                    [ -z "$other" ] || error "cs -group job-new: session $other runs in $1's checkout; a coordinator edit job needs it closed first"
+                    # Nobody runs there any more: the job holds the checkout alone.
+                    [ -n "$member_runs" ] || return 0
+                    _group_controls "$_GROUP_NAME" "$1" \
+                        || error "cs -group job-new: session $1 runs in $1's checkout; a coordinator edit job needs it closed first, or $1's control (type: !cs -group control $1 yes)"
+                    _JOB_SHARED_WITH="$1"
                     ;;
                 *) error "cs -group job-new: cs could not tell who writes in $2" ;;
             esac

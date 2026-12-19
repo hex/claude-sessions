@@ -119,6 +119,13 @@ the group spawning them with a job. `/group remove` drops the line, and
 a session given the name later inherits no member's consent. Machine-local, as the
 answer is this machine's user's.
 
+`.groups/control/<group>` at the sessions root lists, one name a line,
+the members whose user gave group `<group>` control by typing
+`!cs -group control <member> yes`. `no` and `/group remove` drop the line,
+`/group add` starts a member with none, and `cs -rm <group>` removes the
+file with the group. A line counts only while the roster names the member.
+Machine-local, as the answer is this machine's user's.
+
 The one distinction that governs everything below is **shared vs machine-local**:
 
 - **Shared** — committed to the session's git repo. When a session is cloned or

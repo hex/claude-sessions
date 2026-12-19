@@ -644,7 +644,7 @@ test_job_new_self_refuses_while_the_members_session_runs() {
     printf 'brief\n' > "$TEST_TMPDIR/brief.md"
     out=$(_in_group studio job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
     assert_eq "1" "$rc" "job-new --self exits 1" || return 1
-    assert_eq "Error: cs -group job-new: session game runs in game's checkout; a coordinator edit job needs it closed first" "$out" "the refusal names the session" || return 1
+    assert_eq "Error: cs -group job-new: session game runs in game's checkout; a coordinator edit job needs it closed first, or game's control (type: !cs -group control game yes)" "$out" "the refusal names the session" || return 1
     assert_not_exists "$(_claim_dir "$CS_SESSIONS_ROOT/game")" "no claim folder" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/jobs" "no job" || return 1
 }
@@ -859,6 +859,56 @@ test_a_shared_checkout_needs_accept_shared_and_closes_done_unverified() {
     _in_group studio job-close "$id" --as "done" > /dev/null || return 1
     assert_eq "$(printf 'outcome: done-unverified\nreason: the checkout was shared with session helper at 1796000000\ncommit: %s\nshared: helper 1796000000' "$sha")" \
         "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the outcome names the session" || return 1
+}
+
+# A coordinator edit job beside the member's own running session, once the
+# member gave the group control and no other session runs in its checkout
+# (S3-7): job-new prints the id alone and the notice on stderr, the claim is
+# marked shared with the member, the helper refuses a commit until
+# --accept-shared, and the close is done-unverified, naming the member. With
+# control given, a second session in the checkout still refuses the job,
+# named, and leaves no claim.
+test_job_new_self_shares_the_checkout_with_the_members_own_session() {
+    local game id claim at head sha out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf '%s\n' "$$" > "$game/.cs/session.lock"
+    _in_group studio control game yes > /dev/null || return 1
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" 2> "$TEST_TMPDIR/notice") || return 1
+    [[ "$id" =~ ^[0-9]+-[0-9]+-[0-9]+$ ]] || { echo "  FAIL: job-new printed '$id', not a job id"; return 1; }
+    assert_eq "job $id shares game's checkout with game's open session: commits need --accept-shared and the job closes as done-unverified. Tell game which paths the job writes: cs -msg game -k text \"...\"" \
+        "$(cat "$TEST_TMPDIR/notice")" "the notice" || return 1
+    claim=$(_claim_dir "$game")
+    assert_eq "route: self" "$(sed -n 1p "$claim/taken")" "taken by the self route" || return 1
+    assert_eq game "$(cut -d' ' -f1 "$claim/shared")" "the claim is shared with game" || return 1
+    at=$(cut -d' ' -f2 "$claim/shared")
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    head=$(git -C "$game" rev-parse HEAD)
+    out=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt 2>&1) || rc=$?
+    assert_eq 1 "$rc" "a commit without --accept-shared exits 1" || return 1
+    assert_eq "Error: another session was let into the checkout while job studio/$id holds it ($claim/shared); nothing committed. Pass --accept-shared only on the user's word: the job then closes as done-unverified" \
+        "$out" "the refusal says why" || return 1
+    assert_eq "$head" "$(git -C "$game" rev-parse HEAD)" "nothing committed" || return 1
+    sha=$(cd "$game" && printf 'art/a.txt\0' \
+        | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Paint the sky" --job "studio/$id" --accept-shared) || return 1
+    assert_eq "$sha" "$(git -C "$game" rev-parse HEAD)" "--accept-shared commits" || return 1
+    assert_eq art/a.txt "$(git -C "$game" diff-tree -r --no-commit-id --name-only "$sha")" "the commit holds art/a.txt alone" || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done-unverified\nreason: the checkout was shared with session game at %s\ncommit: %s\nshared: game %s' "$at" "$sha" "$at")" \
+        "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the outcome names game" || return 1
+
+    # paint, a session whose folder lies inside game's checkout, runs there too.
+    create_test_session paint > /dev/null
+    mv "$CS_SESSIONS_ROOT/paint" "$game/paint" && ln -s "$game/paint" "$CS_SESSIONS_ROOT/paint" || return 1
+    printf '%s\n' "$$" > "$game/paint/.cs/session.lock"
+    rc=0
+    out=$(_in_group studio job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "a self job beside paint exits 1" || return 1
+    assert_eq "Error: cs -group job-new: session paint runs in game's checkout; a coordinator edit job needs it closed first" "$out" "the refusal names paint" || return 1
+    assert_not_exists "$(_claim_dir "$game")" "no claim folder" || return 1
+    assert_eq "$id" "$(ls "$CS_SESSIONS_ROOT/studio/.cs/local/jobs")" "no job" || return 1
 }
 
 # A job's commit that HEAD no longer reaches (the branch was reset past it)
@@ -3524,6 +3574,7 @@ test_cs_rm_force_abandons_a_groups_open_jobs() {
     art=$(create_test_session_with_git art)
     game="$CS_SESSIONS_ROOT/game"
     _in_group studio add art --consent yes > /dev/null || return 1
+    _in_group studio control game yes > /dev/null || return 1
     id1=$(_self_job_on_game) || return 1
     claim=$(_claim_dir "$game")
     printf 'brief\n' > "$TEST_TMPDIR/brief.md"
@@ -3536,6 +3587,7 @@ test_cs_rm_force_abandons_a_groups_open_jobs() {
     assert_eq "1" "$(printf '%s\n' "$out" | grep -c -F "studio: job $id2 closed as abandoned.")" "the read job is closed as abandoned: $out" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/studio" "the group is removed" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/.groups/consent/studio" "its consent file is removed" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.groups/control/studio" "its control file is removed" || return 1
     assert_not_exists "$claim" "the edit job's claim is released" || return 1
     assert_eq "$game_before" "$(_folder_as_it_is "$game")" "game is as it was" || return 1
     assert_eq "$art_before" "$(_folder_as_it_is "$art")" "art is as it was" || return 1
@@ -3660,6 +3712,7 @@ run_test test_job_close_writes_the_outcome_before_it_releases_the_claim
 run_test test_group_rm_refuses_a_member_with_an_open_job
 run_test test_job_close_of_a_read_job_refuses_done_over_a_changed_path
 run_test test_a_shared_checkout_needs_accept_shared_and_closes_done_unverified
+run_test test_job_new_self_shares_the_checkout_with_the_members_own_session
 run_test test_job_close_gives_done_unverified_for_a_commit_off_head_or_outside_the_write_set
 run_test test_commit_paths_with_a_job_refuses_a_read_job_and_another_branch
 run_test test_a_job_whose_member_folder_is_gone_closes
@@ -4333,6 +4386,38 @@ test_group_reconcile_lock() (
 run_test test_group_reconcile
 run_test test_group_reconcile_lock
 
+# A member's control is the user's to give: from the group's sandbox, cs
+# -group control refuses with the line to type and writes nothing; typed
+# outside the sandbox, yes writes the grant and no takes it back, while a
+# session that is no member and a word that is neither yes nor no are
+# refused. Removing the member drops its line, and an add starts with no
+# control, whatever line a missed delete left.
+test_group_control_is_the_users_to_give() (
+    _coordinator || return 1
+    local file="$CS_SESSIONS_ROOT/.groups/control/studio" out
+    _group_refusal "studio: control needs your approval; type: !cs -group control game yes" _in_group studio control game yes || return 1
+    assert_not_exists "$file" "no grant from the sandbox" || return 1
+    assert_not_exists "$slot" "no request queued" || return 1
+    chmod 755 "$launch_dir"
+    out=$(_in_group studio control game yes) || return 1
+    assert_eq "game gives studio control: studio may queue tasks in game's queue and edit beside game's open session. Take it back with: !cs -group control game no" \
+        "$out" "the grant says what it allows" || return 1
+    assert_eq game "$(cat "$file")" "the grant names game" || return 1
+    _group_refusal "Error: cs -group control: art is not a member of studio" _in_group studio control art yes || return 1
+    _group_refusal "Error: Usage: cs -group control <member> yes|no" _in_group studio control game maybe || return 1
+    assert_eq game "$(cat "$file")" "a refusal leaves the grant" || return 1
+    out=$(_in_group studio control game no) || return 1
+    assert_eq "studio has no control of game" "$out" "no takes the grant back" || return 1
+    assert_not_exists "$file" "the file goes with its last line" || return 1
+    _in_group studio control game yes > /dev/null || return 1
+    _in_group studio rm game > /dev/null || return 1
+    assert_not_exists "$file" "removing game drops its grant" || return 1
+    printf 'game\n' > "$file"
+    _in_group studio add game --consent no > /dev/null || return 1
+    assert_not_exists "$file" "an add starts with no control" || return 1
+)
+run_test test_group_control_is_the_users_to_give
+
 _retry_close() (
     _coordinator || return 1
     local id claim rc=0 receipt
@@ -4386,6 +4471,10 @@ _art_commit() {
     printf 'art/a.txt\0' | "$CS_BIN" -commit-paths -m 'Paint the sky' --job "studio/$art_id"
 }
 
+_art_commit_shared() {
+    printf 'art/a.txt\0' | "$CS_BIN" -commit-paths -m 'Paint the sky' --job "studio/$art_id" --accept-shared
+}
+
 # The receipt of a commit request cs refused, nothing committed.
 _art_commit_refused() {  # head, diagnostic
     local head
@@ -4420,6 +4509,27 @@ test_group_self_commit_closed() (
 test_group_self_commit_not_self() (
     _coordinator && _art_job_by_request || return 1
     _art_commit_refused - "Error: job studio/$art_id is not a self job; nothing committed"
+)
+
+# A shared self job commits by request: the request carries --accept-shared
+# as its shared field, and the runner's commit lands.
+test_group_shared_self_commit() (
+    _self_commit_platform || return $?
+    _coordinator || return 1
+    local game="$CS_SESSIONS_ROOT/game" head
+    printf '%s\n' "$$" > "$game/.cs/session.lock"
+    chmod 755 "$launch_dir"
+    _in_group studio control game yes > /dev/null || return 1
+    chmod 555 "$launch_dir"
+    _art_job_by_request --self || return 1
+    assert_eq game "$(cut -d' ' -f1 "$(_claim_dir "$game")/shared")" "the job shares game's checkout" || return 1
+    _coordinator_submit 2 _art_commit_shared || return 1
+    assert_eq true "$(jq -r .fields.shared "$journal/$commit_op/request")" "the request is shared" || return 1
+    head=$(git -C "$game" rev-parse HEAD)
+    assert_eq "$(jq -cn --arg op "$commit_op" --arg head "$head" \
+        '{operation:$op,state:"completed",exit:0,head:$head,diagnostic:"",output:($head+"\n")}')" \
+        "$(cat "$journal/$commit_op/receipt")" "the commit lands" || return 1
+    assert_eq art/a.txt "$(git -C "$game" diff-tree -r --no-commit-id --name-only HEAD)" "the commit holds the one file" || return 1
 )
 
 # H2: a hook under an in-tree core.hooksPath, which the coordinator's Bash
@@ -4475,6 +4585,7 @@ run_test test_group_self_commit_closed
 run_test test_group_self_commit_not_self
 run_test test_group_self_commit_hook
 run_test test_group_self_commit_replay
+run_test test_group_shared_self_commit
 run_test test_group_self_fenced_refused
 
 test_group_direct_message() (
@@ -4920,6 +5031,78 @@ test_group_invalid_mail_detail() (
 run_test test_group_unrecorded_mail
 run_test test_group_unrecorded_window
 run_test test_group_invalid_mail_detail
+
+# A delegated task (S3-6): without the member's control the group's request
+# is refused before anything is queued, naming task mail and the control
+# line; with it, the runner sends game task mail from studio and accepts it
+# into game's queue once, its receipt saying whether that queue runs, and
+# nothing writes queue.state. Control taken back before the drain refuses
+# the task the request carried.
+test_group_task_queues_once_into_a_member_that_gave_control() (
+    _coordinator || return 1
+    local files="$CS_SESSIONS_ROOT/game/.cs/local" refusal mid queued receipt
+    refusal="Error: cs -group task: game has not given studio control; send the task as mail for game's user to accept (cs -msg game -k task \"<task>\"), or ask the user to type: !cs -group control game yes"
+    _group_refusal "$refusal" _in_group studio task game "-k paint the sky" || return 1
+    assert_not_exists "$slot" "nothing queued without control" || return 1
+    assert_not_exists "$files/queue" "game's queue untouched" || return 1
+    chmod 755 "$launch_dir"
+    _in_group studio control game yes > /dev/null || return 1
+    chmod 555 "$launch_dir"
+    _group_refusal "Error: task bodies must be a single line (the queue's done log and listing are line-oriented)" \
+        _in_group studio task game $'paint\nthe sky' || return 1
+    assert_not_exists "$slot" "nothing queued for two lines" || return 1
+
+    _coordinator_submit 1 _in_group studio task game "-k paint the sky" || return 1
+    assert_eq 1 "$(find "$files/mail/cur" -type f | wc -l | tr -d ' ')" "game has one mail" || return 1
+    mid=$(jq -er 'select(.from=="studio" and .kind=="task" and .to=="game" and .body=="-k paint the sky") | .id' "$files/mail/cur/"*.json) || return 1
+    assert_eq "$(printf "queued: -k paint the sky\ngame's queue is not running; game's user starts it with cs -queue start\n|")" \
+        "$(jq -r '.output + "|"' "$journal/$op/receipt")" "the receipt" || return 1
+    queued=$(ls -A "$files/queue")
+    [[ "$queued" =~ ^[0-9]{10}-accept-$mid$ ]] || { echo "  FAIL: game's queue holds '$queued', not the one accepted task"; return 1; }
+    assert_eq "-k paint the sky" "$(cat "$files/queue/$queued")" "the queued task" || return 1
+    assert_eq "$mid" "$(cat "$files/queue.accepted")" "accepted once" || return 1
+    assert_not_exists "$files/queue.state" "the group starts no queue" || return 1
+    assert_eq "$(printf 'begun mail\ndone mail %s\nbegun queue\ndone queue %s' "$mid" "$mid")" "$(cat "$journal/$op/steps")" "the steps" || return 1
+
+    printf 'draining\n' > "$files/queue.state"
+    _coordinator_submit 2 _in_group studio task game "paint the moon" || return 1
+    assert_eq "$(printf "queued: paint the moon\ngame's queue runs now; game takes this task after the ones before it\n|")" \
+        "$(jq -r '.output + "|"' "$journal/$CS_GROUP_LAUNCH.2/receipt")" "the receipt of a task for a running queue" || return 1
+    assert_eq draining "$(cat "$files/queue.state")" "the queue state is as it was" || return 1
+
+    _in_group studio task game "paint the stars" > /dev/null || return 1
+    chmod 755 "$launch_dir"
+    _in_group studio control game no > /dev/null || return 1
+    chmod 555 "$launch_dir"
+    receipt=$(_drain)
+    assert_eq "$(jq -cn --arg d "$refusal" '[1, ($d + "\n")]')" "$(jq -c '[.exit, .diagnostic]' <<< "$receipt")" "control taken back refuses the task: $receipt" || return 1
+    assert_eq "" "$(ls -A "$files/mail/new")" "no mail waits" || return 1
+    assert_eq 2 "$(find "$files/mail/cur" -type f | wc -l | tr -d ' ')" "no new mail" || return 1
+)
+
+# A task whose steps were torn is not run again: a record that stops before
+# the accept's outcome awaits the user's review, and one ending in failed
+# queue gives the failure's receipt, with nothing sent or queued again.
+test_group_task_torn_steps_are_reviewed() (
+    _coordinator || return 1
+    local files="$CS_SESSIONS_ROOT/game/.cs/local" receipt
+    chmod 755 "$launch_dir"
+    _in_group studio control game yes > /dev/null || return 1
+    chmod 555 "$launch_dir"
+    _in_group studio task game "paint the sky" > /dev/null || return 1
+    _check_stop "begun mail" || return 1
+    printf 'begun mail\ndone mail 17-1-1\nbegun queue\n' > "$journal/$op/steps"
+    _group_refusal "uncertain operation $op requires review; type: !cs -group reconcile $op" _drain || return 1
+    assert_not_exists "$journal/$op/receipt" "no receipt for a torn record" || return 1
+    assert_not_exists "$files/queue" "game's queue is as it was" || return 1
+    printf 'begun mail\ndone mail 17-1-1\nbegun queue\nfailed queue\n' > "$journal/$op/steps"
+    receipt=$(_drain)
+    assert_eq 1 "$(jq -r .exit <<< "$receipt")" "the failed accept's receipt: $receipt" || return 1
+    assert_eq "" "$(ls -A "$files/mail/new" 2> /dev/null)" "no mail sent" || return 1
+    assert_not_exists "$files/queue" "nothing queued" || return 1
+)
+run_test test_group_task_queues_once_into_a_member_that_gave_control
+run_test test_group_task_torn_steps_are_reviewed
 
 test_group_read_replay() (
     _coordinator && _mail_studio paint || return 1

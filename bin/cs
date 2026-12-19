@@ -143,93 +143,93 @@ _CS_LOCAL_NAMES='
  made_local mail_args mail_secs maildir mailed major malformed managed
  manager mark marked marker markers marks matches max
  max_5h max_attempts max_ctx max_fail max_len mb mcps_count mdir
- measure mem mem_dir member member_id members memo memory_path
- merge merge_feature merge_kick merge_status merged merged_names meta meta_dir
- meta_real metadata metas mid migrated mine minor misplaced
- missing mlabel mnt mod mod_file mod_srcs mode model
- modified more mounted move_rc moved moves msg mtime
- mutex n n1 n2 n_after n_differing n_done n_inbox
- n_items n_merged n_open n_parked name named names namespace
- narrative narratives nc_esc nclaims near need nested new
- new_age new_canon new_content new_enc new_json new_uuid new_version newer
- newest newline next nl no_create_question no_hooks no_lock non_exec
- nonce not_integrated not_offered not_offered_file not_open not_utf8 note notes
- notes_cache notes_kept notice noun now now_kb nowref nsum
- number nver o occupied off offers_worktree offset oid
- old old_age old_c old_enc old_head old_ifs old_memory_dir old_sid
- old_tools old_tree old_uuid old_verdict old_window one op open
- opened opts order org origin origin_file original original_backend
- orphan orphans os other other_top others ours out
- out5 out_l out_sum outcome output outside over overwrites
- own own_key own_part own_rest owned_dir owner owns_base p
- pad pad_len padding page pair pane panes_flag panes_in_window
- parent parent_proj parents parsed part password past_frontmatter path
- paths paths_check pattern patterns payload pb pct peer
- peer_writes peers pending pending_handoff pending_ver perms_count person phys
- pid pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders
- plain plan platform pointer porcelain pos pq pre
- prefix prefix_real prefs present preserved prev prev_org previous
- prior prior_binding prior_color private probe probe_rc probe_status profile
- prog program proj proj_dir project prompt prompted prune
- ps_out pubfile public_handoff publication_lock published purge_err purge_rc qdir
- qualified query question queued quoted r r4 ra
- ran ranges raw rc rc_file read_kc readable reader
- reading readme real real_dir real_path real_pwd real_root real_target
- reason reasons rec receipt recipient_args recipient_digest recipients_dir record
- record_path recorded recorded_head records redact_keys redact_values ref references
- refs refusal refuse refused regenerable registered rel relative
- releases_url relpath rem remaining remedy remote remote_flag remote_in_window
- remote_mode remote_version remove remove_err removed repair replay reply
- reply_parent reply_thread repo repo_name request requests rerun reserve
- reset reset_epoch resolved response rest restore result results
- resume resume_flag resume_id retired review_id reviewer revocation_args rewrite
- rewritten rg rgb rgbs ro role root root_known
- root_p root_seen roots roster rot_id rotate rotations rounds
- route row rows rpath rule rules run run_file
- runner runs s said salt salt_tmp same sample
- samples saved sb scope script script_dir scrub sdir
- sealed search_files search_globs sec second secret_count secret_counts secret_indicator
- secret_word secrets secrets_json secrets_script secs section sections seed
- seen seen_names seen_vars seg segments segs selected self
- self_bin self_id sender sent sentence sep seq service
- service_word session session_color session_dir session_link session_name session_real session_reals
- sessions sessions_root set sets settings settings_file settings_lock settled
- sha sha7 shadow shadow_sha shared shell shell_config shift
- should_store shown sid sig_tmp since size sizes skill
- skills_dir skip skipped slabel slot slrc slug snap
- snapshot snapshot_dir sorted source source_backend sources space span
- spare spawn spawn_args spawn_dir spawn_kick spawner spec spelled
- spid split split_line sq src src_dev src_space src_version
- srclog srv stage staged staging stale stale_record stalls
- stamp stamped start start5 started startgone startref startw
- state state_file statements states status status_icon status_text statuses
- stayed staying stem step steps stop stops store
- store_real stored stored_names stores strip_name stripped stuck sub
- subbin subfolder submodules subrc suffix sum sums switched
- system sz t tab table tag tag_filter tags
- tail taken taken_ref taker tampered tarball target target_backend
- target_dir target_files targets task task_branch task_count tasks text
- tgroup them theme thread through tid tier timeline
- timeline_branch timeline_file timeout timer tip tips_rc title tjob
- tkey tlaunch tmember tmp tmpdir to todo tok
- token token_id tokens toks tool tools top total
- tracked tracked_tree_is_ours trailers transcript transcripts transport trash_cmd trash_err
- trash_paths trashed tree tries trimmed trip trusted try
- ts tty tui_bin tui_flags tui_output typed unattended unchanged
- uncopied unpinned unpinned_files unread unreadable unresolved unruled unsigned
- untargeted until untracked untracked_count untracked_listing untrusted unusable_age up
- update_arg update_cache_dir updated upper upto url usage use_age
- used user users_copies utf8_rc uuid v v1 v2
- val value value_max valued var var_name vault vault_locked
- ver verb verdict version via via_tmux w w1
- w2 w3 w5 wait waited wakes want warn
- was weight what when where wholesale why wid
- width win window with_sig within witness witness_file wk
- woke word words wrap_w wrapper wrc writer writes
- written wt wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count
- wt_dir wt_dirty wt_json wt_listing wt_name wt_real wt_root wt_shown
- wt_task wt_them wt_top wt_untracked x xy y y1
- y2 yes zsh_completion_dirs zsh_dir
+ measure mem mem_dir member member_id member_runs members memo
+ memory_path merge merge_feature merge_kick merge_status merged merged_names meta
+ meta_dir meta_real metadata metas mid migrated mine minor
+ misplaced missing mlabel mnt mod mod_file mod_srcs mode
+ model modified more mounted move_rc moved moves msg
+ mtime mutex n n1 n2 n_after n_differing n_done
+ n_inbox n_items n_merged n_open n_parked name named names
+ namespace narrative narratives nc_esc nclaims near need nested
+ new new_age new_canon new_content new_enc new_json new_uuid new_version
+ newer newest newline next nl no_create_question no_hooks no_lock
+ non_exec nonce not_integrated not_offered not_offered_file not_open not_utf8 note
+ notes notes_cache notes_kept notice noun now now_kb nowref
+ nsum number nver o occupied off offers_worktree offset
+ oid old old_age old_c old_enc old_head old_ifs old_memory_dir
+ old_sid old_tools old_tree old_uuid old_verdict old_window one op
+ open opened opts order org origin origin_file original
+ original_backend orphan orphans os other other_top others ours
+ out out5 out_l out_sum outcome output outside over
+ overwrites own own_key own_part own_rest owned_dir owner owns_base
+ p pad pad_len padding page pair pane panes_flag
+ panes_in_window parent parent_proj parents parsed part password past_frontmatter
+ path paths paths_check pattern patterns payload pb pct
+ peer peer_writes peers pending pending_handoff pending_ver perms_count person
+ phys pid pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open
+ placeholders plain plan platform pointer porcelain pos pq
+ pre prefix prefix_real prefs present preserved prev prev_org
+ previous prior prior_binding prior_color private probe probe_rc probe_status
+ profile prog program proj proj_dir project prompt prompted
+ prune ps_out pubfile public_handoff publication_lock published purge_err purge_rc
+ qdir qualified query question queued quoted r r4
+ ra ran ranges raw rc rc_file read_kc readable
+ reader reading readme real real_dir real_path real_pwd real_root
+ real_target reason reasons rec receipt recipient_args recipient_digest recipients_dir
+ record record_path recorded recorded_head records redact_keys redact_values ref
+ references refs refusal refuse refused regenerable registered rel
+ relative releases_url relpath rem remaining remedy remote remote_flag
+ remote_in_window remote_mode remote_version remove remove_err removed repair replay
+ reply reply_parent reply_thread repo repo_name request requests rerun
+ reserve reset reset_epoch resolved response rest restore result
+ results resume resume_flag resume_id retired review_id reviewer revocation_args
+ rewrite rewritten rg rgb rgbs ro role root
+ root_known root_p root_seen roots roster rot_id rotate rotations
+ rounds route row rows rpath rule rules run
+ run_file runner runs s said salt salt_tmp same
+ sample samples saved sb scope script script_dir scrub
+ sdir sealed search_files search_globs sec second secret_count secret_counts
+ secret_indicator secret_word secrets secrets_json secrets_script secs section sections
+ seed seen seen_names seen_vars seg segments segs selected
+ self self_bin self_id sender sent sentence sep seq
+ service service_word session session_color session_dir session_link session_name session_real
+ session_reals sessions sessions_root set sets settings settings_file settings_lock
+ settled sha sha7 shadow shadow_sha shared shell shell_config
+ shift should_store shown sid sig_tmp since size sizes
+ skill skills_dir skip skipped slabel slot slrc slug
+ snap snapshot snapshot_dir sorted source source_backend sources space
+ span spare spawn spawn_args spawn_dir spawn_kick spawner spec
+ spelled spid split split_line sq src src_dev src_space
+ src_version srclog srv stage staged staging stale stale_record
+ stalls stamp stamped start start5 started startgone startref
+ startw state state_file statements states status status_icon status_text
+ statuses stayed staying stem step steps stop stops
+ store store_real stored stored_names stores strip_name stripped stuck
+ sub subbin subfolder submodules subrc suffix sum sums
+ switched system sz t tab table tag tag_filter
+ tags tail taken taken_ref taker tampered tarball target
+ target_backend target_dir target_files targets task task_args task_branch task_count
+ tasks text tgroup them theme thread through tid
+ tier timeline timeline_branch timeline_file timeout timer tip tips_rc
+ title tjob tkey tlaunch tmember tmp tmpdir to
+ todo tok token token_id tokens toks tool tools
+ top total tracked tracked_tree_is_ours trailers transcript transcripts transport
+ trash_cmd trash_err trash_paths trashed tree tries trimmed trip
+ trusted try ts tty tui_bin tui_flags tui_output typed
+ unattended unchanged uncopied unpinned unpinned_files unread unreadable unresolved
+ unruled unsigned untargeted until untracked untracked_count untracked_listing untrusted
+ unusable_age up update_arg update_cache_dir updated upper upto url
+ usage use_age used user users_copies utf8_rc uuid v
+ v1 v2 val value value_max valued var var_name
+ vault vault_locked ver verb verdict version via via_tmux
+ w w1 w2 w3 w5 wait waited wakes
+ want warn was weight what when where wholesale
+ why wid width win window with_sig within witness
+ witness_file wk woke word words wrap_w wrapper wrc
+ writer writes written wt wt_base wt_base_dir wt_base_name wt_branch
+ wt_common wt_count wt_dir wt_dirty wt_json wt_listing wt_name wt_real
+ wt_root wt_shown wt_task wt_them wt_top wt_untracked x xy
+ y y1 y2 yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -22117,6 +22117,154 @@ _fence_commit_profile() { # physical checkout, proof directory, kind, grants...
         print ")\n";
     ' -- "$@"
 }
+# cs -group control <member> yes|no: <member>'s user gives the group control
+# (yes) or takes it back (no). The grant is one member a line in
+# .groups/control/<group> at the sessions root, written under the roster lock
+# as /group add writes the consent file. Only a line the user types gives it:
+# from the group's sandbox, where the model's own Bash would run it, cs
+# refuses with the line to type, as _group_reconcile does, and no request is
+# queued. Off macOS, or with no sandbox around the group's claude, the grant
+# is a convention the group keeps, as spawn consent is.
+_group_control() {  # member, yes|no
+    local m="${1:-}" answer="${2:-}" file lock lock_rc=0 lock_why
+    local usage="Usage: cs -group control <member> yes|no"
+    [ $# -eq 2 ] && [ -n "$m" ] || error "$usage"
+    case "$answer" in
+        yes | no) ;;
+        *) error "$usage" ;;
+    esac
+    _group_has_member "$m" || error "cs -group control: $m is not a member of $_GROUP_NAME"
+    if [ -n "${_GROUP_SUBMIT:-}" ] || _group_probe_denied "$_GROUP_NAME"; then
+        _request_error "$_GROUP_NAME" "control needs your approval; type: !cs -group control $m $answer"
+        exit 1
+    fi
+    file="$SESSIONS_ROOT/.groups/control/$_GROUP_NAME"
+    lock="$_GROUP_DIR/.cs/local/group/roster.lock"
+    _cs_lock "$lock" 10 || lock_rc=$?
+    case "$lock_rc" in
+        0) ;;
+        1) error "cs -group control: another cs -group holds $lock; try again" ;;
+        *)
+            lock_why=$(_cs_lock_open_error "$lock")
+            error "cs -group control: cs cannot take $lock${lock_why:+ ($lock_why)}; $m's control is as it was"
+            ;;
+    esac
+    if ! _group_has_member "$m"; then
+        _cs_unlock "$lock"
+        error "cs -group control: $m is not a member of $_GROUP_NAME"
+    fi
+    if [ "$answer" = yes ]; then
+        mkdir -p -- "${file%/*}" || { _cs_unlock "$lock"; error "cs -group control: cannot make ${file%/*}"; }
+        _group_rewrite add "$file" "$m" || { _cs_unlock "$lock"; error "cs -group control: cannot write $file"; }
+    else
+        _group_rewrite rm "$file" "$m" || { _cs_unlock "$lock"; error "cs -group control: cannot write $file"; }
+    fi
+    _cs_unlock "$lock"
+    if [ "$answer" = yes ]; then
+        printf "%s gives %s control: %s may queue tasks in %s's queue and edit beside %s's open session. Take it back with: !cs -group control %s no\n" \
+            "$m" "$_GROUP_NAME" "$_GROUP_NAME" "$m" "$m" "$m"
+    else
+        printf '%s has no control of %s\n' "$_GROUP_NAME" "$m"
+    fi
+}
+
+# True when <member> gave group <group> control: the control file names it,
+# and so does the group's roster, so a line left for a session that is no
+# longer a member gives nothing. The one reader of the grant.
+_group_controls() {  # group, member
+    local file="$SESSIONS_ROOT/.groups/control/$1" line found="" members m
+    [ -f "$file" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        [ "$line" != "$2" ] || found=1
+    done < "$file"
+    [ -n "$found" ] || return 1
+    members=$(_group_members "$SESSIONS_ROOT/$1") || return 1
+    while IFS= read -r m; do
+        [ "$m" != "$2" ] || return 0
+    done <<< "$members"
+    return 1
+}
+
+# cs -group task <member> "<task>": queues <task> straight into the queue of
+# a member that gave the group control (_group_control), whose grant is the
+# member's user's standing word for each task the group sends while it
+# stands. In the sandbox the checks run, then the request is queued; the
+# runner runs them again before _group_task_run, as control may be taken
+# back before it drains.
+_group_task() {  # member, task
+    [ $# -eq 2 ] && [ -n "$1" ] || error 'Usage: cs -group task <member> "<task>"'
+    _group_task_check "$1" "$2"
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        _group_submit task "$1" "$2"
+        return
+    fi
+    _group_task_run "$1" "$2"
+}
+
+# Errors unless <member> is on the roster and gave the group control, and
+# <task> is a body the queue takes: not empty, one line, and at most 8192
+# bytes, the most a group request carries.
+_group_task_check() {  # member, task
+    local bytes
+    _group_has_member "$1" || error "cs -group task: $1 is not a member of $_GROUP_NAME"
+    _group_controls "$_GROUP_NAME" "$1" \
+        || error "cs -group task: $1 has not given $_GROUP_NAME control; send the task as mail for $1's user to accept (cs -msg $1 -k task \"<task>\"), or ask the user to type: !cs -group control $1 yes"
+    [ -n "$(_trim "$2")" ] || error "cs -group task needs a non-empty task"
+    _queue_require_single_line "$2"
+    bytes=$(printf '%s' "$2" | wc -c | tr -d '[:space:]') || exit 1
+    [ "$bytes" -le 8192 ] || error "cs -group task: the task is $bytes bytes; a group sends at most 8192"
+}
+
+# Sends <member> task mail from the group, literal (a body that starts with
+# - is no flag), and accepts it into the member's queue as its user's
+# cs -queue accept does (_queue_accept), each effect between recorded steps:
+# begun mail, done mail <id>, begun queue, then done queue <id> or failed
+# queue. A replay never sends or queues twice (_group_task_steps_complete),
+# and _queue_accept refuses a second accept of one mail id. Prints whether
+# the member's queue runs; the group never starts one.
+_group_task_run() {  # member, task
+    local m="$1" qdir
+    _group_task_check "$m" "$2"
+    qdir=$(cs_private_dir "$SESSIONS_ROOT/$m/.cs") || error "cs -group task: cs cannot reach $m's queue"
+    _MAIL_SENT_ID=""
+    _group_step begun mail
+    # The send's own line says the member's user must accept the mail; the
+    # accept below does that, so the line is not printed.
+    CLAUDE_SESSION_NAME="$_GROUP_NAME" _MAIL_GROUP_LITERAL=yes _mail_send "$m" task "" "$2" > /dev/null
+    _group_step "done" mail "$_MAIL_SENT_ID"
+    [ -n "$_MAIL_SENT_ID" ] || error "cs -group task: the mail to $m named no id; the task is not queued"
+    _group_step begun queue
+    # _queue_accept errors out; its message stays on stderr for the receipt.
+    if ! ( _queue_accept "$qdir" "$_MAIL_SENT_ID" ); then
+        _group_step failed queue
+        exit 1
+    fi
+    _group_step "done" queue "$_MAIL_SENT_ID"
+    if cs_queue_runs "$qdir"; then
+        printf "%s's queue runs now; %s takes this task after the ones before it\n" "$m" "$m"
+    else
+        printf "%s's queue is not running; %s's user starts it with cs -queue start\n" "$m" "$m"
+    fi
+}
+
+# True for the two step records of a task that authorize a receipt: the
+# mail sent and queued, or sent and its accept refused (failed queue), with
+# one mail id throughout, of the shape job-send's mail ids have.
+_group_task_steps_complete() {  # record
+    local nl=$'\n' sent id
+    sent="begun mail${nl}done mail "
+    case "$1" in
+        "$sent"*) ;;
+        *) return 1 ;;
+    esac
+    id="${1#"$sent"}"
+    id="${id%%"$nl"*}"
+    [[ "$id" =~ ^[0-9]+-[0-9]+-[0-9]+$ ]] || return 1
+    case "$1" in
+        "$sent$id${nl}begun queue${nl}done queue $id" | "$sent$id${nl}begun queue${nl}failed queue") return 0 ;;
+    esac
+    return 1
+}
 # The start of the command a pane of a group's window runs: env with the
 # sessions root and, when set, the claude this cs runs, around a sh that runs
 # env with <marker>, then this cs by its absolute path. A pane whose open
@@ -22331,6 +22479,8 @@ _group_link_only_why_open() {  # name
 # cs -group job-send <id>
 # cs -group job-close <id> --as done|failed|abandoned
 # cs -group open <member>      splits a pane for <member> off the group's pane
+# cs -group control <member> yes|no   the member's user gives the group control, or takes it back
+# cs -group task <member> "<task>"     queues a task in the queue of a member that gave control
 # Hidden: the user-only /group skill and the /job skill run it inside the
 # group's session.
 run_group() {
@@ -22346,7 +22496,9 @@ run_group() {
         job-close) _group_require_current jobs; _job_close_verb "$@" ;;
         reconcile) _group_require_current; _group_reconcile "$@" ;;
         open) _group_require_current; _group_open_pane "$@" ;;
-        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned | open <member>" ;;
+        control) _group_require_current; _group_control "$@" ;;
+        task) _group_require_current; _group_task "$@" ;;
+        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned | open <member> | control <member> yes|no | task <member> \"<task>\"" ;;
     esac
 }
 
@@ -22694,6 +22846,8 @@ _group_add() {  # member --consent yes|no [--unattended yes|no]
         action=add
     fi
     _group_rewrite "$action" "$run_file" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $run_file"; }
+    # An add starts with no control (_group_control), whatever line a missed delete left.
+    _group_rewrite rm "$SESSIONS_ROOT/.groups/control/$_GROUP_NAME" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $SESSIONS_ROOT/.groups/control/$_GROUP_NAME"; }
     if [ "$consent" = yes ]; then
         _group_rewrite add "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $consent_file"; }
     else
@@ -22783,9 +22937,11 @@ _group_abandon_jobs() {  # name
 }
 
 # Removes the consent file of group <group> once cs -rm removed it, so a
-# session given its name later is spawned by no member's word.
+# session given its name later is spawned by no member's word. Its control
+# file goes too, so that session is given no member's control either.
 _group_forget() {  # group
     rm -f -- "$SESSIONS_ROOT/.groups/consent-unattended/$1" || error "cs -rm: cannot remove $SESSIONS_ROOT/.groups/consent-unattended/$1"
+    rm -f -- "$SESSIONS_ROOT/.groups/control/$1" || error "cs -rm: cannot remove $SESSIONS_ROOT/.groups/control/$1"
     rm -f -- "$SESSIONS_ROOT/.groups/consent/$1" \
         || error "cs -rm removed $1, but not its consent file $SESSIONS_ROOT/.groups/consent/$1; delete it by hand"
 }
@@ -22830,6 +22986,7 @@ _group_rm() {  # member
     fi
     local run_file="$SESSIONS_ROOT/.groups/consent-unattended/$_GROUP_NAME"
     _group_rewrite rm "$run_file" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $run_file"; }
+    _group_rewrite rm "$SESSIONS_ROOT/.groups/control/$_GROUP_NAME" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $SESSIONS_ROOT/.groups/control/$_GROUP_NAME"; }
     _group_rewrite rm "$roster" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $roster"; }
     _group_rewrite rm "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $consent_file"; }
     _cs_unlock "$lock"
@@ -23055,7 +23212,7 @@ _job_text() {  # member, mode, self, created, fenced, route, task, write-set pat
 }
 
 _job_new() {
-    local route="" task="" explicit_mode=no has_task=no
+    local route="" task="" explicit_mode=no has_task=no _JOB_SHARED_WITH=""
     local fenced=no member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock lock_rc=0 lock_why
     local -a writes=()
     local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>"
@@ -23208,6 +23365,17 @@ _job_new() {
             ( _claim_release "$key" "$_GROUP_NAME" "$id" ) || true
             _job_unmake "$jobdir"
             error "cs -group job-new: no job made"
+        fi
+        # A job beside the member's own session (_job_refuse_writer) marks
+        # its claim shared, so the helper wants --accept-shared and the close
+        # is done-unverified. The notice goes to stderr: stdout is the id.
+        if [ -n "$_JOB_SHARED_WITH" ]; then
+            if ! _claim_mark_shared "$key" "$_JOB_SHARED_WITH"; then
+                ( _claim_release "$key" "$_GROUP_NAME" "$id" ) || true
+                _job_unmake "$jobdir"
+                error "cs -group job-new: cs cannot record in $(_claim_dir "$key")/shared that $member shares its checkout; no job made"
+            fi
+            printf '%s\n' "job $id shares $member's checkout with $member's open session: commits need --accept-shared and the job closes as done-unverified. Tell $member which paths the job writes: cs -msg $member -k text \"...\"" >&2
         fi
     fi
     printf '%s\n' "$id"
@@ -23434,9 +23602,14 @@ _job_unmake() {  # job dir
 # checkout: a job's claim, or any running session there but the group's own,
 # the member's own included. Errors naming the writer. A stale claim is let
 # through here: _claim_publish refuses it with the line that says how to
-# remove it (ruling 13), as it does a stale claim under another key.
+# remove it (ruling 13), as it does a stale claim under another key. The
+# member's own session is let through when the member gave the group
+# control (_group_controls) and every session running there is the member
+# or the group (-ef): cs_checkout_writer names only the first, so the whole
+# list comes from cs_checkout_sessions. The job then shares the checkout
+# with the member, and _JOB_SHARED_WITH, a local of _job_new, names it.
 _job_refuse_writer() {  # member, folder
-    local rec rc=0
+    local rec rc=0 sessions name other="" member_runs=""
     rec=$(cs_checkout_writer "$2" "$_GROUP_NAME") || rc=$?
     [ "$rc" != 0 ] || _claim_refuse_fenced "$1" "$rec"
     case "$rc" in
@@ -23448,7 +23621,23 @@ _job_refuse_writer() {  # member, folder
                     error "cs -group job-new: $1's checkout is held by job ${rec%%$'\037'*}/$(printf '%s' "$rec" | cut -d $'\037' -f 2); a coordinator edit job waits until that job is closed"
                     ;;
                 session$'\037'*)
-                    error "cs -group job-new: session ${rec#session$'\037'} runs in $1's checkout; a coordinator edit job needs it closed first"
+                    sessions=$(cs_checkout_sessions "$2") \
+                        || error "cs -group job-new: cs could not list processes with ps, so it cannot tell who writes in $2"
+                    while IFS= read -r name; do
+                        [ -n "$name" ] || continue
+                        if [ "$SESSIONS_ROOT/$name" -ef "$SESSIONS_ROOT/$1" ]; then
+                            member_runs=yes
+                        elif [ ! "$SESSIONS_ROOT/$name" -ef "$_GROUP_DIR" ]; then
+                            other="$name"
+                            break
+                        fi
+                    done <<< "$sessions"
+                    [ -z "$other" ] || error "cs -group job-new: session $other runs in $1's checkout; a coordinator edit job needs it closed first"
+                    # Nobody runs there any more: the job holds the checkout alone.
+                    [ -n "$member_runs" ] || return 0
+                    _group_controls "$_GROUP_NAME" "$1" \
+                        || error "cs -group job-new: session $1 runs in $1's checkout; a coordinator edit job needs it closed first, or $1's control (type: !cs -group control $1 yes)"
+                    _JOB_SHARED_WITH="$1"
                     ;;
                 *) error "cs -group job-new: cs could not tell who writes in $2" ;;
             esac
@@ -24087,7 +24276,7 @@ _request_codec() {
                 "job-new"=>[qw(member mode writes self fenced brief)],
                 spawn=>[qw(name tasks brief)], "job-send"=>["id"], "job-close"=>[qw(id as)], add=>[qw(member consent)],
                 open=>["member"], rm=>["member"], list=>[], "mail-read"=>[], msg=>[qw(to kind reply body)],
-                commit=>[qw(job message paths leave dirty shared)]
+                commit=>[qw(job message paths leave dirty shared)], task=>[qw(member body)]
             );
             my $bad="invalid group request\n";
             my $run=defined($verb) && $verb eq "job-new" && ref($f) eq "HASH" && exists $f->{route};
@@ -24620,6 +24809,7 @@ _request_codec() {
             elsif ($verb eq "add") { @f{qw(member consent)}=@args }
             elsif ($verb eq "rm" || $verb eq "open") { $f{member}=$args[0] }
             elsif ($verb eq "msg") { @f{qw(to kind reply body)}=@args }
+            elsif ($verb eq "task") { @f{qw(member body)}=@args }
             elsif ($verb eq "commit") {
                 # A self job commits from the head its claim records: no --accept-head.
                 %f=commit_options(@args);
@@ -25315,6 +25505,7 @@ _group_step_complete() {
         job-send:$'begun window\nfailed window'|spawn:$'begun window\nfailed window') return 0 ;;
         job-send:$'begun window\ndone window '"$detail"|spawn:$'begun window\ndone window '"$detail")
             [ -n "$detail" ] ;;
+        task:*) _group_task_steps_complete "$record" ;;
         *) return 1 ;;
     esac
 }
@@ -25419,6 +25610,15 @@ _group_request_execute() (
             [ "${#mail_args[@]}" = 4 ] || exit 1
             _vet_current_session
             _MAIL_GROUP_LITERAL=yes _mail_send "${mail_args[@]}" ;;
+        task)
+            local value
+            local -a task_args=()
+            while IFS= read -r -d '' value; do task_args+=("$value"); done \
+                < <(jq -j '.fields | (.member,.body) | .,"\u0000"' "$dir/request")
+            [ "${#task_args[@]}" = 2 ] || exit 1
+            _group_require_current
+            _vet_current_session
+            _group_task_run "${task_args[@]}" ;;
         *) exit 1 ;;
     esac
 )
@@ -25491,7 +25691,8 @@ _group_request_run() (
         local steps detail sent
         steps=$(cat "$dir/steps") && _group_step_complete "$verb" "$steps" ||
             { _group_uncertain "$id"; exit 1; }
-        if [[ "$steps" = "begun mail"* ]]; then
+        # A job-send's mail is also a line of its job's sent file.
+        if [ "$verb" = job-send ] && [[ "$steps" = "begun mail"* ]]; then
             _job_id_ok "$job" || exit 1
             detail=${steps##* }
             sent="$top/.cs/local/jobs/$job/sent"
@@ -25525,7 +25726,7 @@ _group_request_handles() {
     case "${1:-}" in
         -spawn|-request-status|-request-resume|-request-ack) return 0 ;;
         -commit-paths) shift; _group_commit_form "$@"; return ;;
-        -group) case "${2:-}" in job-new|job-close|job-send|open|list|add|rm|reconcile) return 0 ;; esac ;;
+        -group) case "${2:-}" in job-new|job-close|job-send|open|list|add|rm|reconcile|control|task) return 0 ;; esac ;;
         -msg) case "${2:-}" in log|thread) return 1 ;; *) return 0 ;; esac ;;
     esac
     return 1

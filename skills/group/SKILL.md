@@ -59,6 +59,20 @@ queued command. When asked to relay what cs printed, use the receipt's `output`.
 cs attaches the member at this session's next start, not in the claude that
 runs now.
 
+## Control of a member
+
+A member's user can give this group control of the member, and take it
+back. Control starts off for every member, and only the user gives it, by
+typing `!cs -group control <member> yes`; `!cs -group control <member> no`
+takes it back. Never run either command yourself. If the user asks for
+control, relay this line word for word:
+`<group>: control needs your approval; type: !cs -group control <member> yes`
+cs refuses the command from the sandbox with that same line. Removing the
+member drops its control, and adding it again starts with none. With
+control, this group queues tasks straight into the member's queue
+(`/job task`) and may make a self job beside the member's own open
+session (`/job new` with `--self`).
+
 ## /group remove <member>
 
 Run `cs -group rm <member>` and relay what it printed. cs refuses while

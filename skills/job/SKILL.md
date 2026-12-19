@@ -20,7 +20,7 @@ commands below, and when its receipt's `exit` is 0, the receipt's `head` field
 holds the commit it made. The sandbox refuses every other `cs -commit-paths`
 form, `--accept-head` included. Run those from a terminal.
 Receipt commands run directly. Every other cs command in this skill queues
-a request, including `cs -group list --porcelain`, and prints
+a request, including `cs -group list --porcelain` and `cs -group task`, and prints
 `request <operation> queued; its result comes back after this command`.
 The receipt arrives after the command. Its `job` field holds the job's id
 and its `output` field holds the command's output. If a sub-agent ran the
@@ -59,6 +59,15 @@ this command queues a request, and when the receipt's `exit` is 0, its
 sandbox, give it `--write` paths: when its write set is the member's whole
 folder, the receipt's diagnostic ends in `committer profile unavailable`.
 
+When only the member's own session runs in its checkout and the member gave
+this group control (`/group`), the self job shares the checkout with it, and
+cs says so on one line. Then send the member a text note (below) that names
+the write set and asks it to leave those paths alone, and not to stash,
+reset or check out, until the job closes. Commit each finished path at
+once. Pass `--accept-shared` only on the user's word, as cs says when it
+refuses the commit. The job closes as `done-unverified`. Taking control
+back does not close a job it let in; `/job close` does.
+
 ## /job send <id>
 
 Run `cs -group job-send <id>` and relay what it printed. cs picks the
@@ -84,6 +93,20 @@ mail alone carries the job.
 The user can run `/list-agents` to see which sessions are open; its output
 reaches the user, not you.
 
+## /job task <member> "<task>"
+
+A member whose user gave this group control (`/group`) takes tasks
+straight into its queue. Run `cs -group task <member> "<task>"` and relay
+what it printed. The task is one line of at most 8192 bytes. cs sends the
+member task mail from this group, queues it, and says whether the member's
+queue runs now: a running queue takes the task after the ones before it,
+and the member's user starts a stopped one with `cs -queue start`. This
+group never starts a member's queue. Without control cs refuses: send the
+task as task mail instead (`cs -msg <member> -k task "<task>"`), which the
+member's user accepts, or ask the user to give control. cs checks control
+again when it runs the request, so it refuses a task once the member's
+user takes control back.
+
 ## /job list
 
 Run `cs -group jobs --porcelain`. Each line holds five fields separated by
@@ -103,6 +126,12 @@ the member's claude, `running` when it runs with another state or none, or
 
 A worker reports with result mail whose body starts with `<id>:`. Run
 `cs -msg log` and show, beside each job, the last such mail.
+
+## A note for a member
+
+To leave a member a note, send it text mail:
+`cs -msg <member> -k text "<note>"`. The member reads it as mail from this
+group. In the sandbox it queues a request like the commands above.
 
 ## /job close <id>
 

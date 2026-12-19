@@ -133,7 +133,7 @@ _request_codec() {
                 "job-new"=>[qw(member mode writes self fenced brief)],
                 spawn=>[qw(name tasks brief)], "job-send"=>["id"], "job-close"=>[qw(id as)], add=>[qw(member consent)],
                 open=>["member"], rm=>["member"], list=>[], "mail-read"=>[], msg=>[qw(to kind reply body)],
-                commit=>[qw(job message paths leave dirty shared)]
+                commit=>[qw(job message paths leave dirty shared)], task=>[qw(member body)]
             );
             my $bad="invalid group request\n";
             my $run=defined($verb) && $verb eq "job-new" && ref($f) eq "HASH" && exists $f->{route};
@@ -666,6 +666,7 @@ _request_codec() {
             elsif ($verb eq "add") { @f{qw(member consent)}=@args }
             elsif ($verb eq "rm" || $verb eq "open") { $f{member}=$args[0] }
             elsif ($verb eq "msg") { @f{qw(to kind reply body)}=@args }
+            elsif ($verb eq "task") { @f{qw(member body)}=@args }
             elsif ($verb eq "commit") {
                 # A self job commits from the head its claim records: no --accept-head.
                 %f=commit_options(@args);
@@ -1361,6 +1362,7 @@ _group_step_complete() {
         job-send:$'begun window\nfailed window'|spawn:$'begun window\nfailed window') return 0 ;;
         job-send:$'begun window\ndone window '"$detail"|spawn:$'begun window\ndone window '"$detail")
             [ -n "$detail" ] ;;
+        task:*) _group_task_steps_complete "$record" ;;
         *) return 1 ;;
     esac
 }
@@ -1465,6 +1467,15 @@ _group_request_execute() (
             [ "${#mail_args[@]}" = 4 ] || exit 1
             _vet_current_session
             _MAIL_GROUP_LITERAL=yes _mail_send "${mail_args[@]}" ;;
+        task)
+            local value
+            local -a task_args=()
+            while IFS= read -r -d '' value; do task_args+=("$value"); done \
+                < <(jq -j '.fields | (.member,.body) | .,"\u0000"' "$dir/request")
+            [ "${#task_args[@]}" = 2 ] || exit 1
+            _group_require_current
+            _vet_current_session
+            _group_task_run "${task_args[@]}" ;;
         *) exit 1 ;;
     esac
 )
@@ -1537,7 +1548,8 @@ _group_request_run() (
         local steps detail sent
         steps=$(cat "$dir/steps") && _group_step_complete "$verb" "$steps" ||
             { _group_uncertain "$id"; exit 1; }
-        if [[ "$steps" = "begun mail"* ]]; then
+        # A job-send's mail is also a line of its job's sent file.
+        if [ "$verb" = job-send ] && [[ "$steps" = "begun mail"* ]]; then
             _job_id_ok "$job" || exit 1
             detail=${steps##* }
             sent="$top/.cs/local/jobs/$job/sent"
@@ -1571,7 +1583,7 @@ _group_request_handles() {
     case "${1:-}" in
         -spawn|-request-status|-request-resume|-request-ack) return 0 ;;
         -commit-paths) shift; _group_commit_form "$@"; return ;;
-        -group) case "${2:-}" in job-new|job-close|job-send|open|list|add|rm|reconcile) return 0 ;; esac ;;
+        -group) case "${2:-}" in job-new|job-close|job-send|open|list|add|rm|reconcile|control|task) return 0 ;; esac ;;
         -msg) case "${2:-}" in log|thread) return 1 ;; *) return 0 ;; esac ;;
     esac
     return 1
