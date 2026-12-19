@@ -148,6 +148,16 @@ _request_codec() {
                     die $bad if $k eq "brief" && length(encode("UTF-8",$v))>65536;
                 }
             }
+            if ($verb eq "job-send") {
+                my $id=$f->{id};
+                die $bad unless $id =~ /\A(?!\.{1,2}\z)[A-Za-z0-9._-]{1,40}\z/;
+                my $record="$top/.cs/local/jobs/$id/job";
+                if (-e $record) {
+                    die $bad unless -f $record && !-l $record;
+                    open my $fh,"<",$record or die $bad;
+                    while (<$fh>) { die $bad if /^route: unattended$/ }
+                }
+            }
             if ($run) {
                 die $bad unless $f->{route} eq "unattended" && $f->{task} =~ /\A(?!\.)[a-zA-Z0-9._-]+\z/ &&
                     $f->{mode} eq "read" && !$f->{self} && !$f->{fenced} && !@{$f->{writes}};

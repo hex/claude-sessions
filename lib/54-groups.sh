@@ -971,6 +971,10 @@ _job_publish_fenced() (  # key, top, group, id, member, writes...
 _job_send() {  # id
     local id="${1:-}" jobdir state rc=0 folder writer wrc=0 spawn="" held="" rec key top token
     [ $# -eq 1 ] && _job_id_ok "$id" || error "Usage: cs -group job-send <id>"
+    if [ -n "${_GROUP_SUBMIT:-}${_GROUP_STEPS:-}" ] && _job_record "$_GROUP_DIR" "$id" && [ "$_JOB_ROUTE" = unattended ]; then
+        _request_error "$_GROUP_NAME" "job-send needs your approval; type: !cs -group job-send $id"
+        return 1
+    fi
     if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit job-send "$id"; return; fi
     _job_record "$_GROUP_DIR" "$id" || error "cs -group job-send: $_GROUP_NAME has no job $id"
     jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
@@ -986,6 +990,10 @@ _job_send() {  # id
     esac
     _group_has_member "$_JOB_MEMBER" || error "cs -group job-send: $_JOB_MEMBER is not a member of $_GROUP_NAME"
     folder=$(_group_member_folder "$_JOB_MEMBER") || error "cs -group job-send: $_JOB_MEMBER cannot take a job: $folder"
+    if [ "$_JOB_ROUTE" = unattended ]; then
+        _job_run_send "$id" "$jobdir" "$folder"
+        return
+    fi
     if [ "$_JOB_FENCED" = yes ]; then
         _claim_check_incomplete "$_JOB_MEMBER"
     fi
@@ -1646,3 +1654,25 @@ _job_run_close() {  # group, id, jobdir, requested outcome
     _cs_unlock "$3/run.lock"
     info "$1: job $2 closed as $result."
 }
+
+_job_run_send() (  # id, jobdir, member folder
+    local name="$_JOB_MEMBER@$_JOB_TASK" start top
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    export CLAUDE_SESSION_NAME="$_GROUP_NAME"
+    _group_consents "$_GROUP_NAME" "$_JOB_MEMBER" -unattended ||
+        error "cs -group job-send: $_JOB_MEMBER has not consented to unattended runs for $_GROUP_NAME"
+    [ "$(uname -s)" = Darwin ] || error "cs -group job-send: unattended jobs require macOS (platform $(uname -s))"
+    _cs_lock "$2/run.lock" 10 || error "cannot lock $_GROUP_NAME/$1"
+    trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
+    ! _job_closed "$2" || error "cs -group job-send: job $_GROUP_NAME/$1 is closed"
+    [ ! -s "$2/sent" ] || error "cs -group job-send: job $_GROUP_NAME/$1 was already sent"
+    top=$(git -C "$3" rev-parse --show-toplevel 2>/dev/null) && [ "$top" -ef "$3" ] &&
+        start=$(git -C "$3" rev-parse --verify HEAD 2>/dev/null) ||
+        error "cs -group job-send: $_JOB_MEMBER needs a whole repository with a commit"
+    git -C "$3" diff --quiet "$start" -- && git -C "$3" diff --cached --quiet "$start" -- ||
+        error "cs -group job-send: $_JOB_MEMBER has uncommitted tracked changes; an unattended run starts from a clean base"
+    ( run_spawn "$name" --unattended --brief "$2/brief.md" ) || exit 1
+    cs_write_atomic "$2/sent" printf '%s\tunattended\t%s\n' "$(date +%s)" "$start" ||
+        error "cs -group job-send: spawned $name but cannot write $2/sent"
+    _mail_send "$_JOB_MEMBER" --kind notify "Job $_GROUP_NAME/$1 started an unattended run in $name."
+)
