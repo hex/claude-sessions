@@ -229,6 +229,19 @@ _group_attach_args() {  # session name
     _GROUP_ATTACH_NAMED=1
 }
 
+# The physical folder git rev-parse <option> names for member folder
+# <folder>, printed with a "." after it so a line break that ends the path
+# survives the caller's $( ).
+_group_git_folder() (  # member folder, rev-parse option
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+    local p
+    cd -- "$1" && p=$(git rev-parse "$2" && echo .) || exit 1
+    p=${p%.}
+    cd -P -- "${p%$'\n'}" && p=$(pwd -P && echo .) || exit 1
+    p=${p%.}
+    printf '%s.' "${p%$'\n'}"
+) 2>/dev/null
+
 # On macOS a group's claude starts sandboxed under the launch settings cs
 # writes whole at each start in $SESSIONS_ROOT/.groups/launch/<group>/
 # (design 3.3): settings.json (_group_launch_json), and beside it launch, a
@@ -240,12 +253,13 @@ _group_attach_args() {  # session name
 # names no checkout for has none, unless a .git at or above it says git
 # could not read one, which exits. The start exits
 # when the fence guard the hooks run is missing, when the sessions root,
-# the group's folder or a cache folder holds [, ], *, ? or a line break or
+# the group's folder, a cache folder or a member's git folder holds [, ],
+# *, ? or a line break or
 # is not valid UTF-8, which the sandbox would read as a pattern or mangle,
 # when a settings tier its claude would load is refused
 # (_group_launch_admission), and when cs cannot write either file.
 _group_launch_args() {  # session name, member folders
-    local name="$1" folders="$2" guard root folder cache p f top gits="" dirs d dir nonce rules
+    local name="$1" folders="$2" guard root folder cache p f top gits="" opt d dir nonce rules
     guard="$HOOKS_DEPLOY_DIR/fence-guard.sh"
     [ -x "$guard" ] && [ ! -L "$guard" ] ||
         error "$name: cs cannot find its fence guard $guard, so its claude would start without the hook that keeps its file tools out of the group's records. Reinstall cs, then reopen."
@@ -280,14 +294,19 @@ _group_launch_args() {  # session name, member folders
         gits="$gits$top/.git"$'\n'
         # A linked worktree's .git, or a submodule's, is a file naming its
         # git folder elsewhere, so that folder and the common one a worktree
-        # shares are denied too.
-        dirs=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$f" || exit 1
-            d=$(git rev-parse --absolute-git-dir) && c=$(git rev-parse --git-common-dir) || exit 1
-            (cd -P -- "$d" && pwd -P) && (cd -P -- "$c" && pwd -P)) 2>/dev/null ) ||
-            error "$name: git cannot name the git folder of member folder $f, so cs cannot deny its claude that folder. Run git rev-parse --absolute-git-dir --git-common-dir there to see why, fix it, then reopen."
-        while IFS= read -r d; do
-            [ -z "$d" ] || [ "$d" = "$top/.git" ] || gits="$gits$d"$'\n'
-        done <<< "$dirs"
+        # shares are denied too, each read on its own so a line break in one
+        # cannot split it, and refused as the sessions root is.
+        for opt in --absolute-git-dir --git-common-dir; do
+            d=$(_group_git_folder "$f" "$opt") ||
+                error "$name: git cannot name the git folder of member folder $f, so cs cannot deny its claude that folder. Run git rev-parse --absolute-git-dir --git-common-dir there to see why, fix it, then reopen."
+            d=${d%.}
+            case "$d" in
+                *[][*?]* | *$'\n'*) error "$name: the git folder $d of member folder $f holds [, ], *, ? or a line break, which its claude's sandbox would read as a pattern. Move it to a path without them, then reopen." ;;
+            esac
+            _group_utf8_ok "$d" ||
+                error "$name: cs cannot write its claude's launch settings, as the git folder $d of member folder $f is not valid UTF-8 or jq cannot check it. Move it to a path that is, or fix jq, then reopen."
+            [ "$d" = "$top/.git" ] || gits="$gits$d"$'\n'
+        done
     done <<< "$folders"
     dir="$SESSIONS_ROOT/.groups"
     for p in "$dir" "$dir/launch" "$dir/launch/$name"; do

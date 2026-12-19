@@ -159,78 +159,78 @@ _CS_LOCAL_NAMES='
  nver o occupied off offers_worktree offset oid old
  old_age old_c old_enc old_head old_ifs old_memory_dir old_sid old_tools
  old_tree old_uuid old_verdict old_window one op open opened
- opts order org origin origin_file original original_backend orphan
- orphans os other other_top others ours out out5
- out_l out_sum outcome output outside over overwrites own
- own_key own_part own_rest owned_dir owner owns_base p pad
- pad_len padding page pair pane panes_flag panes_in_window parent
- parent_proj parents parsed part password past_frontmatter path paths
- paths_check pattern patterns payload pb pct peer peer_writes
- peers pending pending_handoff pending_ver perms_count person phys pid
- pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders plain
- plan platform pointer porcelain pos pq pre prefix
- prefix_real prefs present preserved prev prev_org previous prior
- prior_binding prior_color private probe probe_rc probe_status profile prog
- program proj proj_dir project prompt prompted prune ps_out
- pubfile public_handoff publication_lock published purge_err purge_rc qdir qualified
- query question queued quoted r r4 ra ran
- ranges raw rc rc_file read_kc readable reader reading
- readme real real_dir real_path real_pwd real_root real_target reason
- reasons rec receipt recipient_args recipient_digest recipients_dir record record_path
- recorded recorded_head records redact_keys redact_values ref references refs
- refusal refuse refused regenerable registered rel relative releases_url
- relpath rem remaining remedy remote remote_flag remote_in_window remote_mode
- remote_version remove remove_err removed repair replay reply reply_parent
- reply_thread repo repo_name request requests rerun reserve reset
- reset_epoch resolved response rest restore result results resume
- resume_flag resume_id retired review_id reviewer revocation_args rewrite rewritten
- rg rgb rgbs ro role root root_known root_p
- root_seen roots roster rot_id rotate rotations rounds route
- row rows rpath rule rules run run_file runner
- runs s said salt salt_tmp same sample samples
- saved sb scope script script_dir scrub sdir sealed
- search_files search_globs sec second secret_count secret_counts secret_indicator secret_word
- secrets secrets_json secrets_script secs section sections seed seen
- seen_names seen_vars seg segments segs selected self self_bin
- self_id sender sent sentence sep seq service service_word
- session session_color session_dir session_link session_name session_real session_reals sessions
- sessions_root set sets settings settings_file settings_lock settled sha
- sha7 shadow shadow_sha shared shell shell_config shift should_store
- shown sid sig_tmp since size sizes skill skills_dir
- skip skipped slabel slot slrc slug snap snapshot
- snapshot_dir sorted source source_backend sources space span spare
- spawn spawn_args spawn_dir spawn_kick spawner spec spelled spid
- split split_line sq src src_dev src_space src_version srclog
- srv stage staged staging stale stale_record stalls stamp
- stamped start start5 started startgone startref startw state
- state_file statements states status status_icon status_text statuses stayed
- staying stem step steps stop stops store store_real
- stored stored_names stores strip_name stripped stuck sub subbin
- subfolder submodules subrc suffix sum sums switched system
- sz t tab table tag tag_filter tags tail
- taken taken_ref taker tampered tarball target target_backend target_dir
- target_files targets task task_args task_branch task_count tasks text
- tgroup them theme thread through tid tier timeline
- timeline_branch timeline_file timeout timer tip tips_rc title tjob
- tkey tlaunch tmember tmp tmpdir to todo tok
- token token_id tokens toks tool tools top total
- tracked tracked_tree_is_ours trailers transcript transcripts transport trash_cmd trash_err
- trash_paths trashed tree tries trimmed trip trusted try
- ts tty tui_bin tui_flags tui_output typed unattended unchanged
- uncopied unpinned unpinned_files unread unreadable unresolved unruled unsigned
- untargeted until untracked untracked_count untracked_listing untrusted unusable_age up
- update_arg update_cache_dir updated upper upto url usage use_age
- used user users_copies utf8_rc uuid v v1 v2
- val value value_max valued var var_name vault vault_locked
- ver verb verdict version via via_tmux w w1
- w2 w3 w5 wait waited wakes want warn
- was weight what when where wholesale why wid
- width win window with_sig within witness witness_file wk
- woke word words wrap_w wrapper wrc writer writes
- written wt wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count
- wt_dir wt_dirty wt_json wt_listing wt_name wt_real wt_root wt_shown
- wt_task wt_them wt_top wt_untracked x xy y y1
- y2 yes zsh_completion_dirs zsh_dir
+ opt opts order org origin origin_file original original_backend
+ orphan orphans os other other_top others ours out
+ out5 out_l out_sum outcome output outside over overwrites
+ own own_key own_part own_rest owned_dir owner owns_base p
+ pad pad_len padding page pair pane panes_flag panes_in_window
+ parent parent_proj parents parsed part password past_frontmatter path
+ paths paths_check pattern patterns payload pb pct peer
+ peer_writes peers pending pending_handoff pending_ver perms_count person phys
+ pid pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders
+ plain plan platform pointer porcelain pos pq pre
+ prefix prefix_real prefs present preserved prev prev_org previous
+ prior prior_binding prior_color private probe probe_rc probe_status profile
+ prog program proj proj_dir project prompt prompted prune
+ ps_out pubfile public_handoff publication_lock published purge_err purge_rc qdir
+ qualified query question queued quoted r r4 ra
+ ran ranges raw rc rc_file read_kc readable reader
+ reading readme real real_dir real_path real_pwd real_root real_target
+ reason reasons rec receipt recipient_args recipient_digest recipients_dir record
+ record_path recorded recorded_head records redact_keys redact_values ref references
+ refs refusal refuse refused regenerable registered rel relative
+ releases_url relpath rem remaining remedy remote remote_flag remote_in_window
+ remote_mode remote_version remove remove_err removed repair replay reply
+ reply_parent reply_thread repo repo_name request requests rerun reserve
+ reset reset_epoch resolved response rest restore result results
+ resume resume_flag resume_id retired review_id reviewer revocation_args rewrite
+ rewritten rg rgb rgbs ro role root root_known
+ root_p root_seen roots roster rot_id rotate rotations rounds
+ route row rows rpath rule rules run run_file
+ runner runs s said salt salt_tmp same sample
+ samples saved sb scope script script_dir scrub sdir
+ sealed search_files search_globs sec second secret_count secret_counts secret_indicator
+ secret_word secrets secrets_json secrets_script secs section sections seed
+ seen seen_names seen_vars seg segments segs selected self
+ self_bin self_id sender sent sentence sep seq service
+ service_word session session_color session_dir session_link session_name session_real session_reals
+ sessions sessions_root set sets settings settings_file settings_lock settled
+ sha sha7 shadow shadow_sha shared shell shell_config shift
+ should_store shown sid sig_tmp since size sizes skill
+ skills_dir skip skipped slabel slot slrc slug snap
+ snapshot snapshot_dir sorted source source_backend sources space span
+ spare spawn spawn_args spawn_dir spawn_kick spawner spec spelled
+ spid split split_line sq src src_dev src_space src_version
+ srclog srv stage staged staging stale stale_record stalls
+ stamp stamped start start5 started startgone startref startw
+ state state_file statements states status status_icon status_text statuses
+ stayed staying stem step steps stop stops store
+ store_real stored stored_names stores strip_name stripped stuck sub
+ subbin subfolder submodules subrc suffix sum sums switched
+ system sz t tab table tag tag_filter tags
+ tail taken taken_ref taker tampered tarball target target_backend
+ target_dir target_files targets task task_args task_branch task_count tasks
+ text tgroup them theme thread through tid tier
+ timeline timeline_branch timeline_file timeout timer tip tips_rc title
+ tjob tkey tlaunch tmember tmp tmpdir to todo
+ tok token token_id tokens toks tool tools top
+ total tracked tracked_tree_is_ours trailers transcript transcripts transport trash_cmd
+ trash_err trash_paths trashed tree tries trimmed trip trusted
+ try ts tty tui_bin tui_flags tui_output typed unattended
+ unchanged uncopied unpinned unpinned_files unread unreadable unresolved unruled
+ unsigned untargeted until untracked untracked_count untracked_listing untrusted unusable_age
+ up update_arg update_cache_dir updated upper upto url usage
+ use_age used user users_copies utf8_rc uuid v v1
+ v2 val value value_max valued var var_name vault
+ vault_locked ver verb verdict version via via_tmux w
+ w1 w2 w3 w5 wait waited wakes want
+ warn was weight what when where wholesale why
+ wid width win window with_sig within witness witness_file
+ wk woke word words wrap_w wrapper wrc writer
+ writes written wt wt_base wt_base_dir wt_base_name wt_branch wt_common
+ wt_count wt_dir wt_dirty wt_json wt_listing wt_name wt_real wt_root
+ wt_shown wt_task wt_them wt_top wt_untracked x xy y
+ y1 y2 yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -22738,6 +22738,19 @@ _group_attach_args() {  # session name
     _GROUP_ATTACH_NAMED=1
 }
 
+# The physical folder git rev-parse <option> names for member folder
+# <folder>, printed with a "." after it so a line break that ends the path
+# survives the caller's $( ).
+_group_git_folder() (  # member folder, rev-parse option
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+    local p
+    cd -- "$1" && p=$(git rev-parse "$2" && echo .) || exit 1
+    p=${p%.}
+    cd -P -- "${p%$'\n'}" && p=$(pwd -P && echo .) || exit 1
+    p=${p%.}
+    printf '%s.' "${p%$'\n'}"
+) 2>/dev/null
+
 # On macOS a group's claude starts sandboxed under the launch settings cs
 # writes whole at each start in $SESSIONS_ROOT/.groups/launch/<group>/
 # (design 3.3): settings.json (_group_launch_json), and beside it launch, a
@@ -22749,12 +22762,13 @@ _group_attach_args() {  # session name
 # names no checkout for has none, unless a .git at or above it says git
 # could not read one, which exits. The start exits
 # when the fence guard the hooks run is missing, when the sessions root,
-# the group's folder or a cache folder holds [, ], *, ? or a line break or
+# the group's folder, a cache folder or a member's git folder holds [, ],
+# *, ? or a line break or
 # is not valid UTF-8, which the sandbox would read as a pattern or mangle,
 # when a settings tier its claude would load is refused
 # (_group_launch_admission), and when cs cannot write either file.
 _group_launch_args() {  # session name, member folders
-    local name="$1" folders="$2" guard root folder cache p f top gits="" dirs d dir nonce rules
+    local name="$1" folders="$2" guard root folder cache p f top gits="" opt d dir nonce rules
     guard="$HOOKS_DEPLOY_DIR/fence-guard.sh"
     [ -x "$guard" ] && [ ! -L "$guard" ] ||
         error "$name: cs cannot find its fence guard $guard, so its claude would start without the hook that keeps its file tools out of the group's records. Reinstall cs, then reopen."
@@ -22789,14 +22803,19 @@ _group_launch_args() {  # session name, member folders
         gits="$gits$top/.git"$'\n'
         # A linked worktree's .git, or a submodule's, is a file naming its
         # git folder elsewhere, so that folder and the common one a worktree
-        # shares are denied too.
-        dirs=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$f" || exit 1
-            d=$(git rev-parse --absolute-git-dir) && c=$(git rev-parse --git-common-dir) || exit 1
-            (cd -P -- "$d" && pwd -P) && (cd -P -- "$c" && pwd -P)) 2>/dev/null ) ||
-            error "$name: git cannot name the git folder of member folder $f, so cs cannot deny its claude that folder. Run git rev-parse --absolute-git-dir --git-common-dir there to see why, fix it, then reopen."
-        while IFS= read -r d; do
-            [ -z "$d" ] || [ "$d" = "$top/.git" ] || gits="$gits$d"$'\n'
-        done <<< "$dirs"
+        # shares are denied too, each read on its own so a line break in one
+        # cannot split it, and refused as the sessions root is.
+        for opt in --absolute-git-dir --git-common-dir; do
+            d=$(_group_git_folder "$f" "$opt") ||
+                error "$name: git cannot name the git folder of member folder $f, so cs cannot deny its claude that folder. Run git rev-parse --absolute-git-dir --git-common-dir there to see why, fix it, then reopen."
+            d=${d%.}
+            case "$d" in
+                *[][*?]* | *$'\n'*) error "$name: the git folder $d of member folder $f holds [, ], *, ? or a line break, which its claude's sandbox would read as a pattern. Move it to a path without them, then reopen." ;;
+            esac
+            _group_utf8_ok "$d" ||
+                error "$name: cs cannot write its claude's launch settings, as the git folder $d of member folder $f is not valid UTF-8 or jq cannot check it. Move it to a path that is, or fix jq, then reopen."
+            [ "$d" = "$top/.git" ] || gits="$gits$d"$'\n'
+        done
     done <<< "$folders"
     dir="$SESSIONS_ROOT/.groups"
     for p in "$dir" "$dir/launch" "$dir/launch/$name"; do
