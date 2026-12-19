@@ -3074,10 +3074,11 @@ test_job_send_again_replaces_its_own_seed_and_a_failed_spawn_releases_its_claim(
 }
 
 # A spawn that fails once its seed is staged (a tmux that opens no window)
-# leaves its attempt in sent, with the seed's token, and releases the claim
-# the call published: the job is sent and not taken. The send again the
-# error names takes that seed back by its token and spawns once more, and
-# the window of that spawn takes the job (architecture 4.3, 4.6).
+# leaves its attempt in sent, with the seed's token, takes that seed back
+# by its token, and releases the claim the call published: the job is sent
+# and not taken. The send again the error names stages a seed of its own
+# and spawns once more, and the window of that spawn takes the job
+# (architecture 4.3, 4.6).
 test_job_send_again_follows_a_spawn_that_failed_after_staging_its_seed() {
     local id game seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tab=$'\t' tok1 tok2 out rc=0
     _studio_with_consenting_game || return 1

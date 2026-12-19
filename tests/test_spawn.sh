@@ -33,7 +33,7 @@ setup() {
 #   set-option   -> records @cs_managed into $FAKE_TMUX_DIR/managed
 #   show-option  -> prints contents of $FAKE_TMUX_DIR/managed (if any)
 #   list-windows -> prints lines of $FAKE_TMUX_DIR/windows (if any)
-#   new-window   -> with -P prints @7
+#   new-window   -> fails if $FAKE_TMUX_DIR/full exists; with -P prints @7
 printf '%s\n' "$*" >> "$FAKE_TMUX_DIR/log"
 case "$1" in
     has-session)  [ -f "$FAKE_TMUX_DIR/session-exists" ]; exit $? ;;

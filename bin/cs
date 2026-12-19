@@ -21682,7 +21682,9 @@ _group_member_pane_command() {  # member
 }
 
 # A detached window can still have room in its other panes when the
-# target has become too short. Redistribute that space and try once more.
+# target has become too short. Redistribute that space and try once more,
+# except inside a request after a split tmux died on (a signal): that split
+# may already have made its pane.
 _group_split_member() {  # target, folder, member
     local target="$1" reason rc
     set -- -d -t "$1" -c "$2" "$(_group_member_pane_command "$3")"

@@ -1296,8 +1296,6 @@ _as_receiver() {
     _receiver_env "$CS_BIN" "$@"
 }
 
-# Reading moves what it printed from new/ to cur/ (spec test 3): a second read
-# reports nothing unread, and the read messages survive as history in cur/.
 _read_mail_field() {
     local out rc=0
     local first
@@ -1317,6 +1315,8 @@ run_test test_read_out_of_range_time
 run_test test_read_numeric_kind
 run_test test_read_object_body
 
+# Reading moves what it printed from new/ to cur/ (spec test 3): a second read
+# reports nothing unread, and the read messages survive as history in cur/.
 test_read_prints_unread_then_moves_to_cur() {
     "$CS_BIN" -msg receiver "first" >/dev/null 2>&1
     "$CS_BIN" -msg receiver "second" >/dev/null 2>&1
