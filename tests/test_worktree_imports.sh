@@ -1665,14 +1665,17 @@ test_import_offer_yes_is_taken_back_when_the_create_is_interrupted() {
     printf '300000\t/%s/Big\n' "$name" >> "$TEST_TMPDIR/du.sizes"
     printf '#!/bin/sh\necho reached > "%s"\nexec cat "%s"\n' "$ready" "$block" > "$base_dir/.git/hooks/post-checkout" \
         && chmod +x "$base_dir/.git/hooks/post-checkout" && printf 'y\n' > "$TEST_TMPDIR/answers" || return 1
-    # Job control gives cs a process group of its own to interrupt, and an
-    # INT it does not start out ignoring. The hook's word is read through a
+    # Job control gives cs a process group of its own to interrupt. perl
+    # puts INT back to its default before it runs cs: run_all.sh starts each
+    # suite in the background, where INT is ignored, and bash cannot trap a
+    # signal it started out ignoring. The hook's word is read through a
     # descriptor open both ways, so neither end waits on the other, for a
     # minute at most.
     status=$(
         set -m
         exec 9<> "$ready"
-        PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" < "$TEST_TMPDIR/answers" > "$TEST_TMPDIR/signal.out" 2>&1 &
+        PATH="$bin:$PATH" CS_ASSUME_TTY=1 perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV or exit 127' -- "$CS_BIN" "$name@task1" \
+            < "$TEST_TMPDIR/answers" > "$TEST_TMPDIR/signal.out" 2>&1 &
         if ! IFS= read -r -t 60 -u 9 output; then
             kill -TERM -- "-$!" 2> /dev/null
             wait "$!" 2> /dev/null
