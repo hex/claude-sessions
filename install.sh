@@ -1774,7 +1774,7 @@ CS_PAYLOAD_SHA256=(
     "6c76a609a0f2500b88cd1db921a6458a8a714ad1e1cf0c12e1984bc828ef6513  skills/finish/SKILL.md"
     "582cfc190e91481e329e224f8b0a5bb68cb07cd6c84055502c876302478d80a3  skills/feature/SKILL.md"
     "013b16542601dae0f7c56a3e0bce99b8348c2a7a3bd1f10a28f67727e61eee5d  skills/unattended/SKILL.md"
-    "1744e8479e1dda0207039c8298f79136d8a9293d477f5134f72f92a8b43bef4e  skills/group/SKILL.md"
+    "b6ac904b120099716d0a93af5b198e8979a18dbca2d65bd441f762cfe78b7bcd  skills/group/SKILL.md"
     "d40bbfe7f775c14b4834a8fcf7279f7758a378a891d45acffd04d53f3aacf69d  skills/job/SKILL.md"
     "470bbdd41fe312195f002bd68ef833b299c0bc2eae8ccb9f6891bfaac07c58c9  skills/write-as-me/SKILL.md"
     "4f6dbff9af43bca68a8ef3db83051f2e08947b76002bd8000cbb7ab59ef1e986  skills/session-history/SKILL.md"
