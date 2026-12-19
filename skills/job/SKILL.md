@@ -115,3 +115,22 @@ settle it.
 
 Closing writes the outcome, then releases the member's checkout. The
 member's own files and commits stay as they are.
+
+## Unattended member jobs
+
+On macOS, use a whole-repository member with a clean tracked tree. The user
+types both approval commands themselves. Never queue either command.
+
+1. At enrollment the user types `!cs -group add <m> --consent yes --unattended yes`.
+   Unattended consent defaults to no and is separate from ordinary spawn consent.
+2. Run `cs -group job-new --unattended --member <m> --task <t> --brief <f>`.
+   Use an unattended brief. Omit mode, write paths, self and fenced flags.
+3. Give the user the job id so they can type `!cs -group job-send <id>`.
+   The job starts `new`, becomes `sent` when staged and `taken` once the run
+   has a state. The member gets a notification. Work happens on `cs/<t>`.
+4. Close with `cs -group job-close <id> --as done|failed|abandoned`.
+   Failed and abandoned always close, even after a worker gives up. For done,
+   wait while a worker holds a running or verifying run. A parked run closes
+   as failed with its recorded reason. Otherwise done becomes `done-unverified`
+   until /finish. If the run folder is gone, done requires kept facts matching
+   the recorded start. An outcome makes the job `closed`.
