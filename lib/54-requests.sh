@@ -1571,7 +1571,7 @@ _group_request_handles() {
     case "${1:-}" in
         -spawn|-request-status|-request-resume|-request-ack) return 0 ;;
         -commit-paths) shift; _group_commit_form "$@"; return ;;
-        -group) case "${2:-}" in job-new|job-close|job-send|open|list|add|rm|reconcile) return 0 ;; esac ;;
+        -group) case "${2:-}" in job-new|job-close|job-send|open|list|add|rm|reconcile|control) return 0 ;; esac ;;
         -msg) case "${2:-}" in log|thread) return 1 ;; *) return 0 ;; esac ;;
     esac
     return 1

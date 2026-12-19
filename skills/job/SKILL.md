@@ -104,6 +104,12 @@ the member's claude, `running` when it runs with another state or none, or
 A worker reports with result mail whose body starts with `<id>:`. Run
 `cs -msg log` and show, beside each job, the last such mail.
 
+## A note for a member
+
+To leave a member a note, send it text mail:
+`cs -msg <member> -k text "<note>"`. The member reads it as mail from this
+group. In the sandbox it queues a request like the commands above.
+
 ## /job close <id>
 
 Run `cs -group job-close <id> --as done|failed|abandoned` and relay what

@@ -59,6 +59,7 @@ _group_link_only_why_open() {  # name
 # cs -group job-send <id>
 # cs -group job-close <id> --as done|failed|abandoned
 # cs -group open <member>      splits a pane for <member> off the group's pane
+# cs -group control <member> yes|no   the member's user gives the group control, or takes it back
 # Hidden: the user-only /group skill and the /job skill run it inside the
 # group's session.
 run_group() {
@@ -74,7 +75,8 @@ run_group() {
         job-close) _group_require_current jobs; _job_close_verb "$@" ;;
         reconcile) _group_require_current; _group_reconcile "$@" ;;
         open) _group_require_current; _group_open_pane "$@" ;;
-        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned | open <member>" ;;
+        control) _group_require_current; _group_control "$@" ;;
+        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned | open <member> | control <member> yes|no" ;;
     esac
 }
 
@@ -422,6 +424,8 @@ _group_add() {  # member --consent yes|no [--unattended yes|no]
         action=add
     fi
     _group_rewrite "$action" "$run_file" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $run_file"; }
+    # An add starts with no control (_group_control), whatever line a missed delete left.
+    _group_rewrite rm "$SESSIONS_ROOT/.groups/control/$_GROUP_NAME" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $SESSIONS_ROOT/.groups/control/$_GROUP_NAME"; }
     if [ "$consent" = yes ]; then
         _group_rewrite add "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $consent_file"; }
     else
@@ -511,9 +515,11 @@ _group_abandon_jobs() {  # name
 }
 
 # Removes the consent file of group <group> once cs -rm removed it, so a
-# session given its name later is spawned by no member's word.
+# session given its name later is spawned by no member's word. Its control
+# file goes too, so that session is given no member's control either.
 _group_forget() {  # group
     rm -f -- "$SESSIONS_ROOT/.groups/consent-unattended/$1" || error "cs -rm: cannot remove $SESSIONS_ROOT/.groups/consent-unattended/$1"
+    rm -f -- "$SESSIONS_ROOT/.groups/control/$1" || error "cs -rm: cannot remove $SESSIONS_ROOT/.groups/control/$1"
     rm -f -- "$SESSIONS_ROOT/.groups/consent/$1" \
         || error "cs -rm removed $1, but not its consent file $SESSIONS_ROOT/.groups/consent/$1; delete it by hand"
 }
@@ -558,6 +564,7 @@ _group_rm() {  # member
     fi
     local run_file="$SESSIONS_ROOT/.groups/consent-unattended/$_GROUP_NAME"
     _group_rewrite rm "$run_file" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $run_file"; }
+    _group_rewrite rm "$SESSIONS_ROOT/.groups/control/$_GROUP_NAME" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $SESSIONS_ROOT/.groups/control/$_GROUP_NAME"; }
     _group_rewrite rm "$roster" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $roster"; }
     _group_rewrite rm "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $consent_file"; }
     _cs_unlock "$lock"
