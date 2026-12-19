@@ -3087,7 +3087,8 @@ test_job_send_again_follows_a_spawn_that_failed_after_staging_its_seed() {
     cat > "$TEST_TMPDIR/tmux-no-window" << 'FAKE'
 #!/usr/bin/env bash
 case "$1" in
-    has-session | new-session | new-window) exit 1 ;;
+    has-session | new-session) exit 1 ;;
+    new-window) head -1 "$CS_SESSIONS_ROOT/.spawn/game.seed" > "$FAKE_TMUX_DIR/attempt"; exit 1 ;;
 esac
 exit 0
 FAKE
@@ -3107,8 +3108,9 @@ FAKE
     assert_eq "1" "$rc" "a send whose window does not open exits 1: $out" || return 1
     assert_eq "$(printf 'Error: tmux new-window failed for game\nError: cs -group job-send: the spawn of game failed; job %s is not taken, and job-send %s sends it again' "$id" "$id")" \
         "$out" "it says the job is not taken and how to send it again" || return 1
-    assert_eq "studio${tab}$id" "$(sed -n 2p "$seed")" "the failed spawn left its seed staged" || return 1
-    tok1=$(sed -n 1p "$seed")
+    assert_not_exists "$seed" "failed job spawn retires its seed" || return 1
+    tok1=$(cat "$FAKE_TMUX_DIR/attempt") || return 1
+    [ -n "$tok1" ] || return 1
     assert_eq "spawn${tab}$tok1" "$(cut -f 2,3 "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent")" "sent holds the attempt and its seed's token" || return 1
     assert_not_exists "$(_claim_dir "$game")" "the claim the send published is released" || return 1
     assert_eq "$(printf '%s\037game\037sent\037spawn\037-' "$id")" "$(_in_group studio jobs --porcelain)" "the job is sent, by spawn, and not taken" || return 1
@@ -4798,7 +4800,7 @@ test_group_spawn_window_replay() { _replay_finished_effect spawn; }
 test_group_open_pane_replay() { _replay_finished_effect open; }
 
 _failed_tmux_request() (
-    local step=window call=new-window count=1 expected out
+    local step=window call=new-window count=1 expected out working="$CS_TMUX_BIN"
     if [ "$1" = job-send ]; then
         _send_fixture window || return 1
         _in_group studio job-send "$send_id" >/dev/null || return 1
@@ -4833,6 +4835,7 @@ Error: tmux new-window failed for game@t"
             local rc=0
             _drain >/dev/null || rc=$?
             assert_eq 143 "$rc" "$1 preserves tmux signal" || return 1
+            if [ "$1" = spawn ]; then assert_file_exists "$CS_SESSIONS_ROOT/.spawn/game@t.seed" "keep uncertain seed" || return 1; fi
             assert_eq "begun $step" "$(cat "$journal/$op/steps")" "$1 stays uncertain" || return 1
             _group_refusal "uncertain operation $op requires review; type: !cs -group reconcile $op" _drain || return 1
             assert_not_exists "$journal/$op/receipt" "$1 no signal receipt" || return 1
@@ -4850,7 +4853,15 @@ Error: tmux new-window failed for game@t"
     assert_eq "$(printf '%s\n' "$expected" | jq -Rs .)" "$(jq -c .diagnostic <<< "$out")" "$1 diagnostic" || return 1
     assert_eq "begun $step"$'\n'"failed $step" "$(cat "$journal/$op/steps")" "$1 failed step" || return 1
     assert_eq "$out" "$(_drain)" "$1 same receipt" || return 1
-    assert_eq "$count" "$(grep -c "^$call " "$FAKE_TMUX_DIR/log")" "$1 no retry on drain"
+    assert_eq "$count" "$(grep -c "^$call " "$FAKE_TMUX_DIR/log")" "$1 no retry on drain" || return 1
+    if [ "$1" = spawn ]; then
+        assert_not_exists "$CS_SESSIONS_ROOT/.spawn/game@t.seed" "failed request retires its seed" || return 1
+        if [ -z "${2:-}" ]; then
+            "$CS_BIN" -request-ack "$op" >/dev/null && _drain || return 1
+            CS_TMUX_BIN="$working"
+            _coordinator_submit 2 "$CS_BIN" -spawn game@t --task one || return 1
+        fi
+    fi
 )
 test_group_spawn_signal() { _failed_tmux_request spawn signal; }
 test_group_send_signal() { _failed_tmux_request job-send signal; }
