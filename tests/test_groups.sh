@@ -3907,6 +3907,31 @@ run_test test_group_list_finds_a_members_record_under_its_claude_name
 run_test test_a_member_left_out_is_named_once_when_the_resume_fails
 run_test test_a_mac_group_starts_under_its_launch_settings
 run_test test_a_mac_root_group_denies_its_own_git_once
+
+# A member whose .git is a file naming its git folder elsewhere, a linked
+# worktree or a folder git init --separate-git-dir made (as a submodule's
+# is), has its launch settings deny that git folder, and the common one a
+# worktree shares, as well as the file.
+test_a_mac_group_denies_the_git_folders_a_member_git_file_names() (
+    local R="$CS_SESSIONS_ROOT" out want
+    _on_a_mac || return 1
+    create_test_session studio > /dev/null || return 1
+    create_test_session_with_git base > /dev/null || return 1
+    git -C "$R/base" worktree add -q -b game "$R/game" > /dev/null 2>&1 || { echo "  FAIL: cannot add the worktree game"; return 1; }
+    mkdir -p "$R/game/.cs/local" "$R/studio/art/.cs/local" "$TEST_TMPDIR/gitdirs" || return 1
+    git init -q --separate-git-dir "$TEST_TMPDIR/gitdirs/art" "$R/studio/art" || { echo "  FAIL: cannot make art's git folder"; return 1; }
+    printf '# Session\n' > "$R/game/CLAUDE.md" && printf '# Session\n' > "$R/studio/art/CLAUDE.md" &&
+        ln -s "$R/studio/art" "$R/art" || return 1
+    _in_group studio add game --consent no > /dev/null || return 1
+    _in_group studio add art --consent no > /dev/null || return 1
+    out=$("$CS_BIN" studio < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    want=$(jq -cn --arg R "$R" --arg T "$TEST_TMPDIR" \
+        '[$R+"/game/.git", $R+"/base/.git/worktrees/game", $R+"/base/.git", $R+"/studio/art/.git", $T+"/gitdirs/art"]')
+    assert_eq "$want" "$(jq -c '[.sandbox.filesystem.denyWrite[] | select(test("/[.]git$|/[.]git/|/gitdirs/"))]' "$R/.groups/launch/studio/settings.json")" \
+        "each member's .git file, its git folder and the common one are denied" || return 1
+)
+
+run_test test_a_mac_group_denies_the_git_folders_a_member_git_file_names
 run_test test_a_mac_group_start_refuses_a_member_git_cannot_place
 run_test test_a_linux_group_starts_with_its_deny_rules_only
 run_test test_a_mac_group_start_refuses_a_tier_that_widens_its_sandbox
