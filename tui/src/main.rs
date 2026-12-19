@@ -10,6 +10,7 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::Terminal;
 
 mod app;
+mod checkouts;
 mod session;
 mod theme;
 mod ui;

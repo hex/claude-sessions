@@ -186,6 +186,10 @@ pub struct SessionPreview {
     pub memory_entries: Vec<String>,
     /// "<author> (<n>)" lines from git history over .cs/memory, most active first.
     pub contributors: Vec<String>,
+    /// The checkout an adopted subfolder session lives in: the nearest folder
+    /// above it that holds a `.git` entry, for a session cs adopted with
+    /// `git_bookkeeping: exclude`; `None` for any other session.
+    pub subfolder_of: Option<PathBuf>,
 }
 
 /// The first non-empty line under `## Objective` in a session README. Both the
@@ -254,6 +258,7 @@ pub fn load_preview(session_dir: &Path) -> SessionPreview {
         discoveries,
         memory_entries,
         contributors,
+        subfolder_of: None,
     }
 }
 

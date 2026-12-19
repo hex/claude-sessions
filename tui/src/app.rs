@@ -6956,6 +6956,7 @@ mod tests {
                 discoveries: Vec::new(),
                 memory_entries: Vec::new(),
                 contributors: Vec::new(),
+                subfolder_of: None,
             },
         );
         app.handle_key(KeyEvent::from(KeyCode::Char('p')));
@@ -7011,6 +7012,7 @@ mod tests {
                 discoveries: Vec::new(),
                 memory_entries: Vec::new(),
                 contributors: Vec::new(),
+                subfolder_of: None,
             },
         );
         app.request_preview();
@@ -7996,6 +7998,7 @@ mod tests {
                 discoveries: vec!["archived heading".into()],
                 memory_entries: Vec::new(),
                 contributors: Vec::new(),
+                subfolder_of: None,
             },
         );
         app.handle_key(KeyEvent::from(KeyCode::Char('R')));
@@ -8051,6 +8054,7 @@ mod tests {
                     discoveries: vec!["archived heading".into()],
                     memory_entries: Vec::new(),
                     contributors: Vec::new(),
+                    subfolder_of: None,
                 },
             ))
             .unwrap();

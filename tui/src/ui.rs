@@ -2463,6 +2463,7 @@ mod tests {
                 discoveries: Vec::new(),
                 memory_entries: Vec::new(),
                 contributors: Vec::new(),
+                subfolder_of: None,
             },
         );
         app
