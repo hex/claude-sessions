@@ -22,6 +22,10 @@ setup() {
     TEST_TMPDIR="$(cd "$TEST_TMPDIR" && pwd -P)"
     export HOME="$TEST_TMPDIR/home"
     mkdir -p "$HOME"
+    # A macOS group start writes this checkout's fence guard into its launch
+    # settings and admits the managed settings tiers, which live under HOME.
+    CS_HOOKS_DIR=$(cd "$SCRIPT_DIR/../hooks" && pwd -P) || return 1
+    export CS_HOOKS_DIR CS_CLAUDE_MANAGED_DIR="$HOME/managed" CS_CLAUDE_MANAGED_PREFS_DIR="$HOME/prefs"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
     mkdir -p "$CS_SESSIONS_ROOT"
     export GIT_CEILING_DIRECTORIES="$TEST_TMPDIR"
