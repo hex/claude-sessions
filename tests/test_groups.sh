@@ -4201,6 +4201,14 @@ test_group_lookup_bad_id() (
     _lookup_refusal nope "nope is not an operation id" &&
         _lookup_refusal $'no\npe\t' "no?pe? is not an operation id"
 )
+test_group_lookup_linked_receipt() (
+    _coordinator && mkdir -p "$journal/$op" || return 1
+    jq -cn --arg op "$op" '{operation:$op,state:"completed"}' > "$TEST_TMPDIR/notes"
+    ln -s "$TEST_TMPDIR/notes" "$journal/$op/receipt" || return 1
+    _lookup_refusal "$op" "cannot verify receipt for $op"
+)
+run_test test_group_lookup_linked_receipt
+
 test_group_lookup_invalid_receipt() (
     _coordinator && mkdir -p "$journal/$op" || return 1
     echo '{}' > "$journal/$op/receipt"
@@ -4652,6 +4660,24 @@ _group_unusable_thread() (
     assert_eq "" "$(ls -A "$mail/new")" "no stuck mail" || return 1
     assert_file_exists "$mail/cur/$(basename "$file")" "mail retired"
 )
+test_group_thread_40() (
+    _coordinator && _mail_studio "$(printf '%09000d' 0)" || return 1
+    local thread=0123456789012345678901234567890123456789 file
+    for file in "$CLAUDE_SESSION_META_DIR/local/mail/new/"*.json; do
+        jq -c --arg thread "$thread" '.thread=$thread' "$file" > "$TEST_TMPDIR/message" &&
+            mv "$TEST_TMPDIR/message" "$file" || return 1
+    done
+    _coordinator_submit 1 "$CS_BIN" -msg || return 1
+    assert_eq true "$(jq --arg t "$thread" '.output | endswith("read it with cs -msg thread " + $t + "\n")' "$journal/$op/receipt")" "40-character thread"
+)
+test_group_thread_41() { _group_unusable_thread '.thread="01234567890123456789012345678901234567890"' "41 characters"; }
+test_group_thread_empty() { _group_unusable_thread '.thread=""' "empty thread"; }
+test_group_thread_newline() { _group_unusable_thread '.thread="abc\n"' "trailing newline"; }
+run_test test_group_thread_40
+run_test test_group_thread_41
+run_test test_group_thread_empty
+run_test test_group_thread_newline
+
 test_group_unsafe_thread() { _group_unusable_thread '.thread="x; touch /tmp/p #"' "unsafe thread"; }
 test_group_missing_thread() { _group_unusable_thread 'del(.thread)' "missing thread"; }
 run_test test_group_unsafe_thread
@@ -4863,7 +4889,13 @@ Error: tmux new-window failed for game@t"
             assert_eq "$expected" "$(cat "$journal/$op/err")" "diagnostic before failure record" || return 1
             _check_uncertain
             return ;;
-        after) _check_stop "after failed $step" || return 1 ;;
+        after)
+            _check_stop "after failed $step" || return 1
+            # The stop precedes job-send's own explanation of the failed spawn.
+            if [ "$1" = job-send ]; then
+                expected="no space for new window
+Error: tmux new-window failed for game"
+            fi ;;
     esac
     out=$(_drain) || { echo "  FAIL: $1 failure needs a receipt"; return 1; }
     assert_eq 1 "$(jq -r .exit <<< "$out")" "$1 failure exit" || return 1
@@ -4890,6 +4922,11 @@ run_test test_group_open_signal
 test_group_open_failure() { _failed_tmux_request open; }
 test_group_spawn_failure() { _failed_tmux_request spawn; }
 test_group_send_failure() { _failed_tmux_request job-send; }
+test_group_spawn_failure_replay() { _failed_tmux_request spawn after; }
+test_group_send_failure_replay() { _failed_tmux_request job-send after; }
+run_test test_group_spawn_failure_replay
+run_test test_group_send_failure_replay
+
 test_group_pane_failure_replay() { _failed_tmux_request open after; }
 test_group_pane_failure_interrupted() { _failed_tmux_request open before; }
 run_test test_group_open_failure
