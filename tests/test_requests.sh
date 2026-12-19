@@ -243,11 +243,29 @@ test_request_report_refused() (
     assert_eq queued "$(_report_cli studio -k result "paint: again" 2>&1)" "the next report queues" || return 1
 )
 
+# A fenced worker reads its mail log and a thread as any session does: the
+# text every session starts with tells it to check cs -msg log.
+test_request_worker_reads_its_mail() (
+    _worker_fixture || return 1
+    local out rc=0
+    mkdir -p "$top/.cs/local/mail/new" "$top/.cs/local/mail/cur" "$top/.cs/local/mail/tmp" || return 1
+    printf '%s\n' '{"id":"1-1-1","ts":0,"thread":"t1","in_reply_to":null,"to":"game","from":"studio","actor":"a","kind":"text","body":"paint the sky"}' \
+        > "$top/.cs/local/mail/new/0000000000-1-1-1.json" || return 1
+    out=$(TZ=UTC CLAUDE_SESSION_META_DIR="$top/.cs" "$BASH" "$CS_BIN" -msg log 2>&1) || rc=$?
+    assert_eq 0 "$rc" "the worker reads its mail log ($out)" || return 1
+    assert_eq "00:00  <- studio  [text]  (t1)  paint the sky" "$out" "the log lists the mail" || return 1
+    out=$(TZ=UTC CLAUDE_SESSION_META_DIR="$top/.cs" "$BASH" "$CS_BIN" -msg thread t1 2>&1) || rc=$?
+    assert_eq 0 "$rc" "the worker reads a thread ($out)" || return 1
+    assert_eq "00:00  <- studio  [text]  (t1)  paint the sky" "$out" "the thread lists the mail" || return 1
+    assert_eq "0000000000-1-1-1.json" "$(ls -A "$top/.cs/local/mail/new")$(ls -A "$top/.cs/local/mail/cur")" "reading moves no mail" || return 1
+)
+
 run_test test_request_report
 run_test test_request_report_interrupt
 run_test test_request_report_literal
 run_test test_request_report_invalid
 run_test test_request_report_refused
+run_test test_request_worker_reads_its_mail
 
 # A test that runs macOS's sandbox-exec skips (77) on a host without it. The
 # guard runs in the test's { } wrapper, outside its ( ) body: run_test reads
