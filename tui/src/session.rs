@@ -252,13 +252,22 @@ pub fn load_preview(session_dir: &Path) -> SessionPreview {
 
     let contributors = load_contributors(session_dir);
 
+    // An adopted subfolder's checkout, from cs's own adoption record and a
+    // stat-only walk: never git, which would label every plain session under
+    // a sessions root inside a repository.
+    let subfolder_of = if local_state_value(session_dir, b"git_bookkeeping:").as_deref() == Some("exclude") {
+        containing_checkout(session_dir).ok().flatten().filter(|top| !same_file(top, session_dir))
+    } else {
+        None
+    };
+
     SessionPreview {
         objective,
         last_discovery,
         discoveries,
         memory_entries,
         contributors,
-        subfolder_of: None,
+        subfolder_of,
     }
 }
 
@@ -1497,6 +1506,20 @@ fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u
     Ok(None)
 }
 
+/// The nearest folder at or above `path`, resolved through links, that
+/// holds a `.git` entry; `Ok(None)` when none does. Stats only: no git runs.
+fn containing_checkout(path: &Path) -> std::io::Result<Option<PathBuf>> {
+    let physical = path.canonicalize()?;
+    for dir in physical.ancestors() {
+        match dir.join(".git").symlink_metadata() {
+            Ok(_) => return Ok(Some(dir.to_path_buf())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(None)
+}
+
 // No exclude file is opened here. Even an unreadable checkout only
 // changes the notice returned after unlinking the session.
 fn exclude_removal_note(path: &Path, name: &str) -> std::io::Result<Option<RemovalNote>> {
@@ -1512,18 +1535,10 @@ fn exclude_removal_note(path: &Path, name: &str) -> std::io::Result<Option<Remov
         return Ok(None);
     }
     let physical = path.canonicalize()?;
-    let mut ancestors = physical.ancestors();
-    loop {
-        let Some(dir) = ancestors.next() else {
-            return Ok(Some(RemovalNote::LeftBehind(format!(
-                "Git exclude rules were not checked because no repository contains {name}."
-            ))));
-        };
-        match dir.join(".git").symlink_metadata() {
-            Ok(_) => break,
-            Err(e) if e.kind() == ErrorKind::NotFound => continue,
-            Err(e) => return Err(e),
-        }
+    if containing_checkout(&physical)?.is_none() {
+        return Ok(Some(RemovalNote::LeftBehind(format!(
+            "Git exclude rules were not checked because no repository contains {name}."
+        ))));
     }
     let git = |args: &[&str]| -> std::io::Result<Vec<u8>> {
         // Match _cs_git_at so inherited Git settings cannot redirect the report.
@@ -1587,7 +1602,9 @@ fn exclude_removal_note(path: &Path, name: &str) -> std::io::Result<Option<Remov
 /// ([`served_refusal`]). A live session and one holding files beyond cs's
 /// own are refused unless `grants` allows them; a mounted vault or volume is
 /// refused always, and so is a feature that holds an unattended run's files
-/// ([`unattended_run_refusal`]). A removal of a folder, not a link or a
+/// ([`unattended_run_refusal`]), and a session an unresolved fenced operation
+/// names as its member or group
+/// ([`crate::checkouts::unresolved_operation_refusal`]). A removal of a folder, not a link or a
 /// worktree git removes (a feature whose base is a folder and whose `.git`
 /// is a file), takes the group consent file `.groups/consent/<name>` with
 /// it, as `cs -rm` does. A
@@ -1606,11 +1623,17 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
     if let Some(refusal) = claimed_member_refusal(root, name, path) {
         return Err(std::io::Error::other(refusal));
     }
+    if let Some(refusal) = crate::checkouts::unresolved_operation_refusal(root, name) {
+        return Err(std::io::Error::other(refusal));
+    }
     // Held to the end, through the delete, as `cs -rm` holds it, and the
     // claims read again under it, so no claim lands between the check and
     // the delete.
     let _claims = take_claims_lock(root, name).map_err(std::io::Error::other)?;
     if let Some(refusal) = claimed_member_refusal(root, name, path) {
+        return Err(std::io::Error::other(refusal));
+    }
+    if let Some(refusal) = crate::checkouts::unresolved_operation_refusal(root, name) {
         return Err(std::io::Error::other(refusal));
     }
     if let Some(refusal) = open_jobs_refusal(root, name, path)? {
@@ -1770,7 +1793,7 @@ fn claim_field_ok(value: &str) -> bool {
 
 /// True when `id` has a job id's shape: `[A-Za-z0-9._-]`, 1 to 40
 /// characters, not `.` or `..`. Twin of `_job_id_ok` in lib/54-groups.sh.
-fn job_id_ok(id: &str) -> bool {
+pub(crate) fn job_id_ok(id: &str) -> bool {
     !id.is_empty()
         && id != "."
         && id != ".."
@@ -1781,7 +1804,7 @@ fn job_id_ok(id: &str) -> bool {
 /// True when `name` can be a claim folder's name, a checkout key: two runs
 /// of digits joined by one dash. Twin of `_cs_checkout_key_ok` in
 /// lib/54-checkouts.sh.
-fn checkout_key_ok(name: &str) -> bool {
+pub(crate) fn checkout_key_ok(name: &str) -> bool {
     match name.split_once('-') {
         Some((dev, ino)) => {
             !dev.is_empty() && !ino.is_empty() && dev.bytes().all(|b| b.is_ascii_digit()) && ino.bytes().all(|b| b.is_ascii_digit())

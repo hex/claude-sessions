@@ -514,6 +514,16 @@ pub struct StatusMessage {
     pub set_at: std::time::Instant,
 }
 
+/// What the picker knows of the rows `cs -checkouts` prints for its
+/// sessions root.
+pub enum CheckoutView {
+    /// No read has finished yet.
+    Unread,
+    Read(crate::checkouts::Rows),
+    /// The last read failed: why, as cs or the fork said it.
+    Failed(String),
+}
+
 pub struct App {
     pub sessions: Vec<Session>,
     pub filtered: Vec<usize>,
@@ -580,6 +590,19 @@ pub struct App {
     scan_requests: std::sync::mpsc::Sender<u64>,
     /// Finished rescans, drained once per event-loop tick.
     scan_results: std::sync::mpsc::Receiver<(u64, Vec<Session>)>,
+    /// The rows `cs -checkouts` printed at the last read of the sessions
+    /// root, read again with every rescan; the preview shows the ones that
+    /// name the selected session.
+    pub checkouts: CheckoutView,
+    /// Generation of the read of the rows in flight, if any; a result with
+    /// any other generation is stale and is dropped.
+    checkouts_pending: Option<u64>,
+    /// Monotonic read request counter; never reset (see `preview_generation`).
+    checkouts_generation: u64,
+    /// Read requests, drained by the checkouts worker.
+    checkouts_requests: std::sync::mpsc::Sender<u64>,
+    /// Finished reads, drained once per event-loop tick.
+    checkouts_results: std::sync::mpsc::Receiver<(u64, Result<crate::checkouts::Rows, String>)>,
     /// Whether to show the preview pane on wide terminals (toggled with `p`).
     pub show_preview: bool,
     /// Whether archived sessions appear in the table (toggled with `A`).
@@ -668,6 +691,32 @@ fn spawn_scan_worker(
     (request_tx, result_rx)
 }
 
+/// Worker thread that reads the rows `cs -checkouts` prints for the sessions
+/// root on request. The read forks cs, which on the event-loop thread would
+/// freeze the picker as the scan once did. Each result carries the
+/// generation of the request it answers, so a read an action superseded is
+/// dropped.
+fn spawn_checkouts_worker(
+    cs: String,
+    root: std::path::PathBuf,
+) -> (
+    std::sync::mpsc::Sender<u64>,
+    std::sync::mpsc::Receiver<(u64, Result<crate::checkouts::Rows, String>)>,
+) {
+    let (request_tx, request_rx) = std::sync::mpsc::channel::<u64>();
+    let (result_tx, result_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        // Ends when the App drops its sender.
+        for generation in request_rx {
+            let rows = crate::checkouts::load(&cs, &root);
+            if result_tx.send((generation, rows)).is_err() {
+                break;
+            }
+        }
+    });
+    (request_tx, result_rx)
+}
+
 impl App {
     pub fn new(sessions: Vec<Session>) -> Self {
         let mut table_state = TableState::default();
@@ -677,6 +726,14 @@ impl App {
         let sessions_root = session::sessions_root();
         let (preview_requests, preview_results) = spawn_preview_worker(sessions_root.clone());
         let (scan_requests, scan_results) = spawn_scan_worker(sessions_root.clone());
+        // A test build never runs a cs for the rows: a picker test's root can
+        // gain a `.checkouts` folder (a delete makes one), and the cs on PATH
+        // is the installed one. src/checkouts.rs tests the read itself.
+        #[cfg(not(test))]
+        let checkouts_cs = cs_bin();
+        #[cfg(test)]
+        let checkouts_cs = String::from("/nonexistent/cs-tui-test-cs");
+        let (checkouts_requests, checkouts_results) = spawn_checkouts_worker(checkouts_cs, sessions_root.clone());
         let mut app = App {
             sessions_root,
             sessions,
@@ -714,6 +771,11 @@ impl App {
             scan_generation: 0,
             scan_requests,
             scan_results,
+            checkouts: CheckoutView::Unread,
+            checkouts_pending: None,
+            checkouts_generation: 0,
+            checkouts_requests,
+            checkouts_results,
             show_preview: true,
             show_archived: false,
             focus: Focus::List,
@@ -728,6 +790,8 @@ impl App {
         // Apply the default sort (recency) so the initial view is ordered, not
         // just scan order. Also seeds section labels for the grouped view.
         app.apply_filter_and_sort();
+        // The first read of the rows goes out now, not at the first rescan.
+        app.request_checkouts();
         app
     }
 
@@ -832,6 +896,11 @@ impl App {
     /// heartbeat; it is not an animation and never forces a repaint by itself.
     pub fn scan_in_flight(&self) -> bool {
         self.scan_pending.is_some()
+    }
+
+    /// True while a read of the checkout rows is in flight.
+    pub fn checkouts_in_flight(&self) -> bool {
+        self.checkouts_pending.is_some()
     }
 
     /// Record that the user just interacted, restarting the idle timer.
@@ -1458,6 +1527,11 @@ impl App {
     /// already in flight. Never touches the filesystem on this thread; the
     /// result lands through `drain_scans`. Callers gate this on `Mode::Normal`.
     pub fn auto_refresh(&mut self) {
+        // The rows have their own worker, so a scan in flight does not hold
+        // them back.
+        if self.checkouts_pending.is_none() {
+            self.request_checkouts();
+        }
         if self.scan_pending.is_some() {
             return;
         }
@@ -1517,6 +1591,36 @@ impl App {
         self.scan_pending = None;
         self.sessions = session::scan_sessions();
         self.apply_filter_and_sort();
+        self.request_checkouts();
+    }
+
+    /// Ask the checkouts worker for a fresh read of the rows, superseding
+    /// any read in flight. The result lands through `drain_checkouts`.
+    fn request_checkouts(&mut self) {
+        self.checkouts_generation += 1;
+        let generation = self.checkouts_generation;
+        if self.checkouts_requests.send(generation).is_ok() {
+            self.checkouts_pending = Some(generation);
+        }
+    }
+
+    /// Take in the read of the rows the worker finished, if it answers the
+    /// request pending; an older read is dropped. Returns whether a read
+    /// landed, so the event loop knows to repaint.
+    pub fn drain_checkouts(&mut self) -> bool {
+        let mut landed = false;
+        while let Ok((generation, rows)) = self.checkouts_results.try_recv() {
+            if self.checkouts_pending != Some(generation) {
+                continue;
+            }
+            self.checkouts_pending = None;
+            self.checkouts = match rows {
+                Ok(rows) => CheckoutView::Read(rows),
+                Err(why) => CheckoutView::Failed(why),
+            };
+            landed = true;
+        }
+        landed
     }
 
     fn handle_changelog(&mut self, key: KeyEvent) -> Action {

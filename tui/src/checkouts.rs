@@ -97,12 +97,198 @@ pub struct Rows {
     pub malformed: usize,
 }
 
-pub fn parse(_stdout: &[u8]) -> Rows {
-    Rows::default()
+/// The rows in `stdout`, one per line, seven fields separated by \037. A
+/// line with another field count, an unknown kind, an empty field or a path
+/// of `-` is no row: it counts in `malformed`, never dropped silently.
+/// Read as bytes, so a field that is not UTF-8 shows lossily and the line
+/// still counts.
+pub fn parse(stdout: &[u8]) -> Rows {
+    let mut rows = Rows::default();
+    let body = stdout.strip_suffix(b"\n").unwrap_or(stdout);
+    if body.is_empty() {
+        return rows;
+    }
+    for line in body.split(|&b| b == b'\n') {
+        match parse_row(line) {
+            Some(row) => rows.rows.push(row),
+            None => rows.malformed += 1,
+        }
+    }
+    rows
 }
 
-pub fn load(_cs: &str, _root: &Path) -> Result<Rows, String> {
-    Ok(Rows::default())
+fn parse_row(line: &[u8]) -> Option<Row> {
+    use std::os::unix::ffi::OsStrExt;
+    let fields: Vec<&[u8]> = line.split(|&b| b == 0x1f).collect();
+    let [kind, group, job, member, id, path, next] = <[&[u8]; 7]>::try_from(fields).ok()?;
+    if [kind, group, job, member, id, path, next].iter().any(|field| field.is_empty()) || path == b"-" {
+        return None;
+    }
+    let text = |field: &[u8]| (field != b"-").then(|| String::from_utf8_lossy(field).into_owned());
+    Some(Row {
+        kind: Kind::from_word(&String::from_utf8_lossy(kind))?,
+        group: text(group),
+        job: text(job),
+        member: text(member),
+        id: text(id),
+        path: PathBuf::from(std::ffi::OsStr::from_bytes(path)),
+        next: text(next),
+    })
+}
+
+/// The rows cs prints for the sessions root `root`, read by running
+/// `<cs> -checkouts --porcelain` with CS_SESSIONS_ROOT set to it, so the
+/// picker and cs read one root. Runs nothing when the root holds neither
+/// `.checkouts` nor `.groups/requests`: there is nothing to read. `Err` is
+/// the first line cs printed on stderr when it exits non-zero, or why it
+/// could not run.
+pub fn load(cs: &str, root: &Path) -> Result<Rows, String> {
+    let absent = |path: PathBuf| matches!(path.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+    if absent(root.join(".checkouts")) && absent(root.join(".groups/requests")) {
+        return Ok(Rows::default());
+    }
+    let out = std::process::Command::new(cs)
+        .args(["-checkouts", "--porcelain"])
+        .env("CS_SESSIONS_ROOT", root)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("could not run {cs}: {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(match stderr.lines().find(|line| !line.trim().is_empty()) {
+            Some(line) => line.to_string(),
+            None => format!("{cs} -checkouts exited with {}", out.status),
+        });
+    }
+    Ok(parse(&out.stdout))
+}
+
+/// The rows that name session `name` as their member or their group.
+pub fn naming<'a>(rows: &'a Rows, name: &'a str) -> impl Iterator<Item = &'a Row> + 'a {
+    rows.rows
+        .iter()
+        .filter(move |row| row.member.as_deref() == Some(name) || row.group.as_deref() == Some(name))
+}
+
+/// Why `cs -rm`, granted anything, refuses to remove session `name`: an
+/// active fenced operation a close parked as unresolved names it, as the
+/// member its frozen claim names (an exact `member: <name>` line) or as the
+/// group whose job it is; or cs cannot read the operations. Reads each store
+/// as `_claim_active_operation` reads one that exists. Twin of
+/// `_refuse_unresolved_operation` in lib/54-checkout-status.sh; the messages
+/// are its.
+pub fn unresolved_operation_refusal(root: &Path, name: &str) -> Option<String> {
+    let unreadable = |path: &Path| {
+        Some(format!(
+            "cs -rm: cs cannot read the fenced operations ({}), so it cannot tell whether one is unresolved for {name}; nothing was removed",
+            path.display()
+        ))
+    };
+    let checkouts = root.join(".checkouts");
+    let operations = checkouts.join(".operations");
+    // As `[ -e ] || [ -L ]` reads it: a path cs cannot stat is absent.
+    if operations.symlink_metadata().is_err() {
+        return None;
+    }
+    if !listable(&operations) {
+        return unreadable(&operations);
+    }
+    let Ok(mut stores) = fs::read_dir(&operations).and_then(|listing| listing.map(|entry| entry.map(|e| e.path())).collect::<Result<Vec<_>, _>>()) else {
+        return unreadable(&operations);
+    };
+    stores.sort();
+    for store in stores {
+        if !store.file_name().and_then(|n| n.to_str()).is_some_and(crate::session::checkout_key_ok) {
+            continue;
+        }
+        let op = match active_operation(&checkouts, &store) {
+            Ok(Some(op)) => op,
+            Ok(None) => continue,
+            Err(()) => return unreadable(&store),
+        };
+        if !regular_file(&op.join("unresolved")) {
+            continue;
+        }
+        let (Some(intent), Some(claim)) = (read_regular(&op.join("intent")), read_regular(&op.join("claim"))) else {
+            return unreadable(&op);
+        };
+        let reference = String::from_utf8_lossy(intent.split(|&b| b == b'\n').nth(2).unwrap_or_default()).into_owned();
+        let checkout = claim
+            .split(|&b| b == b'\n')
+            .filter_map(|line| line.strip_prefix(b"path: ".as_slice()))
+            .map(|value| String::from_utf8_lossy(value).into_owned())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let checkout = checkout.trim_end_matches('\n');
+        let Some((group, job)) = fenced_owner(&reference).filter(|_| !checkout.is_empty()) else {
+            return unreadable(&op);
+        };
+        let member_line = format!("member: {name}");
+        let names_member = claim.split(|&b| b == b'\n').any(|line| line == member_line.as_bytes());
+        if names_member || group == name {
+            let id = op.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            return Some(format!(
+                "cs -rm: fenced operation {id} of job {group}/{job} remains unresolved in {checkout}; review HEAD there and run cs -commit-paths --job {group}/{job} --accept-head, then remove {name}"
+            ));
+        }
+    }
+    None
+}
+
+/// The active operation folder of the operation store `store`, which exists:
+/// `Ok(None)` when the store is idle, `Err` when cs cannot read it. As
+/// `_claim_active_operation` reads it: the claims root, the operations root
+/// and the store are folders cs can list and search, and `active`, when there
+/// is one, is a regular file holding exactly 32 hex digits and a newline
+/// that name a folder cs can list and search.
+fn active_operation(checkouts: &Path, store: &Path) -> Result<Option<PathBuf>, ()> {
+    if !listable(checkouts) || !listable(&checkouts.join(".operations")) || !listable(store) {
+        return Err(());
+    }
+    let active = store.join("active");
+    match active.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Ok(meta) if meta.is_file() => {}
+        _ => return Err(()),
+    }
+    let bytes = fs::read(&active).map_err(|_| ())?;
+    let id = bytes
+        .strip_suffix(b"\n")
+        .filter(|id| id.len() == 32 && id.iter().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b)))
+        .ok_or(())?;
+    let op = store.join(String::from_utf8_lossy(id).as_ref());
+    if !listable(&op) {
+        return Err(());
+    }
+    Ok(Some(op))
+}
+
+/// The group and job of a fenced claim reference `<key>/fenced/<group>@<job>`, as
+/// `_claim_ref_ok` (lib/54-checkouts.sh) accepts one: a checkout key, a session
+/// name as `validate_session_name` allows it, and a job id.
+fn fenced_owner(reference: &str) -> Option<(&str, &str)> {
+    let (key, leaf) = reference.split_once("/fenced/")?;
+    let (group, job) = leaf.split_once('@')?;
+    let group_ok = !group.starts_with('.')
+        && !group.starts_with('-')
+        && !group.is_empty()
+        && group.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-');
+    (crate::session::checkout_key_ok(key) && group_ok && crate::session::job_id_ok(job)).then_some((group, job))
+}
+
+/// True when `path` is a folder, not a link, that can be listed and searched,
+/// as `_claim_listable` tests one.
+fn listable(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|m| m.is_dir()) && fs::read_dir(path).is_ok() && path.join(".").symlink_metadata().is_ok()
+}
+
+/// True when `path` is a regular file, not a link, as `_claim_has` tests one.
+fn regular_file(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|m| m.is_file())
+}
+
+fn read_regular(path: &Path) -> Option<Vec<u8>> {
+    regular_file(path).then(|| fs::read(path).ok()).flatten()
 }
 
 #[cfg(test)]
