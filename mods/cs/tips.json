@@ -26,11 +26,11 @@
     },
     {
       "id": "cs.resume-context",
-      "text": "reopening a session with cs <name> shows how full its last conversation got; from 40% a red line says n starts a fresh conversation, and from the status line's red mark, 60% by default, Enter starts one and y still resumes"
+      "text": "reopening a session with cs <name> shows how full its last conversation got; past its heads-up mark a red line says n starts a fresh conversation, and past its rotate mark Enter starts one and y still resumes"
     },
     {
       "id": "cs.rotate-nudge",
-      "text": "from 60% context Claude suggests a rotation and writes a handoff with /rotate after its answer; run /clear and a fresh conversation picks the work up from it"
+      "text": "at the rotate mark, where the status line's context gauge turns red, Claude suggests a rotation and writes a handoff with /rotate after its answer; run /clear and a fresh conversation picks the work up from it"
     },
     {
       "id": "cs.mermaid-draw",
@@ -66,11 +66,19 @@
     },
     {
       "id": "cs.queue-rotate",
-      "text": "a task queue left running goes on in a fresh conversation once context passes Rotate on its own past % in /cs, 80 by default, rather than stopping at 85%"
+      "text": "a task queue left running goes on in a fresh conversation between tasks once context passes the conversation's forced rotation mark, rather than stopping"
     },
     {
       "id": "cs.shell-init",
       "text": "to have cs <name> move your shell into the session's folder, so a new pane or tab opens there, run cs -update in a terminal: it offers to add the line that loads cs's shell function to the startup file your shell reads, and shows which"
+    },
+    {
+      "id": "cs.group-panes",
+      "text": "cs <group> --panes opens a group in one tmux window, its own pane first and then one for each member that is not open; /group open <member> adds one more"
+    },
+    {
+      "id": "cs.session-history",
+      "text": "each prompt can bring up to five lines from this session's earlier conversations that share its rarer words; ask Claude to search those conversations and it uses the session-history skill"
     }
   ]
 }

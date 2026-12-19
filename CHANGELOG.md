@@ -4,7 +4,7 @@ All notable changes to cs are documented here. Release notes are also available 
 
 <!-- New entries group changes under Keep-a-Changelog headings (Added / Changed / Removed / Fixes / Docs), or Features / Performance where those fit the release. -->
 
-## Unreleased
+## 2026.12.3
 
 ### Features
 - At startup, resume, clear and compaction, Other Sessions lists up to 20 of the most recent active, unencrypted base sessions outside your session’s family. When a request fits another session, Claude asks whether to work here, send it there or show how to open it. Set `CS_OTHER_SESSIONS_DISABLE=1` to hide the list.
@@ -99,6 +99,7 @@ All notable changes to cs are documented here. Release notes are also available 
 
 ### Docs
 - docs/secrets.md says how to pass a secret to a command, in the same order, and stores a value from a file on stdin where it piped a printf.
+- Three spinner tips name the heads-up, rotate and forced marks in place of the percentages this release removes, and two new ones show `cs <group> --panes` and the session-history search.
 
 ### Known issues
 - In a macOS group session, `/feature`, `/unattended`, `/rotate` and `/wrap` fail when they write to `.cs/local`, which the group's sandbox denies. `/feature` and `/unattended` write their brief there. `/rotate` and `/wrap` run `cs -vet-session`, then write `pending-handoff` or `wrapped` there.
@@ -120,6 +121,7 @@ All notable changes to cs are documented here. Release notes are also available 
 - A file in `.groups/requests` that is not a folder, such as `.DS_Store`, shows as a `broken` row in `cs -checkouts` and a warning in `cs -doctor`.
 - The picker shows only the `cs -checkouts` rows that name a session. It never shows a `broken` or `recovering` row, or a `pending` row whose take no longer exists.
 - In a macOS group's sandbox, `cs -spawn` reads any argument that is exactly `--unattended` as the flag, a `--task` value included, and asks for your approval.
+- When a group's claude writes a `/job` brief to `.cs/group-requests/drafts/` before the group's first request, `.cs/group-requests` keeps the mode its first `mkdir` gave it, 755 under the usual umask, instead of the 700 cs gives it, so other accounts on the Mac can read it.
 
 ## 2026.12.2
 
