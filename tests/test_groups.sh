@@ -5319,10 +5319,66 @@ test_group_hook_linked_meta() (
 run_test test_group_hook_linked_meta
 
 test_group_hook_arguments() (
-    local out rc=0
-    out=$("$BASH" "$SCRIPT_DIR/../hooks/fence-guard.sh" group-post "$CS_SESSIONS_ROOT" studio 2>&1) || rc=$?
-    assert_eq 2 "$rc" "missing nonce" && assert_eq "fence guard: invalid callback arguments" "$out" "argument diagnostic"
+    local out rc mode
+    for mode in group-post group-pre; do
+        rc=0
+        out=$("$BASH" "$SCRIPT_DIR/../hooks/fence-guard.sh" "$mode" "$CS_SESSIONS_ROOT" studio 2>&1) || rc=$?
+        assert_eq 2 "$rc" "$mode: missing nonce" && assert_eq "fence guard: invalid callback arguments" "$out" "$mode: argument diagnostic" || return 1
+    done
 )
+
+# The hook input of a Write of <path>.
+_write_input() {  # path
+    jq -nc --arg path "$1" '{tool_name: "Write", tool_input: {file_path: $path, content: "x"}}'
+}
+
+# group-pre denies the file tool of hook input <input> for <reason>.
+_pre_denied() {  # input, reason
+    local out
+    out=$(_group_hook pre "$1") || { echo "  FAIL: group-pre exits non-zero on $1"; return 1; }
+    assert_eq "$(jq -cnS --arg why "$2" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $why}}')" \
+        "$(jq -cS . <<< "$out")" "group-pre denies $1"
+}
+
+# Before each file tool of a group's claude, the guard's group-pre mode
+# denies a write into any path the sandbox of the group's launch settings
+# denies, as file tools ignore the sandbox. It goes by identity, so on a
+# filesystem that ignores letter case another case of a denied folder is
+# denied too, and elsewhere it is another folder; and by name, case-folded,
+# for a denied path that does not exist. A write elsewhere gets no output
+# and exit 0. A write through a second hard link, and any write while the
+# launch settings are missing or a link, is denied (F68).
+test_group_hook_pre_denies_what_the_launch_sandbox_denies() (
+    local R="$CS_SESSIONS_ROOT" settings out
+    _on_a_mac || return 1
+    _studio_with_game || return 1
+    out=$("$CS_BIN" studio < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    settings="$R/.groups/launch/studio/settings.json"
+    CS_GROUP_LAUNCH=$(cat "$R/.groups/launch/studio/launch") || return 1
+    _hook_silent 0 pre "$(_write_input "$R/studio/notes.md")" || return 1
+    if [ "$R/.groups" -ef "$R/.GROUPS" ]; then
+        _pre_denied "$(_write_input "$R/.GROUPS/approvals/studio/x")" \
+            "$R/.GROUPS/approvals/studio/x lies in $R/.groups, which studio's claude may not write" || return 1
+        _pre_denied "$(_write_input "$R/studio/.CS/LOCAL/x")" \
+            "$R/studio/.CS/LOCAL/x lies in $R/studio/.cs/local, which studio's claude may not write" || return 1
+    else
+        _hook_silent 0 pre "$(_write_input "$R/.GROUPS/approvals/studio/x")" || return 1
+        _hook_silent 0 pre "$(_write_input "$R/studio/.CS/LOCAL/x")" || return 1
+    fi
+    assert_not_exists "$R/.spawn" "the sessions root has no .spawn" || return 1
+    _pre_denied "$(_write_input "$R/.SPAWN/x")" "$R/.SPAWN/x lies in $R/.spawn, which studio's claude may not write" || return 1
+    _pre_denied "$(jq -nc --arg path "$R/game/.cs/x.ipynb" '{tool_name: "NotebookEdit", tool_input: {notebook_path: $path}}')" \
+        "$R/game/.cs/x.ipynb lies in $R/game/.cs, which studio's claude may not write" || return 1
+    ln "$R/.groups/launch/studio/launch" "$R/studio/nonce" || return 1
+    _pre_denied "$(_write_input "$R/studio/nonce")" "$R/studio/nonce is a file with more than one link, so studio's claude may not write it" || return 1
+    mv "$settings" "$TEST_TMPDIR/settings.json" || return 1
+    _pre_denied "$(_write_input "$R/studio/notes.md")" \
+        "studio's launch settings $settings are missing or a link, so its claude may write no file" || return 1
+    ln -s "$TEST_TMPDIR/settings.json" "$settings" || return 1
+    _pre_denied "$(_write_input "$R/studio/notes.md")" \
+        "studio's launch settings $settings are missing or a link, so its claude may write no file" || return 1
+)
+run_test test_group_hook_pre_denies_what_the_launch_sandbox_denies
 
 _hook_text() {
     printf 'cs request %s: %s\nAcknowledge it with cs -request-ack %s; until then cs refuses the next request.' \
