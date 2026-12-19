@@ -37,6 +37,7 @@ done
 
 interval="${CI_WAIT_INTERVAL-30}"
 case "$interval" in '' | *[!0-9]*) _usage ;; esac
+interval=$((10#$interval))
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/ci_wait.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
