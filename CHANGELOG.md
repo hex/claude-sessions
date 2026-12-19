@@ -113,6 +113,13 @@ All notable changes to cs are documented here. Release notes are also available 
 - An unattended run's start refuses `CLAUDE_CODE_SIMPLE` in the environment it starts claude in, and `--bare` in `CLAUDE_CODE_BIN`. A macOS group start refuses neither.
 - cs refuses a macOS group start when `~/.claude/settings.json` holds a bare `Edit` allow rule.
 - A macOS group start accepts a `sandbox.excludedCommands` entry that is only whitespace.
+- `cs -checkouts` prints two rows, `recovering` and `unsettled`, for one interrupted recovery.
+- `cs -checkouts` and `cs -doctor` show an operation as `completing`, with no next step, as soon as it has a completion record. They do not check that record as the next take or commit does, and that take or commit can still stop with `cannot repair fenced operation <id>`.
+- A `pending` request whose take no longer exists stays in `cs -checkouts` and never clears. Its advice names the member's `cs -request-resume`, which needs a live take, so nobody can run it.
+- `cs -group control <member> yes` works for a roster name whose session no longer exists. A session made later with that name gets that control.
+- A file in `.groups/requests` that is not a folder, such as `.DS_Store`, shows as a `broken` row in `cs -checkouts` and a warning in `cs -doctor`.
+- The picker shows only the `cs -checkouts` rows that name a session. It never shows a `broken` or `recovering` row, or a `pending` row whose take no longer exists.
+- In a macOS group's sandbox, `cs -spawn` reads any argument that is exactly `--unattended` as the flag, a `--task` value included, and asks for your approval.
 
 ## 2026.12.2
 
