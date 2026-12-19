@@ -5338,4 +5338,29 @@ run_test test_run_job_state
 run_test test_run_job_live
 run_test test_run_job_kept
 
+test_run_job_consent() (
+    _studio_with_game || return 1
+    local file="$CS_SESSIONS_ROOT/.groups/consent-unattended/studio" before
+    before=$(_in_group studio list --porcelain) || return 1
+    _in_group studio rm game >/dev/null || return 1
+    _in_group studio add game --consent no --unattended yes || { echo "  FAIL: grant unattended consent"; return 1; }
+    assert_eq "$before" "$(_in_group studio list --porcelain)" "stable roster" || return 1
+    assert_file_contains "$file" game "consent" || return 1
+    _in_group studio rm game && assert_not_exists "$file" "removed consent" || return 1
+    _in_group studio add game --consent yes --unattended no || return 1
+    assert_not_exists "$file" "independent consent" || return 1
+    _load_runner && _group_forget studio && assert_not_exists "$file" "forgot consent"
+)
+
+test_run_job_approval() (
+    _coordinator || return 1
+    _group_refusal 'studio: add needs your approval; type: !cs -group add notes --consent no --unattended yes' _in_group studio add notes --consent no --unattended yes || return 1
+    assert_not_exists "$slot" "no submission" || return 1
+    _stage_group add notes no || return 1
+    jq -cSj '.fields.unattended="yes"' "$slot/$op" > "$slot/bad" && mv "$slot/bad" "$slot/$op" || return 1
+    _group_refusal "$op: invalid group request" _drain
+)
+run_test test_run_job_consent
+run_test test_run_job_approval
+
 report_results
