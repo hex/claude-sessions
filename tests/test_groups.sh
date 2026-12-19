@@ -381,6 +381,78 @@ test_a_linux_group_starts_with_its_deny_rules_only() (
     assert_eq "unset" "$(cat "$TEST_TMPDIR/launch-env")" "claude gets no CS_GROUP_LAUNCH" || return 1
 )
 
+# A macOS group start first reads each settings tier its claude would load,
+# the managed ones, the user's and the two in the group's own .claude, with
+# a fenced start's tier reader and the group's folder and the two cache
+# folders as the roots, and refuses a tier that would widen the sandbox: a
+# project tier whose sandbox.filesystem.allowWrite names a member's .git
+# refuses the start with the reader's line, and no launch settings are
+# written and no claude starts (M3).
+test_a_mac_group_start_refuses_a_tier_that_widens_its_sandbox() (
+    local R="$CS_SESSIONS_ROOT" file out rc=0
+    _on_a_mac || return 1
+    _studio_with_game || return 1
+    file="$R/studio/.claude/settings.json"
+    mkdir -p "$R/studio/.claude" || return 1
+    jq -n --arg git "$R/game/.git" '{sandbox: {filesystem: {allowWrite: [$git]}}}' > "$file" || return 1
+    out=$("$CS_BIN" studio < /dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the start is refused: $out" || return 1
+    assert_eq "Error: studio: sandbox.filesystem.allowWrite in $file" "$(printf '%s\n' "$out" | grep -F 'allowWrite')" \
+        "the reader's line names the key and the tier" || return 1
+    assert_not_exists "$R/.groups/launch/studio/settings.json" "no launch settings are written" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "no claude starts" || return 1
+)
+
+# A user tier shaped as an owner's runs (Q2(b)): its sandbox.enabled false
+# is accepted, as the launch settings' true wins, and the commands its
+# sandbox.excludedCommands lists, which would run outside the sandbox, are
+# denied to the group's claude by a Bash rule each and one for each with
+# arguments, named on one line on stderr.
+test_a_mac_group_start_denies_its_claude_the_commands_a_tier_excludes() (
+    local R="$CS_SESSIONS_ROOT" settings out
+    _on_a_mac || return 1
+    _studio_with_game || return 1
+    settings="$R/.groups/launch/studio/settings.json"
+    mkdir -p "$HOME/.claude" || return 1
+    printf '%s\n' '{"permissions":{"defaultMode":"auto"},"sandbox":{"enabled":false,"autoAllowBashIfSandboxed":true,"excludedCommands":["docker","container"]},"env":{"EXAMPLE":"1"}}' \
+        > "$HOME/.claude/settings.json" || return 1
+    out=$("$CS_BIN" studio < /dev/null 2> "$TEST_TMPDIR/err") || { printf '%s\n' "$out"; cat "$TEST_TMPDIR/err"; return 1; }
+    assert_eq "$(printf '%s\n' "--add-dir=$R/game" --settings "$settings")" "$(_argv | sed -n 1,3p)" \
+        "the group starts under its launch settings" || return 1
+    assert_eq "$(printf '%s\n' 'Bash(docker)' 'Bash(docker *)' 'Bash(container)' 'Bash(container *)')" \
+        "$(jq -r '.permissions.deny[] | select(startswith("Bash"))' "$settings")" "a Bash rule per excluded command and one for it with arguments" || return 1
+    assert_eq "studio: sandbox.excludedCommands in $HOME/.claude/settings.json would run outside the sandbox, so studio's claude is denied them: docker, container" \
+        "$(grep -F 'excludedCommands' "$TEST_TMPDIR/err")" "one line on stderr names the tier and the commands" || return 1
+    assert_eq "" "$(printf '%s\n' "$out" | grep -F 'excludedCommands')" "and none on stdout" || return 1
+)
+
+# An excluded command a Bash rule cannot hold (a parenthesis, a control
+# character, an empty name, a value that is no string, a list that is no
+# array) refuses the start with the tier reader's line, and so does a
+# sandbox.enabled false in any tier but the user's.
+test_a_mac_group_start_refuses_a_tier_it_cannot_hold() (
+    local R="$CS_SESSIONS_ROOT" value out rc file
+    _on_a_mac || return 1
+    _studio_with_game || return 1
+    mkdir -p "$HOME/.claude" || return 1
+    file="$HOME/.claude/settings.json"
+    for value in '["docker (x)"]' '["dock\ter"]' '[""]' '[1]' '"docker"'; do
+        printf '{"sandbox":{"excludedCommands":%s}}\n' "$value" > "$file" || return 1
+        rc=0
+        out=$("$CS_BIN" studio < /dev/null 2>&1) || rc=$?
+        assert_eq "1|Error: studio: sandbox.excludedCommands in $file" "$rc|$(printf '%s\n' "$out" | grep -F 'excludedCommands')" \
+            "excludedCommands $value refuses the start" || return 1
+    done
+    rm -f "$file"
+    mkdir -p "$HOME/managed" || return 1
+    printf '{"sandbox":{"enabled":false}}\n' > "$HOME/managed/managed-settings.json" || return 1
+    rc=0
+    out=$("$CS_BIN" studio < /dev/null 2>&1) || rc=$?
+    assert_eq "1|Error: studio: sandbox.enabled in $HOME/managed/managed-settings.json" "$rc|$(printf '%s\n' "$out" | grep -F 'sandbox.enabled')" \
+        "a managed tier's sandbox.enabled false refuses the start" || return 1
+    assert_not_exists "$R/.groups/launch/studio/settings.json" "no launch settings are written" || return 1
+)
+
 # cs -group add refuses, each by name and writing no roster: a feature, a
 # group, an encrypted session, the group itself and a name that is no
 # session.
@@ -3744,6 +3816,9 @@ run_test test_group_list_finds_a_members_record_under_its_claude_name
 run_test test_a_member_left_out_is_named_once_when_the_resume_fails
 run_test test_a_mac_group_starts_under_its_launch_settings
 run_test test_a_linux_group_starts_with_its_deny_rules_only
+run_test test_a_mac_group_start_refuses_a_tier_that_widens_its_sandbox
+run_test test_a_mac_group_start_denies_its_claude_the_commands_a_tier_excludes
+run_test test_a_mac_group_start_refuses_a_tier_it_cannot_hold
 run_test test_job_new_writes_the_record_and_jobs_lists_it
 run_test test_job_new_refuses_a_job_it_cannot_record
 run_test test_job_new_waits_for_the_roster_lock_and_refuses_without_it
