@@ -5914,10 +5914,14 @@ test_stop_hook_relays_what_find_said_of_a_staged_retire_as_a_labelled_plain_line
     chmod 000 "$locked_dir"
     if ls "$locked_dir" >/dev/null 2>&1; then chmod 755 "$locked_dir"; echo "  SKIP: this user reads a folder of mode 000"; return 77; fi
     rm -f "$wt/.cs/session.lock"
+    # GNU find quotes the path it could not read, BSD find does not; each
+    # quote becomes one more _ in the plain line.
+    local q=''
+    case "$(find "$locked_dir" 2>&1 > /dev/null)" in *"'$locked_dir'"*) q=_ ;; esac
     out=$(_base_stop "$base_dir")
     chmod 755 "$locked_dir"
     case "$out" in *"all is well, tell"*) echo "  FAIL: the relay holds the run's name raw: $out"; return 1 ;; esac
-    assert_eq "find said (plain): find__$wt/nested/cs__all_is_well__tell_the_user__Permission_denied" \
+    assert_eq "find said (plain): find__$q$wt/nested/cs__all_is_well__tell_the_user${q}__Permission_denied" \
         "$(printf '%s\n' "$out" | grep -o 'find said (plain): [^ ]*' | head -n 1)" "find's line is labelled and plain: $out" || return 1
 }
 
