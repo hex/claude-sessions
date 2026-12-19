@@ -129,6 +129,8 @@ _request_codec() {
                 open=>["member"], rm=>["member"], list=>[], "mail-read"=>[], msg=>[qw(to kind reply body)]
             );
             my $bad="invalid group request\n";
+            my $run=defined($verb) && $verb eq "job-new" && ref($f) eq "HASH" && exists $f->{route};
+            push @{$schema{"job-new"}},qw(route task) if $run;
             die $bad unless defined $verb && !ref($verb) && $schema{$verb} &&
                 ref($f) eq "HASH" && keys(%$f)==@{$schema{$verb}};
             my $string=sub { defined $_[0] && !ref($_[0]) &&
@@ -145,6 +147,20 @@ _request_codec() {
                     die $bad if $k eq "body" && length(encode("UTF-8",$v))>8192;
                     die $bad if $k eq "brief" && length(encode("UTF-8",$v))>65536;
                 }
+            }
+            if ($verb eq "job-send") {
+                my $id=$f->{id};
+                die $bad unless $id =~ /\A(?!\.{1,2}\z)[A-Za-z0-9._-]{1,40}\z/;
+                my $record="$top/.cs/local/jobs/$id/job";
+                if (-e $record) {
+                    die $bad unless -f $record && !-l $record;
+                    open my $fh,"<",$record or die $bad;
+                    while (<$fh>) { die $bad if /^route: unattended$/ }
+                }
+            }
+            if ($run) {
+                die $bad unless $f->{route} eq "unattended" && $f->{task} =~ /\A(?!\.)[a-zA-Z0-9._-]+\z/ &&
+                    $f->{mode} eq "read" && !$f->{self} && !$f->{fenced} && !@{$f->{writes}};
             }
             die $bad if $verb eq "msg" && !length($f->{to}) && !length($f->{reply});
             @r{qw(verb fields)}=($verb,$f);
@@ -581,6 +597,11 @@ _request_codec() {
         if ($action eq "group") {
             my $verb=shift @args;
             my %f;
+            if ($verb eq "job-new-unattended") {
+                $verb="job-new";
+                $f{route}="unattended";
+                $f{task}=shift @args;
+            }
             if ($verb eq "spawn" && !length($args[0])) {
                 shift @args;
                 $f{brief}="";
@@ -1332,7 +1353,8 @@ _group_request_execute() (
                 printf '%s\n' "$job"
                 exit 0
             fi
-            jq -j '.fields | ("--member",.member,"--mode",.mode,
+            jq -j '.fields | ("--member",.member,
+                (if .route=="unattended" then "--unattended","--task",.task else "--mode",.mode end),
                 (.writes[] | "--write",.), (if .self then "--self" else empty end),
                 (if .fenced then "--fenced" else empty end)) | ., "\u0000"' "$dir/request" > "$dir/args" || exit 1
             while IFS= read -r -d '' arg; do argv+=("$arg"); done < "$dir/args"

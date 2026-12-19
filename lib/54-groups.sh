@@ -94,7 +94,7 @@ _group_members() {  # group dir
 # True when the consent file of <group> names <member>: the member's user
 # said yes, at /group add, to the group spawning it with a job.
 _group_consents() {  # group, member
-    local file="$SESSIONS_ROOT/.groups/consent/$1" line
+    local file="$SESSIONS_ROOT/.groups/consent${3:-}/$1" line
     [ -f "$file" ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
         [ "$line" != "$2" ] || return 0
@@ -346,11 +346,17 @@ _group_member_conflict() {
 # by the folders (-ef), never by how the name is spelled. A group is no
 # member of another group: the add is refused in a session a roster names,
 # and in an encrypted session (design F15).
-_group_add() {  # member --consent yes|no
+_group_add() {  # member --consent yes|no [--unattended yes|no]
+    local unattended=no run_file="$SESSIONS_ROOT/.groups/consent-unattended/$_GROUP_NAME" action=rm
     local m="${1:-}" consent="" roster consent_file lock same as="" lock_rc=0 lock_why
     [ $# -gt 0 ] && shift
     while [ $# -gt 0 ]; do
         case "$1" in
+            --unattended)
+                case "${2:-}" in
+                    yes|no) unattended="$2"; shift 2 ;;
+                    *) error "Usage: cs -group add <member> --consent yes|no [--unattended yes|no]" ;;
+                esac ;;
             --consent)
                 [ $# -ge 2 ] || error "Usage: cs -group add <member> --consent yes|no"
                 consent="$2"
@@ -365,6 +371,7 @@ _group_add() {  # member --consent yes|no
         *) error "Usage: cs -group add <member> --consent yes|no" ;;
     esac
     if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        [ "$unattended" = no ] || { _request_error "$_GROUP_NAME" "add needs your approval; type: !cs -group add $m --consent $consent --unattended yes"; return 1; }
         [ "$consent" = no ] || { _request_error "$_GROUP_NAME" "add needs your approval; type: !cs -group add $m --consent yes"; return 1; }
         _group_submit add "$m" "$consent"
         return
@@ -410,6 +417,11 @@ _group_add() {  # member --consent yes|no
         _cs_unlock "$lock"
         error "cs -group add: $m $conflict"
     fi
+    if [ "$unattended" = yes ]; then
+        mkdir -p -- "${run_file%/*}" || { _cs_unlock "$lock"; error "cs -group add: cannot make ${run_file%/*}"; }
+        action=add
+    fi
+    _group_rewrite "$action" "$run_file" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $run_file"; }
     if [ "$consent" = yes ]; then
         _group_rewrite add "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $consent_file"; }
     else
@@ -487,13 +499,21 @@ _group_abandon_jobs() {  # name
         *) error "cs -rm: $(_group_link_only_why_open "$1")" ;;
     esac
     while IFS= read -r line; do
-        _job_close "$group" "${line%%$'\037'*}" abandoned
+        local id="${line%%$'\037'*}" pointer
+        if _job_record "$SESSIONS_ROOT/$group" "$id" && [ "$_JOB_ROUTE" = unattended ]; then
+            pointer="$SESSIONS_ROOT/$_JOB_MEMBER@$_JOB_TASK/.cs/local/spawned-by"
+            if [ -f "$pointer" ] && [ ! -L "$pointer" ] && [ "$(cat "$pointer")" = "$group" ]; then
+                cs_write_atomic "$pointer" printf '%s\n' "$_JOB_MEMBER" || error "cs -rm: cannot redirect $pointer"
+            fi
+        fi
+        _job_close "$group" "$id" abandoned
     done <<< "$jobs"
 }
 
 # Removes the consent file of group <group> once cs -rm removed it, so a
 # session given its name later is spawned by no member's word.
 _group_forget() {  # group
+    rm -f -- "$SESSIONS_ROOT/.groups/consent-unattended/$1" || error "cs -rm: cannot remove $SESSIONS_ROOT/.groups/consent-unattended/$1"
     rm -f -- "$SESSIONS_ROOT/.groups/consent/$1" \
         || error "cs -rm removed $1, but not its consent file $SESSIONS_ROOT/.groups/consent/$1; delete it by hand"
 }
@@ -536,6 +556,8 @@ _group_rm() {  # member
         _cs_unlock "$lock"
         error "cs -group rm: job $_GROUP_NAME/$open for $m is open; close it with /job close $open first"
     fi
+    local run_file="$SESSIONS_ROOT/.groups/consent-unattended/$_GROUP_NAME"
+    _group_rewrite rm "$run_file" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $run_file"; }
     _group_rewrite rm "$roster" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $roster"; }
     _group_rewrite rm "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $consent_file"; }
     _cs_unlock "$lock"
@@ -604,13 +626,15 @@ _job_id_ok() {  # id
 # hold is missing or malformed. Called directly; prints nothing.
 _job_record() {  # group dir, id
     local file="$1/.cs/local/jobs/$2/job" line
-    _JOB_MEMBER="" _JOB_MODE="" _JOB_SELF="" _JOB_CREATED="" _JOB_FENCED=no
+    _JOB_MEMBER="" _JOB_MODE="" _JOB_SELF="" _JOB_CREATED="" _JOB_FENCED=no _JOB_ROUTE="" _JOB_TASK=""
     _JOB_WRITES=()
     _job_id_ok "$2" && [ -f "$file" ] && [ ! -L "$file" ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in
             "member: "?*) _JOB_MEMBER="${line#member: }" ;;
             "mode: "?*) _JOB_MODE="${line#mode: }" ;;
+            "route: "*) _JOB_ROUTE="${line#route: }" ;;
+            "task: "*) _JOB_TASK="${line#task: }" ;;
             "fenced: yes") _JOB_FENCED=yes ;;
             "self: "?*) _JOB_SELF="${line#self: }" ;;
             "write: "?*) _JOB_WRITES+=("${line#write: }") ;;
@@ -618,6 +642,10 @@ _job_record() {  # group dir, id
         esac
     done < "$file"
     [ -n "$_JOB_MEMBER" ] && [ -n "$_JOB_CREATED" ] || return 1
+    if [ -n "$_JOB_ROUTE$_JOB_TASK" ]; then
+        [ "$_JOB_ROUTE/$_JOB_MODE/$_JOB_SELF/$_JOB_FENCED" = unattended/read/no/no ] &&
+            _feature_name_ok "$_JOB_TASK" && _feature_name_ok "$_JOB_MEMBER" || return 1
+    fi
     case "$_JOB_MODE/$_JOB_SELF" in
         write/yes | write/no) [ ${#_JOB_WRITES[@]} -gt 0 ] ;;
         read/yes | read/no) [ ${#_JOB_WRITES[@]} -eq 0 ] ;;
@@ -652,6 +680,13 @@ _job_state() {  # group dir, id
     local dir="$1/.cs/local/jobs/$2" claim rc=0
     ! _job_closed "$dir" || { printf 'closed\n'; return 0; }
     _job_record "$1" "$2" || return 1
+    if [ "$_JOB_ROUTE" = unattended ]; then
+        cs_run_state "$_JOB_MEMBER@$_JOB_TASK"
+        if [ -n "$CS_RUN_STATE" ]; then printf 'taken\n'
+        elif [ -s "$dir/sent" ]; then printf 'sent\n'
+        else printf 'new\n'; fi
+        return
+    fi
     claim=$(_claim_naming_job "${1##*/}" "$2") || rc=$?
     if [ "$rc" = 2 ]; then
         printf '%s\n' "$claim"
@@ -734,12 +769,13 @@ _job_list() {  # --porcelain
 }
 
 # The job file's text for a new job.
-_job_text() {  # member, mode, self, created, write-set path...
+_job_text() {  # member, mode, self, created, fenced, route, task, write-set path...
     local w
     printf 'member: %s\nmode: %s\nself: %s\n' "$1" "$2" "$3"
     local created="$4"
     if [ "$5" = yes ]; then printf 'fenced: yes\n'; fi
-    shift 5
+    if [ "$6" = unattended ]; then printf 'route: unattended\ntask: %s\n' "$7"; fi
+    shift 7
     for w in "$@"; do
         printf 'write: %s\n' "$w"
     done
@@ -747,16 +783,19 @@ _job_text() {  # member, mode, self, created, write-set path...
 }
 
 _job_new() {
+    local route="" task="" explicit_mode=no has_task=no
     local fenced=no member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock lock_rc=0 lock_why
     local -a writes=()
     local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>"
     while [ $# -gt 0 ]; do
         case "$1" in
-            --member | --mode | --write | --brief)
+            --unattended) route=unattended; shift ;;
+            --member | --mode | --write | --brief | --task)
                 [ $# -ge 2 ] || error "$usage"
                 case "$1" in
                     --member) member="$2" ;;
-                    --mode) mode="$2" ;;
+                    --mode) mode="$2"; explicit_mode=yes ;;
+                    --task) task="$2"; has_task=yes ;;
                     --write) writes+=("$2") ;;
                     --brief) brief="$2" ;;
                 esac
@@ -767,6 +806,17 @@ _job_new() {
             *) error "$usage" ;;
         esac
     done
+    if [ "$route" = unattended ]; then
+        usage="Usage: cs -group job-new --unattended --member <m> --task <t> --brief <file>"
+        [ "$explicit_mode/$self/$fenced/${#writes[@]}" = no/no/no/0 ] && [ -n "$task" ] || error "$usage"
+        mode="read"
+        cs_split_worktree_name "$member@$task"
+        [ "$(uname -s)" = Darwin ] || error "cs -group job-new: unattended jobs require macOS (platform $(uname -s))"
+        [ -f "$brief" ] && [ -r "$brief" ] || error "cs -group job-new: cannot read the brief $brief"
+        _require_unattended_brief "$brief" "$member@$task"
+    elif [ "$has_task" = yes ]; then
+        error "$usage"
+    fi
     [ -n "$member" ] && [ -n "$brief" ] || error "$usage"
     case "$mode" in
         write | read) ;;
@@ -778,12 +828,20 @@ _job_new() {
         for w in ${writes[@]+"${writes[@]}"}; do
             why=$(_job_write_path_why "$w") || error "cs -group job-new: $why"
         done
+        if [ "$route" = unattended ]; then
+            _group_submit job-new-unattended "$task" "$brief" "$member" read no no
+            return
+        fi
         _group_submit job-new "$brief" "$member" "$mode" "$self" "$fenced" ${writes[@]+"${writes[@]}"}
         return
     fi
     _group_has_member "$member" || error "cs -group job-new: $member is not a member of $_GROUP_NAME"
     folder=$(_group_member_folder "$member") || error "cs -group job-new: $member cannot take a job: $folder"
     [ -f "$brief" ] && [ -r "$brief" ] || error "cs -group job-new: cannot read the brief $brief"
+    if [ "$route" = unattended ]; then
+        top=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; git -C "$folder" rev-parse --show-toplevel 2>/dev/null) &&
+            [ "$folder" -ef "$top" ] || error "cs -group job-new: $member is a subfolder member; an unattended job needs a whole-repository member"
+    fi
     if [ "$mode" = read ]; then
         [ ${#writes[@]} -eq 0 ] || error "cs -group job-new: a read job has no write set; drop --write"
     else
@@ -855,7 +913,7 @@ _job_new() {
         _cs_unlock "$lock"
         error "cs -group job-new: cannot make $jobdir"
     fi
-    if ! ( set -C; _job_text "$member" "$mode" "$self" "$now" "$fenced" ${writes[@]+"${writes[@]}"} > "$jobdir/job" ) 2>/dev/null; then
+    if ! ( set -C; _job_text "$member" "$mode" "$self" "$now" "$fenced" "$route" "$task" ${writes[@]+"${writes[@]}"} > "$jobdir/job" ) 2>/dev/null; then
         _cs_unlock "$lock"
         error "cs -group job-new: $jobdir/job exists or cannot be written; no job made"
     fi
@@ -920,6 +978,10 @@ _job_publish_fenced() (  # key, top, group, id, member, writes...
 _job_send() {  # id
     local id="${1:-}" jobdir state rc=0 folder writer wrc=0 spawn="" held="" rec key top token
     [ $# -eq 1 ] && _job_id_ok "$id" || error "Usage: cs -group job-send <id>"
+    if [ -n "${_GROUP_SUBMIT:-}${_GROUP_STEPS:-}" ] && _job_record "$_GROUP_DIR" "$id" && [ "$_JOB_ROUTE" = unattended ]; then
+        _request_error "$_GROUP_NAME" "job-send needs your approval; type: !cs -group job-send $id"
+        return 1
+    fi
     if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit job-send "$id"; return; fi
     _job_record "$_GROUP_DIR" "$id" || error "cs -group job-send: $_GROUP_NAME has no job $id"
     jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
@@ -935,6 +997,10 @@ _job_send() {  # id
     esac
     _group_has_member "$_JOB_MEMBER" || error "cs -group job-send: $_JOB_MEMBER is not a member of $_GROUP_NAME"
     folder=$(_group_member_folder "$_JOB_MEMBER") || error "cs -group job-send: $_JOB_MEMBER cannot take a job: $folder"
+    if [ "$_JOB_ROUTE" = unattended ]; then
+        _job_run_send "$id" "$jobdir" "$folder"
+        return
+    fi
     if [ "$_JOB_FENCED" = yes ]; then
         _claim_check_incomplete "$_JOB_MEMBER"
     fi
@@ -1264,6 +1330,10 @@ _job_close() (  # group, id, asked outcome
     _claim_guard_git
     trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
     _job_record "$gdir" "$id" || error "cs -group job-close: $group has no job $id"
+    if [ "$_JOB_ROUTE" = unattended ]; then
+        _job_run_close "$group" "$id" "$jobdir" "$asked"
+        return
+    fi
     # Serialize discovery with reservation. If there is no claim yet,
     # keep the mutex through outcome so no publisher can miss the close.
     local publication_lock="" generation="" ref="" peers fact pending=""
@@ -1535,4 +1605,81 @@ _job_close() (  # group, id, asked outcome
             printf '  %s\n' "$p"
         done < "$tmp/outside"
     fi
+)
+
+# Read only the header written by _run_facts. A kept folder may be from
+# another use of this task name, so match its starting commit as well.
+_job_run_facts() {
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    awk -v name="$2" -v start="$3" '
+        NR==1 && $0 != "# Unattended run " name {exit 1}
+        NR==3 {result=$0}
+        NR==7 {
+            if (start != "" && $0 !~ (" Commits since " start ":$")) exit 1
+            if (result ~ /^Outcome: (done|parked), /) print result
+            exit
+        }' "$1"
+}
+
+_job_run_close() {  # group, id, jobdir, requested outcome
+    local name="$_JOB_MEMBER@$_JOB_TASK" result="$4" reason="" facts="" start kept copy
+    _cs_lock "$3/run.lock" 10 || error "cannot lock $1/$2"
+    ! _job_closed "$3" || error "cs -group job-close: job $1/$2 is closed already, as $(_job_outcome_of "$3")"
+    if [ "$result" = "done" ]; then
+        cs_run_state "$name"
+        case "$CS_RUN_STATE" in
+            running|verifying)
+                ! cs_session_running "$name" || error "cs -group job-close: $name is still running" ;;
+            done) ;;
+            parked)
+                facts=$(_job_run_facts "$SESSIONS_ROOT/.unattended/$name/facts.md" "$name" "") || facts=""
+                [[ "$facts" = "Outcome: parked, "* ]] || error "cs -group job-close: no matching run for $1/$2" ;;
+            *)
+                if [ -s "$3/sent" ] && [ ! -d "$SESSIONS_ROOT/.unattended/$name" ]; then
+                    start=$(awk -F '\t' '$2=="unattended" {s=$3} END {print s}' "$3/sent")
+                    kept="$SESSIONS_ROOT/$_JOB_MEMBER/.cs/local/unattended/$_JOB_TASK"
+                    if [[ "$start" =~ ^[0-9a-f]+$ ]]; then
+                        for copy in "$kept" "$kept"@[0-9]*; do
+                            facts=$(_job_run_facts "$copy/facts.md" "$name" "$start") || continue
+                            [ -z "$facts" ] || break
+                        done
+                    fi
+                fi
+                [ -n "$facts" ] || error "cs -group job-close: no matching run for $1/$2" ;;
+        esac
+        if [[ "$facts" = "Outcome: parked, "* ]]; then
+            result=failed
+            reason="reason: ${facts#Outcome: parked, }"
+            reason="${reason%.}"$'\n'
+        else
+            result=done-unverified
+            reason="reason: work on cs/$_JOB_TASK until /finish"$'\n'
+        fi
+    fi
+    cs_write_atomic "$3/outcome" printf 'outcome: %s\n%s' "$result" "$reason" ||
+        error "cs -group job-close: cannot write $3/outcome; job $1/$2 stays open"
+    _cs_unlock "$3/run.lock"
+    info "$1: job $2 closed as $result."
+}
+
+_job_run_send() (  # id, jobdir, member folder
+    local name="$_JOB_MEMBER@$_JOB_TASK" start top
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    export CLAUDE_SESSION_NAME="$_GROUP_NAME"
+    _group_consents "$_GROUP_NAME" "$_JOB_MEMBER" -unattended ||
+        error "cs -group job-send: $_JOB_MEMBER has not consented to unattended runs for $_GROUP_NAME"
+    [ "$(uname -s)" = Darwin ] || error "cs -group job-send: unattended jobs require macOS (platform $(uname -s))"
+    _cs_lock "$2/run.lock" 10 || error "cannot lock $_GROUP_NAME/$1"
+    trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
+    ! _job_closed "$2" || error "cs -group job-send: job $_GROUP_NAME/$1 is closed"
+    [ ! -s "$2/sent" ] || error "cs -group job-send: job $_GROUP_NAME/$1 was already sent"
+    top=$(git -C "$3" rev-parse --show-toplevel 2>/dev/null) && [ "$top" -ef "$3" ] &&
+        start=$(git -C "$3" rev-parse --verify HEAD 2>/dev/null) ||
+        error "cs -group job-send: $_JOB_MEMBER needs a whole repository with a commit"
+    git -C "$3" diff --quiet "$start" -- && git -C "$3" diff --cached --quiet "$start" -- ||
+        error "cs -group job-send: $_JOB_MEMBER has uncommitted tracked changes; an unattended run starts from a clean base"
+    ( run_spawn "$name" --unattended --brief "$2/brief.md" ) || exit 1
+    cs_write_atomic "$2/sent" printf '%s\tunattended\t%s\n' "$(date +%s)" "$start" ||
+        error "cs -group job-send: spawned $name but cannot write $2/sent"
+    _mail_send "$_JOB_MEMBER" --kind notify "Job $_GROUP_NAME/$1 started an unattended run in $name."
 )

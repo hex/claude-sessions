@@ -1670,13 +1670,15 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
         // worktree arm returns before `_group_forget`. A feature whose base is
         // gone is removed here, as `cs -rm` falls through to its `rm -rf`, and
         // takes the file of its name. A session that is no group has none.
-        let consent = root.join(".groups/consent").join(name);
-        if let Err(e) = fs::remove_file(&consent) {
-            if e.kind() != std::io::ErrorKind::NotFound {
-                notes.push(RemovalNote::LeftBehind(format!(
-                    "could not delete its consent file {}; delete it by hand: {e}",
-                    consent.display()
-                )));
+        for list in [".groups/consent", ".groups/consent-unattended"] {
+            let consent = root.join(list).join(name);
+            if let Err(e) = fs::remove_file(&consent) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    notes.push(RemovalNote::LeftBehind(format!(
+                        "could not delete its consent file {}; delete it by hand: {e}",
+                        consent.display()
+                    )));
+                }
             }
         }
     }
@@ -1949,6 +1951,31 @@ fn take_claims_lock(root: &Path, name: &str) -> Result<ClaimsLock, String> {
 /// or cs cannot read the claims. Twin of `_refuse_claimed_member` in
 /// lib/65-sessions.sh; the messages are its.
 fn claimed_member_refusal(root: &Path, name: &str, path: &Path) -> Option<String> {
+    // Unattended jobs have no checkout claim. Match the folder even
+    // when the user selected another name for the same member.
+    if let Ok(entries) = fs::read_dir(root) {
+        let mut groups: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        groups.sort();
+        for owner in groups {
+            let Some(group) = owner.file_name().and_then(|n| n.to_str()) else { continue };
+            if group.starts_with('.') { continue; }
+            let Ok(entries) = fs::read_dir(owner.join(".cs/local/jobs")) else { continue };
+            let mut jobs: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+            jobs.sort();
+            for dir in jobs {
+                let Some(job) = dir.file_name().and_then(|n| n.to_str()) else { continue };
+                if !job_id_ok(job) || dir.join("outcome").is_file() { continue; }
+                let Ok(Some(member)) = job_member(&dir) else { continue };
+                if same_file(&root.join(member), path) && fs::read(dir.join("job"))
+                    .is_ok_and(|data| data.split(|&b| b == b'\n').any(|line| line == b"route: unattended"))
+                {
+                    return Some(format!(
+                        "cs -rm: unattended job {group}/{job} is open for {name}; close it with /job close {job} in {group}, then remove {name}"
+                    ));
+                }
+            }
+        }
+    }
     match claim_naming_member(root, path) {
         Ok(None) => None,
         Ok(Some((group, job, dir))) => Some(format!(
@@ -4032,6 +4059,30 @@ mod tests {
         );
         assert!(job.join("job").is_file(), "the refused group is left whole");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn picker_refuses_open_unattended_member() {
+        let root = std::env::temp_dir().join(format!("cs-run-member-{}", std::process::id()));
+        let dir = root.join("studio/.cs/local/jobs/paint");
+        let game = root.join("game");
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(&game).unwrap();
+        fs::write(dir.join("job"), "member: game\nmode: read\nself: no\nroute: unattended\ntask: paint\ncreated: 1\n").unwrap();
+        assert_eq!(claimed_member_refusal(&root, "game", &game).as_deref(),
+            Some("cs -rm: unattended job studio/paint is open for game; close it with /job close paint in studio, then remove game"));
+        fs::write(dir.join("outcome"), "outcome: abandoned\n").unwrap();
+        assert_eq!(claimed_member_refusal(&root, "game", &game), None);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn job_member_reads_unattended_record() {
+        let dir = std::env::temp_dir().join(format!("cs-job-member-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("job"), "member: game\nmode: read\nself: no\nroute: unattended\ntask: paint\ncreated: 1\n").unwrap();
+        assert_eq!(job_member(&dir).unwrap().as_deref(), Some("game"));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     // `cs -rm` refuses a group whose jobs have no outcome; only its --force

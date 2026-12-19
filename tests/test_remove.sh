@@ -1990,4 +1990,30 @@ run_test test_remove_refuses_a_served_feature_session
 run_test test_remove_refuses_a_feature_session_served_under_the_at_name
 run_test test_remove_a_name_in_other_letter_case_names_the_session_on_disk
 
+_remove_run_job() {
+    create_test_session studio >/dev/null
+    create_test_session game >/dev/null
+    local dir="$CS_SESSIONS_ROOT/studio/.cs/local/jobs/paint"
+    pointer="$CS_SESSIONS_ROOT/game@paint/.cs/local/spawned-by"
+    mkdir -p "$dir" "${pointer%/*}" || return 1
+    printf 'member: game\nmode: read\nself: no\nroute: unattended\ntask: paint\ncreated: 1\n' > "$dir/job"
+    echo studio > "$pointer"
+}
+
+test_remove_run_member() (
+    _remove_run_job || return 1
+    local out rc=0
+    out=$("$CS_BIN" -rm game </dev/null 2>&1) || rc=$?
+    assert_eq "Error: cs -rm: unattended job studio/paint is open for game; close it with /job close paint in studio, then remove game" "$out" "open run" &&
+        assert_eq 1 "$rc" "refused"
+)
+
+test_remove_run_group() (
+    _remove_run_job || return 1
+    CS_ASSUME_TTY=1 "$CS_BIN" -rm studio --force <<< y >/dev/null || return 1
+    assert_eq game "$(cat "$pointer")" "redirect end mail"
+)
+run_test test_remove_run_member
+run_test test_remove_run_group
+
 report_results

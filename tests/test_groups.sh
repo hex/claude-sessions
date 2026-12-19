@@ -5191,4 +5191,236 @@ test_job_skill_receipt() { _group_skill_receipt job; }
 run_test test_group_skill_receipt
 run_test test_job_skill_receipt
 
+_run_job_fixture() {
+    mkdir -p "$TEST_TMPDIR/pm" || return 1
+    _stub_uname "$TEST_TMPDIR" "${1:-Darwin}" || return 1
+    export PATH="$TEST_TMPDIR/pm:$PATH"
+    brief="$TEST_TMPDIR/brief.md"
+    printf '%s\n' '## Goal' paint '## Done when' '- notes' '## Constraints' notes '## Context' notes \
+        '## Review' notes '## Report back' notes '## Delivery' '- goal: branch' > "$brief"
+}
+
+# _group_refusal forwards the optional arguments.
+# shellcheck disable=SC2120
+_new_run_job() {
+    _in_group studio job-new --unattended --member game --task paint --brief "$brief" "$@"
+}
+
+test_run_job_record() (
+    _studio_with_game && _run_job_fixture || return 1
+    local id dir
+    id=$(_new_run_job) || { echo "  FAIL: unattended job creation"; return 1; }
+    dir="$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id"
+    _load_runner && _job_record "$CS_SESSIONS_ROOT/studio" "$id" || return 1
+    assert_eq 'read unattended paint 0' "$_JOB_MODE $_JOB_ROUTE $_JOB_TASK ${#_JOB_WRITES[@]}" "unattended fields" || return 1
+    local bad
+    cp "$dir/job" "$dir/original"
+    for bad in '/^task:/d' 's/task: paint/task: ./' 's/self: no/self: yes/' 's/mode: read/fenced: yes/' 's/created:/write: notes/'; do
+        sed "$bad" "$dir/original" > "$dir/job"
+        printf 'created: 1\n' >> "$dir/job"
+        if _job_record "$CS_SESSIONS_ROOT/studio" "$id"; then echo "  FAIL: accepted $bad"; return 1; fi
+    done
+)
+
+test_run_job_request() (
+    _coordinator && _run_job_fixture || return 1
+    _coordinator_submit 1 _new_run_job || return 1
+    local id
+    id=$(jq -r .job "$journal/$op/receipt")
+    assert_file_contains "$CLAUDE_SESSION_META_DIR/local/jobs/$id/job" 'task: paint' "runner task" || return 1
+    jq -cSj '.sequence=2 | .fields.task="../paint"' "$journal/$op/request" > "$slot/$CS_GROUP_LAUNCH.2"
+    _group_refusal "$CS_GROUP_LAUNCH.2: invalid group request" _drain
+)
+
+test_run_job_options() (
+    _studio_with_game && _run_job_fixture || return 1
+    local opt
+    local -a args
+    for opt in '--mode read' '--write notes' --self --fenced; do
+        read -r -a args <<< "$opt"
+        _group_refusal 'Error: Usage: cs -group job-new --unattended --member <m> --task <t> --brief <file>' _new_run_job "${args[@]}" || return 1
+    done
+    _group_refusal 'Error: Worktree feature name cannot start with a dot' _new_run_job --task . || return 1
+    echo notes > "$brief"
+    _group_refusal "Error: cs -spawn --unattended: $brief has no item under ## Done when; an unattended run ends when its items hold, one per line" _new_run_job
+)
+
+test_run_job_platform() (
+    _studio_with_game && _run_job_fixture Linux || return 1
+    _group_refusal 'Error: cs -group job-new: unattended jobs require macOS (platform Linux)' _new_run_job
+)
+
+test_run_job_subfolder() (
+    _studio_with_game && _run_job_fixture || return 1
+    create_test_session art >/dev/null
+    mkdir "$TEST_TMPDIR/repo" && git init -q "$TEST_TMPDIR/repo" || return 1
+    mv "$CS_SESSIONS_ROOT/art" "$TEST_TMPDIR/repo/art" && ln -s "$TEST_TMPDIR/repo/art" "$CS_SESSIONS_ROOT/art" || return 1
+    _in_group studio add art --consent no >/dev/null || return 1
+    _group_refusal 'Error: cs -group job-new: art is a subfolder member; an unattended job needs a whole-repository member' _new_run_job --member art
+)
+run_test test_run_job_record
+run_test test_run_job_request
+run_test test_run_job_options
+run_test test_run_job_platform
+run_test test_run_job_subfolder
+
+_run_job_open() {
+    _studio_with_game && _run_job_fixture || return 1
+    id=$(_new_run_job) || return 1
+    group_dir="$CS_SESSIONS_ROOT/studio"
+    job="$group_dir/.cs/local/jobs/$id"
+    run="$CS_SESSIONS_ROOT/.unattended/game@paint"
+    start=$(git -C "$CS_SESSIONS_ROOT/game" rev-parse HEAD) || return 1
+    mkdir -p "$run" && _load_runner
+}
+
+_run_job_facts() (
+    local CLAUDE_SESSION_NAME=game@paint RUN_DIR="$run" RUN_VERIFY="$run" CS_FILES="$run" QREFUSED="" QUEUE="$run/queue" NL=$'\n'
+    sed -n '/^_run_facts() {/,/^}/p' "$SCRIPT_DIR/../hooks/stop-blocks.sh" > "$run/helper.sh"
+    export RUN_DIR RUN_VERIFY CS_FILES QREFUSED QUEUE NL
+    source "$run/helper.sh"
+    _run_git() { git -C "$CS_SESSIONS_ROOT/game" "$@"; }
+    _run_round_load() { :; }
+    _run_goal_task() { :; }
+    _run_base_tasks() { :; }
+    _run_commits_tagged() { :; }
+    _run_delivery_mode() { :; }
+    _run_delivered() { :; }
+    _run_done_items() { :; }
+    _run_open_decisions() { :; }
+    echo "$start" > "$run/start-sha"
+    echo "$1" > "$run/state"
+    _run_facts "$1" "$2" > "$run/facts.md"
+)
+
+test_run_job_state() (
+    _run_job_open || return 1
+    assert_eq new "$(_job_state "$group_dir" "$id")" "new" || return 1
+    printf '1\tunattended\t%s\n' "$start" > "$job/sent"
+    assert_eq sent "$(_job_state "$group_dir" "$id")" "sent" || return 1
+    _run_job_facts "done" notes || return 1
+    assert_eq taken "$(_job_state "$group_dir" "$id")" "run took job" || return 1
+    _job_close studio "$id" "done" || return 1
+    assert_file_contains "$job/outcome" 'outcome: done-unverified' "branch" &&
+        assert_file_contains "$job/outcome" 'reason: work on cs/paint until /finish' "finish" &&
+        assert_eq closed "$(_job_state "$group_dir" "$id")" "closed"
+)
+
+test_run_job_live() (
+    _run_job_open || return 1
+    cs_session_running() { [ "$1" = game@paint ]; }
+    local state
+    for state in running verifying; do
+        echo "$state" > "$run/state"
+        _group_refusal 'Error: cs -group job-close: game@paint is still running' _job_close studio "$id" "done" || return 1
+    done
+    echo running > "$run/state"
+    cs_session_running() { return 1; }
+    for state in failed abandoned; do
+        _job_close studio "$id" "$state" || return 1
+        assert_file_contains "$job/outcome" "outcome: $state" "given up" || return 1
+        mv "$job/outcome" "$job/$state"
+    done
+    _job_close studio "$id" "done" && assert_file_contains "$job/outcome" 'outcome: done-unverified' "dead run"
+)
+
+test_run_job_kept() (
+    _run_job_open || return 1
+    local kept="$CS_SESSIONS_ROOT/game/.cs/local/unattended/paint"
+    _run_job_facts parked notes || return 1
+    _job_close studio "$id" "done" || { echo "  FAIL: parked run"; return 1; }
+    assert_file_contains "$job/outcome" 'reason: notes' "park reason" || return 1
+    mv "$job/outcome" "$job/parked"
+    mkdir -p "$kept" && cp "$run/facts.md" "$kept/"
+    _run_job_facts "done" notes && mv "$run" "$kept@2" || return 1
+    sed '7s/since .*/since 0123:/' "$kept@2/facts.md" > "$job/copy"
+    mv "$job/copy" "$kept@2/facts.md"
+    _group_refusal "Error: cs -group job-close: no matching run for studio/$id" _job_close studio "$id" "done" || return 1
+    printf '1\tunattended\t%s\n' "$start" > "$job/sent"
+    _job_close studio "$id" "done" && assert_file_contains "$job/outcome" 'outcome: failed' "kept park" || return 1
+    mv "$job/outcome" "$job/failed"
+    printf '1\tunattended\t0123\n' > "$job/sent"
+    _job_close studio "$id" "done" && assert_file_contains "$job/outcome" 'outcome: done-unverified' "second run"
+)
+run_test test_run_job_state
+run_test test_run_job_live
+run_test test_run_job_kept
+
+test_run_job_consent() (
+    _studio_with_game || return 1
+    local file="$CS_SESSIONS_ROOT/.groups/consent-unattended/studio" before
+    before=$(_in_group studio list --porcelain) || return 1
+    _in_group studio rm game >/dev/null || return 1
+    _in_group studio add game --consent no --unattended yes || { echo "  FAIL: grant unattended consent"; return 1; }
+    assert_eq "$before" "$(_in_group studio list --porcelain)" "stable roster" || return 1
+    assert_file_contains "$file" game "consent" || return 1
+    _in_group studio rm game && assert_not_exists "$file" "removed consent" || return 1
+    _in_group studio add game --consent yes --unattended no || return 1
+    assert_not_exists "$file" "independent consent" || return 1
+    _load_runner && _group_forget studio && assert_not_exists "$file" "forgot consent"
+)
+
+test_run_job_approval() (
+    _coordinator || return 1
+    _group_refusal 'studio: add needs your approval; type: !cs -group add notes --consent no --unattended yes' _in_group studio add notes --consent no --unattended yes || return 1
+    assert_not_exists "$slot" "no submission" || return 1
+    _stage_group add notes no || return 1
+    jq -cSj '.fields.unattended="yes"' "$slot/$op" > "$slot/bad" && mv "$slot/bad" "$slot/$op" || return 1
+    _group_refusal "$op: invalid group request" _drain
+)
+run_test test_run_job_consent
+run_test test_run_job_approval
+
+test_run_job_send_approval() (
+    _coordinator && _run_job_fixture && _coordinator_submit 1 _new_run_job || return 1
+    local id
+    id=$(jq -r .job "$journal/$op/receipt")
+    _group_refusal "studio: job-send needs your approval; type: !cs -group job-send $id" _in_group studio job-send "$id" || return 1
+    assert_not_exists "$slot/$CS_GROUP_LAUNCH.2" "no submission" || return 1
+    jq -cSj --arg id "$id" '.sequence=2 | .verb="job-send" | .fields={id:$id}' "$journal/$op/request" > "$slot/$CS_GROUP_LAUNCH.2"
+    _group_refusal "$CS_GROUP_LAUNCH.2: invalid group request" _drain &&
+        assert_not_exists "$CS_SESSIONS_ROOT/.spawn/game@paint.seed" "no seed"
+)
+
+test_run_job_send() (
+    _studio_with_game && _run_job_fixture || return 1
+    local game="$CS_SESSIONS_ROOT/game" seed="$CS_SESSIONS_ROOT/.spawn/game@paint.seed" id
+    id=$(_new_run_job) || return 1
+    _group_refusal 'Error: cs -group job-send: game has not consented to unattended runs for studio' _in_group studio job-send "$id" || return 1
+    assert_not_exists "$seed" "no consent" || return 1
+    _in_group studio job-close "$id" --as abandoned && _in_group studio rm game &&
+        _in_group studio add game --consent yes --unattended yes || return 1
+    id=$(_new_run_job) || return 1
+    echo notes > "$game/notes"
+    git -C "$game" add notes || return 1
+    _group_refusal 'Error: cs -group job-send: game has uncommitted tracked changes; an unattended run starts from a clean base' _in_group studio job-send "$id" || return 1
+    assert_not_exists "$seed" "dirty" || return 1
+    git -C "$game" reset -q HEAD -- notes || return 1
+    _in_group studio job-send "$id" || return 1
+    assert_eq studio "$(sed -n 2p "$seed")" "no job" &&
+        assert_eq '--- cs-spawn-unattended ---' "$(sed -n 3p "$seed")" "run" &&
+        assert_eq "$(printf 'unattended\t%s' "$(git -C "$game" rev-parse HEAD)")" "$(cut -f2- "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent")" "start" &&
+        assert_eq 'studio notify' "$(jq -r '.from+" "+.kind' "$game/.cs/local/mail/new"/*.json)" "one notify"
+)
+
+test_run_job_spawn_invariant() (
+    _studio_with_game && _run_job_fixture || return 1
+    _group_refusal 'Error: cs -spawn --job: a job is no unattended run; drop --unattended' "$CS_BIN" -spawn game --job x --unattended --brief "$brief"
+)
+run_test test_run_job_send_approval
+run_test test_run_job_send
+run_test test_run_job_spawn_invariant
+
+test_run_job_skills() (
+    local skill token
+    for skill in group job; do
+        for token in 'cs -group job-new --unattended --member <m> --task <t> --brief <f>' \
+            '!cs -group add <m> --consent yes --unattended yes' '!cs -group job-send <id>' \
+            'done-unverified' 'parked' 'taken' 'abandoned'; do
+            grep -Fq "$token" "$SCRIPT_DIR/../skills/$skill/SKILL.md" || { echo "  FAIL: /$skill missing $token"; return 1; }
+        done
+    done
+)
+run_test test_run_job_skills
+
 report_results
