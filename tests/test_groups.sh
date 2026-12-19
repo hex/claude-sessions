@@ -363,6 +363,22 @@ test_a_mac_group_starts_under_its_launch_settings() (
         "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$settings")" "the next start rewrites the hooks with the next nonce" || return 1
 )
 
+# A group at the top of a checkout whose members are folders in it (Q6(a))
+# shares its .git with them, so its launch settings deny that .git once.
+test_a_mac_root_group_denies_its_own_git_once() (
+    local R="$CS_SESSIONS_ROOT" m out
+    _on_a_mac || return 1
+    create_test_session_with_git studio > /dev/null || return 1
+    for m in art paint; do
+        mkdir -p "$R/studio/$m/.cs/local" && printf '# Session\n' > "$R/studio/$m/CLAUDE.md" &&
+            ln -s "$R/studio/$m" "$R/$m" || return 1
+        _in_group studio add "$m" --consent yes > /dev/null || return 1
+    done
+    out=$("$CS_BIN" studio < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "[\"$R/studio/.git\"]" "$(jq -c '[.sandbox.filesystem.denyWrite[] | select(endswith("/.git"))]' "$R/.groups/launch/studio/settings.json")" \
+        "the shared .git is denied once" || return 1
+)
+
 # Off macOS a group's claude starts with deny.json alone, as before the
 # launch settings: Edit rules on each member's .cs, no sandbox key, no
 # launch folder and no CS_GROUP_LAUNCH (T3).
@@ -3816,6 +3832,7 @@ run_test test_group_list_gives_each_members_live_state
 run_test test_group_list_finds_a_members_record_under_its_claude_name
 run_test test_a_member_left_out_is_named_once_when_the_resume_fails
 run_test test_a_mac_group_starts_under_its_launch_settings
+run_test test_a_mac_root_group_denies_its_own_git_once
 run_test test_a_linux_group_starts_with_its_deny_rules_only
 run_test test_a_mac_group_start_refuses_a_tier_that_widens_its_sandbox
 run_test test_a_mac_group_start_denies_its_claude_the_commands_a_tier_excludes
