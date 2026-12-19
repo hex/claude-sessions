@@ -1002,9 +1002,6 @@ $said"
 # What a yes to the offer wrote to the base's .worktreeinclude in this run,
 # less its last newline; empty when no yes wrote the file.
 _CS_IMPORT_OFFER_WROTE=""
-# The exit status of the signal that reached cs during the create after such
-# a yes (130 for INT, 143 for TERM, 129 for HUP); empty when none did.
-_CS_IMPORT_OFFER_SIGNAL=""
 
 # Leaves the base as it was before a yes to the offer, for a create that
 # failed after it: removes the .worktreeinclude the yes wrote, which was not
@@ -1012,10 +1009,17 @@ _CS_IMPORT_OFFER_SIGNAL=""
 # says so on stderr in one line. A file that is no longer what the yes wrote,
 # or is a link now, is left, and cs says that instead. The records the
 # answer settled stay as they are: no line of them keeps the next create
-# from asking.
-_import_offer_take_back() {  # base_dir
+# from asking. <create_status> is the failed create's own: at
+# _CS_WORKTREE_HALF_MADE part of what it made is still there
+# (_create_worktree_exit), so the file is left too, and cs says so rather
+# than that no feature was created.
+_import_offer_take_back() {  # base_dir create_status
     local file="$1/.worktreeinclude" now said
     [ -n "$_CS_IMPORT_OFFER_WROTE" ] || return 0
+    if [ "$2" = "$_CS_WORKTREE_HALF_MADE" ]; then
+        warn "cs leaves $file, which it wrote at your yes, as part of the half-made feature is still there; remove the file too, or the next new feature gets the directories it names." >&2
+        return 0
+    fi
     if [ -L "$file" ] || [ ! -f "$file" ] || ! now=$(cat -- "$file" 2> /dev/null) || [ "$now" != "$_CS_IMPORT_OFFER_WROTE" ]; then
         warn "$file is not as cs wrote it at your yes, so cs leaves it as it is, though no feature was created." >&2
         return 0

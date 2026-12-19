@@ -1167,9 +1167,15 @@ create_worktree_session() {
     # command-substituted, so the trap is its subshell's own: it removes the
     # lists however the create ends, and abandons a create that fails at or
     # after git worktree add (_create_worktree_exit). Globals, as the trap runs
-    # after the locals are gone.
+    # after the locals are gone. A shell that HUP, INT or TERM ends need not
+    # run its EXIT trap (measured: bash 5.3 skips it on INT and TERM, 3.2 on
+    # TERM), and bash resets the caller's traps in this subshell, so each of
+    # those exits with its own status here, which runs it.
     _CS_WORKTREEINCLUDE_LIST="" _CS_IMPORT_ROOTS="" _CS_IMPORT_STDERR="" _CS_WORKTREE_MADE="" _CS_WORKTREE_BRANCH_MADE="" _CS_IMPORT_RECORD_MADE=""
     trap '_create_worktree_exit' EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     # A record of a feature of this name that is gone would be read as this
     # one's.
     local stale_record
@@ -1352,6 +1358,9 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     _harden_session_meta "$wt_dir"
     chmod 700 "$wt_dir" 2>/dev/null || true
 
+    # The feature is made: a signal from here on leaves it, and the caller,
+    # which noted the signal, ends with it once this returns.
+    trap '' HUP INT TERM
     _CS_WORKTREE_MADE="" _CS_WORKTREE_BRANCH_MADE="" _CS_IMPORT_RECORD_MADE=""
     echo "$wt_dir"
 }
@@ -1361,18 +1370,26 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
 # exits non-zero at or after git worktree add. A subshell a step of the create runs in
 # does not run it: bash resets the trap there. Its own BASH_SUBSHELL is no
 # test of that, as bash 3.2 reads 0 in the trap of a command substitution
-# whose last command was the function.
+# whose last command was the function. It ignores HUP, INT and TERM while it
+# runs, so a second interrupt cannot cut the rollback short. A create that
+# failed ends with status 1, or with _CS_WORKTREE_HALF_MADE when the
+# rollback left part of what the add made (_worktree_abandon says what), so
+# the caller does not say that no feature was created.
+_CS_WORKTREE_HALF_MADE=2
 _create_worktree_exit() {
-    local status=$?
+    local status=$? half_made=""
+    trap '' HUP INT TERM
     if [ "$status" != 0 ] && { [ -n "${_CS_WORKTREE_MADE:-}" ] || [ "${_CS_WORKTREE_BRANCH_MADE:-}" = 1 ]; }; then
-        _worktree_abandon "$_CS_WORKTREE_BASE" "$_CS_WORKTREE_MADE" "$_CS_WORKTREE_BRANCH" "$_CS_WORKTREE_BRANCH_MADE" "${_CS_IMPORT_ROOTS:-}" || true
+        _worktree_abandon "$_CS_WORKTREE_BASE" "$_CS_WORKTREE_MADE" "$_CS_WORKTREE_BRANCH" "$_CS_WORKTREE_BRANCH_MADE" "${_CS_IMPORT_ROOTS:-}" || half_made=1
     fi
     if [ "$status" != 0 ] && [ -n "${_CS_IMPORT_RECORD_MADE:-}" ]; then
         rm -rf -- "$_CS_IMPORT_RECORD_MADE" \
             || warn "cs could not delete $_CS_IMPORT_RECORD_MADE, the record of the half-made feature; delete it by hand" >&2
     fi
     rm -f "${_CS_WORKTREEINCLUDE_LIST:-}" "${_CS_IMPORT_ROOTS:-}" "${_CS_IMPORT_STDERR:-}"
-    return 0
+    [ "$status" != 0 ] || return 0
+    [ -z "$half_made" ] || exit "$_CS_WORKTREE_HALF_MADE"
+    exit 1
 }
 
 # The /finish progress record: one JSON object, replaced whole at each step of
