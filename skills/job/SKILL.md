@@ -15,7 +15,10 @@ Run every command below in this session. `cs -group` reads the group's
 name from the session it runs in, and refuses to run anywhere else.
 
 In the sandbox, `cs -group jobs --porcelain` and `cs -msg log` run directly.
-The sandbox refuses `cs -commit-paths`, including `--job`. Run it from a terminal.
+A self job's `cs -commit-paths --job <group>/<id>` queues a request like the
+commands below, and when its receipt's `exit` is 0, the receipt's `head` field
+holds the commit it made. The sandbox refuses every other `cs -commit-paths`
+form, `--accept-head` included. Run those from a terminal.
 Receipt commands run directly. Every other cs command in this skill queues
 a request, including `cs -group list --porcelain`, and prints
 `request <operation> queued; its result comes back after this command`.
@@ -51,7 +54,10 @@ An edit this group's own claude makes in a member's checkout is a job too:
 add `--self` to job-new. It holds the checkout at once, refusing if any
 session writes there now, and the group's claude does the work and
 commits with `cs -commit-paths --job <group>/<id>`. In the sandbox,
-ask the user to run this command from a terminal.
+this command queues a request, and when the receipt's `exit` is 0, its
+`head` field holds the commit it made. To commit a self job from the
+sandbox, give it `--write` paths: when its write set is the member's whole
+folder, the receipt's diagnostic ends in `committer profile unavailable`.
 
 ## /job send <id>
 
