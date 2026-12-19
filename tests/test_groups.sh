@@ -4359,6 +4359,120 @@ test_group_close_receipt() { _retry_close receipt; }
 run_test test_group_close_release
 run_test test_group_close_receipt
 
+# T11: a self job commits by request. The runner checks the job, then runs
+# cs -commit-paths --job outside the sandbox under the committer profile,
+# which needs the real sandbox-exec, so the commit tests run on macOS only.
+_self_commit_platform() {
+    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ]
+}
+
+# A job on game's art/ made by request from the sandboxed coordinator, with
+# its receipt acknowledged, and a sky in art/a.txt; sets art_id and
+# commit_op, the operation the next request gets.
+_art_job_by_request() {  # [--self]
+    printf 'paint\n' > "$TEST_TMPDIR/brief.md"
+    _in_group studio job-new --member game --mode write --write art/ "$@" --brief "$TEST_TMPDIR/brief.md" > /dev/null || return 1
+    art_id=$(_drain | jq -er 'select(.exit==0) | .job') || return 1
+    "$CS_BIN" -request-ack "$op" > /dev/null && _drain > /dev/null || return 1
+    commit_op="$CS_GROUP_LAUNCH.2"
+    mkdir -p "$CS_SESSIONS_ROOT/game/art" && printf 'sky\n' > "$CS_SESSIONS_ROOT/game/art/a.txt"
+}
+
+_art_commit() {
+    printf 'art/a.txt\0' | "$CS_BIN" -commit-paths -m 'Paint the sky' --job "studio/$art_id"
+}
+
+# The receipt of a commit request cs refused, nothing committed.
+_art_commit_refused() {  # head, diagnostic
+    local head
+    head=$(git -C "$CS_SESSIONS_ROOT/game" rev-parse HEAD) || return 1
+    assert_eq "request $commit_op queued; its result comes back after this command" "$(_art_commit)" "queue the commit" || return 1
+    assert_eq "$(jq -cn --arg op "$commit_op" --arg head "$1" --arg d "$2" \
+        '{operation:$op,state:"completed",exit:1,head:$head,diagnostic:($d+"\n"),output:""}')" "$(_drain)" "refused commit receipt" || return 1
+    assert_eq "$head" "$(git -C "$CS_SESSIONS_ROOT/game" rev-parse HEAD)" "nothing committed" || return 1
+}
+
+test_group_self_commit() (
+    _self_commit_platform || return 0
+    _coordinator && _art_job_by_request --self || return 1
+    local game="$CS_SESSIONS_ROOT/game" head
+    _coordinator_submit 2 _art_commit || return 1
+    head=$(git -C "$game" rev-parse HEAD)
+    assert_eq "$(jq -cn --arg op "$commit_op" --arg head "$head" \
+        '{operation:$op,state:"completed",exit:0,head:$head,diagnostic:"",output:($head+"\n")}')" \
+        "$(cat "$journal/$commit_op/receipt")" "self commit receipt" || return 1
+    assert_eq art/a.txt "$(git -C "$game" diff-tree -r --no-commit-id --name-only HEAD)" "the commit holds the one file" || return 1
+    assert_eq "$head" "$(cat "$(_claim_dir "$game")/commits")" "the claim records the commit" || return 1
+)
+
+test_group_self_commit_closed() (
+    _coordinator && _art_job_by_request --self || return 1
+    chmod 755 "$launch_dir"
+    _in_group studio job-close "$art_id" --as abandoned > /dev/null || return 1
+    chmod 555 "$launch_dir"
+    _art_commit_refused - "Error: job studio/$art_id is closed; nothing committed"
+)
+
+test_group_self_commit_not_self() (
+    _coordinator && _art_job_by_request || return 1
+    _art_commit_refused - "Error: job studio/$art_id is not a self job; nothing committed"
+)
+
+# H2: a hook under an in-tree core.hooksPath, which the coordinator's Bash
+# can edit, runs under the profile, which refuses its write outside art/.
+test_group_self_commit_hook() (
+    _self_commit_platform || return 0
+    _coordinator || return 1
+    local game="$CS_SESSIONS_ROOT/game"
+    mkdir -p "$game/hooks" || return 1
+    printf '#!/bin/sh\n/usr/bin/touch outside.txt 2>/dev/null || { echo "pre-commit: outside.txt refused" >&2; exit 1; }\n' > "$game/hooks/pre-commit"
+    chmod +x "$game/hooks/pre-commit" && git -C "$game" add hooks && git -C "$game" commit -qm hooks &&
+        git -C "$game" config core.hooksPath hooks || return 1
+    _art_job_by_request --self || return 1
+    _art_commit_refused "$(git -C "$game" rev-parse HEAD)" \
+        "pre-commit: outside.txt refused"$'\n'"Error: git commit failed; the index is as it was; nothing committed" || return 1
+    assert_not_exists "$game/outside.txt" "the hook wrote nothing outside the write set"
+)
+
+# A kill after the commit and before its receipt: the replay commits nothing,
+# even with a new change in the write set, and the operation awaits review.
+test_group_self_commit_replay() (
+    _self_commit_platform || return 0
+    _coordinator && _art_job_by_request --self || return 1
+    local game="$CS_SESSIONS_ROOT/game" rc=0 head
+    assert_eq "request $commit_op queued; its result comes back after this command" "$(_art_commit)" "queue the commit" || return 1
+    _interrupt_group_mail || rc=$?
+    assert_eq 143 "$rc" "stop before the receipt" || return 1
+    assert_not_exists "$journal/$commit_op/receipt" "no interrupted receipt" || return 1
+    head=$(git -C "$game" rev-parse HEAD)
+    printf 'moon\n' > "$game/art/a.txt"
+    _group_refusal "uncertain operation $commit_op requires review; type: !cs -group reconcile $commit_op" _drain || return 1
+    assert_eq "$head" "$(git -C "$game" rev-parse HEAD)" "the replay commits nothing" || return 1
+)
+
+# Q7: a fenced self job stays refused when the sandboxed coordinator asks,
+# on any platform the fence takes.
+test_group_self_fenced_refused() (
+    _coordinator || return 1
+    mkdir -p "$TEST_TMPDIR/pm" && _stub_uname "$TEST_TMPDIR" Darwin || return 1
+    printf '#!/bin/sh\nexit 0\n' > "$TEST_TMPDIR/pm/sandbox-exec" && chmod +x "$TEST_TMPDIR/pm/sandbox-exec" || return 1
+    export PATH="$TEST_TMPDIR/pm:$PATH"
+    printf 'paint\n' > "$TEST_TMPDIR/brief.md"
+    _in_group studio job-new --member game --mode write --write art/ --self --fenced --brief "$TEST_TMPDIR/brief.md" > /dev/null || return 1
+    local receipt
+    receipt=$(_drain) || return 1
+    assert_eq "$(jq -cn --arg op "$op" --arg job "$(cat "$journal/$op/intent")" \
+        '{operation:$op,state:"completed",exit:1,head:"-",diagnostic:"Error: cs -group job-new: fenced self jobs need a dedicated launch and are disabled\n",output:"",job:$job}')" \
+        "$receipt" "fenced self refusal" || return 1
+    assert_not_exists "$CLAUDE_SESSION_META_DIR/local/jobs" "no job made" || return 1
+)
+run_test test_group_self_commit
+run_test test_group_self_commit_closed
+run_test test_group_self_commit_not_self
+run_test test_group_self_commit_hook
+run_test test_group_self_commit_replay
+run_test test_group_self_fenced_refused
+
 test_group_direct_message() (
     _coordinator || return 1
     chmod 755 "$launch_dir"
