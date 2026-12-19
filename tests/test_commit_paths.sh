@@ -2512,8 +2512,18 @@ _run_change() {
         "$BASH" "$CS_BIN" -commit-requests "$@"
 }
 
-test_request_commits() (
-    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 0
+# A test that runs macOS's sandbox-exec skips (77) on a host without it. The
+# guard runs in the test's { } wrapper, outside its ( ) body: run_test reads
+# SKIP_REASON in its own shell, and an assignment made in the body's subshell
+# ends with that subshell.
+_require_sandbox_exec() {
+    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] && return 0
+    SKIP_REASON="no macOS sandbox-exec at /usr/bin/sandbox-exec"
+    echo "    SKIP: $SKIP_REASON"
+    return 77
+}
+
+_sandboxed_request_commits() (
     _request_fixture || return 1
     local h g a out rc=0
     h=$(git -C "$REPO" rev-parse HEAD)
@@ -2540,6 +2550,7 @@ test_request_commits() (
     _queue_change art art/a.txt 3 || return 1
     _run_change art | jq -e '.exit==1 and (.diagnostic|contains("HEAD is"))' >/dev/null || return 1
 )
+test_request_commits() { _require_sandbox_exec || return $?; _sandboxed_request_commits; }
 
 run_test test_request_commits
 
