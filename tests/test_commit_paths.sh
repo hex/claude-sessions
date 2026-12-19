@@ -2341,7 +2341,10 @@ test_fenced_broken_pipe() (
     parent=$(git -C "$REPO" rev-parse HEAD) || return 1
     echo game > "$REPO/code/c.txt"
     _name code/c.txt
-    "$CS_BIN" -commit-paths -m game --job studio/game < "$TEST_TMPDIR/named" 2>"$TEST_TMPDIR/err" | : || rc=$?
+    # perl puts PIPE back to its default before it runs cs, so a test started
+    # with PIPE ignored still sees cs die of the closed reader.
+    perl -e '$SIG{PIPE} = "DEFAULT"; exec @ARGV or exit 127' -- "$CS_BIN" -commit-paths -m game --job studio/game \
+        < "$TEST_TMPDIR/named" 2>"$TEST_TMPDIR/err" | : || rc=$?
     assert_eq 141 "$rc" "closed SHA reader" || return 1
     assert_eq "$parent" "$(git -C "$REPO" rev-parse HEAD^)" "commit stands" || return 1
     assert_eq "fenced publication stopped at studio/game; review the checkout before using --accept-head" "$(tail -1 "$TEST_TMPDIR/err")" "signal warning" || return 1
