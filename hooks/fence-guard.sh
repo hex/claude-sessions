@@ -97,7 +97,124 @@ Acknowledge it with cs -request-ack $op; until then cs refuses the next request.
     done
 }
 
+# A PreToolUse answer that denies the file tool for <reason>.
+group_deny() {  # reason
+    jq -nc --arg why "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$why}}' ||
+        guard_failure "$1"
+    exit 0
+}
+
+# Prints the first of <denied paths> (one per line) that <path> lies in,
+# by identity: the deepest part of each that exists, through links, as
+# device and inode numbers. <path> lies in a denied path that exists when
+# that path's numbers are among those of the deepest existing part of
+# <path> and each folder above it. It lies in one that does not when the
+# deepest existing parts of both are one folder and the rest of <path>
+# begins with the rest of the denied path, compared case-folded, as APFS
+# compares names. Exit 0: it lies in the printed path; 1: in none; 3: it
+# is a file with more than one link; 4: it is neither a folder nor a
+# regular file; anything else: a path cs cannot resolve (relative, with .
+# or .. or //, or through a dangling link).
+group_denied() {  # path, denied paths
+    perl -MCwd=realpath -MUnicode::Normalize=NFD -e '
+      use feature "fc";
+      my ($target, $entries) = @ARGV;
+      sub split_existing {
+        my ($p) = @_;
+        return unless $p =~ m{^/} && $p !~ m{(?:^|/)\.{1,2}(?:/|$)|//};
+        my $rest = "";
+        while (!lstat $p) {
+          return unless $!{ENOENT} && $p =~ s{(/[^/]+)$}{};
+          $rest = $1.$rest;
+          $p = "/" if $p eq "";
+        }
+        my $real = realpath($p);
+        return unless defined $real;
+        return ($real, $rest);
+      }
+      sub id_chain {
+        my ($p) = @_;
+        my @ids;
+        while (1) {
+          my @s = stat $p or return;
+          push @ids, "$s[0]:$s[1]";
+          last if $p eq "/";
+          $p =~ s{/[^/]*$}{};
+          $p = "/" if $p eq "";
+        }
+        return @ids;
+      }
+      sub folded { my ($s) = @_; utf8::decode($s); return fc(NFD($s)); }
+      my ($real, $rest) = split_existing($target) or exit 2;
+      my @chain = id_chain($real) or exit 2;
+      my %in = map { $_ => 1 } @chain;
+      my $tail = folded($rest);
+      for my $entry (split /\n/, $entries) {
+        my ($entry_real, $entry_rest) = split_existing($entry) or exit 2;
+        my ($id) = id_chain($entry_real) or exit 2;
+        my $hit;
+        if ($entry_rest eq "") {
+          $hit = $in{$id};
+        } elsif ($id eq $chain[0]) {
+          my $name = folded($entry_rest);
+          $hit = $tail eq $name || index($tail, "$name/") == 0;
+        }
+        if ($hit) { print $entry; exit 0 }
+      }
+      if ($rest eq "") {
+        my @s = stat $real or exit 2;
+        exit 4 unless -d _ || -f _;
+        exit 3 if -f _ && $s[3] > 1;
+      }
+      exit 1;
+    ' -- "$@"
+}
+
+# group-pre: before each Write, Edit or NotebookEdit of group <group>'s
+# claude, deny a write into any path the sandbox of its launch settings
+# ($sessions/.groups/launch/<group>/settings.json) denies (design 3.3, F68).
+# File tools ignore the sandbox, and their deny rules match path strings by
+# letter case where APFS does not, so the target is matched by identity
+# (group_denied). A write elsewhere gets no output. Launch settings that
+# are missing, a link or unreadable, a tool input with no file path, a path
+# that is not absolute and a path cs cannot resolve all deny.
+group_pre() {  # mode, sessions root, group, nonce
+    local sessions=$2 group=$3 settings input entries paths path hit rc
+    settings="$sessions/.groups/launch/$group/settings.json"
+    command -v jq >/dev/null 2>&1 || guard_failure "jq unavailable"
+    input=$(cat) || guard_failure "unreadable callback"
+    [ -f "$settings" ] && [ ! -L "$settings" ] ||
+        group_deny "$group's launch settings $settings are missing or a link, so its claude may write no file"
+    entries=$(jq -er '.sandbox.filesystem.denyWrite
+        | select(type == "array" and length > 0 and all(.[]; type == "string" and startswith("/") and (test("[[:cntrl:]]") | not)))
+        | .[]' "$settings" 2>/dev/null) ||
+        group_deny "$group's launch settings $settings list no denied paths cs can read, so its claude may write no file"
+    paths=$(jq -er '[.tool_input.file_path, .tool_input.notebook_path] | map(strings)
+        | select(length > 0 and all(.[]; length > 0 and (test("[[:cntrl:]]") | not)))
+        | .[]' <<< "$input" 2>/dev/null) ||
+        group_deny "the tool names no file path cs can check, so $group's claude may not run it"
+    while IFS= read -r path; do
+        case "$path" in
+            /*) ;;
+            *) group_deny "$path is not an absolute path, so $group's claude may not write it" ;;
+        esac
+        rc=0
+        hit=$(group_denied "$path" "$entries") || rc=$?
+        case "$rc" in
+            0) group_deny "$path lies in $hit, which $group's claude may not write" ;;
+            1) ;;
+            3) group_deny "$path is a file with more than one link, so $group's claude may not write it" ;;
+            4) group_deny "$path is neither a folder nor a regular file, so $group's claude may not write it" ;;
+            *) group_deny "cs cannot resolve $path, so $group's claude may not write it" ;;
+        esac
+    done <<< "$paths"
+}
+
 case "${1:-}" in
+    group-pre)
+        [ "$#" = 4 ] || guard_failure "invalid callback arguments"
+        group_pre "$@"
+        exit 0 ;;
     group-post|group-failure|group-stop)
         [ "$#" = 4 ] || guard_failure "invalid callback arguments"
         group_drain "$@"
