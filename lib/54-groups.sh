@@ -604,13 +604,15 @@ _job_id_ok() {  # id
 # hold is missing or malformed. Called directly; prints nothing.
 _job_record() {  # group dir, id
     local file="$1/.cs/local/jobs/$2/job" line
-    _JOB_MEMBER="" _JOB_MODE="" _JOB_SELF="" _JOB_CREATED="" _JOB_FENCED=no
+    _JOB_MEMBER="" _JOB_MODE="" _JOB_SELF="" _JOB_CREATED="" _JOB_FENCED=no _JOB_ROUTE="" _JOB_TASK=""
     _JOB_WRITES=()
     _job_id_ok "$2" && [ -f "$file" ] && [ ! -L "$file" ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in
             "member: "?*) _JOB_MEMBER="${line#member: }" ;;
             "mode: "?*) _JOB_MODE="${line#mode: }" ;;
+            "route: "*) _JOB_ROUTE="${line#route: }" ;;
+            "task: "*) _JOB_TASK="${line#task: }" ;;
             "fenced: yes") _JOB_FENCED=yes ;;
             "self: "?*) _JOB_SELF="${line#self: }" ;;
             "write: "?*) _JOB_WRITES+=("${line#write: }") ;;
@@ -618,6 +620,10 @@ _job_record() {  # group dir, id
         esac
     done < "$file"
     [ -n "$_JOB_MEMBER" ] && [ -n "$_JOB_CREATED" ] || return 1
+    if [ -n "$_JOB_ROUTE$_JOB_TASK" ]; then
+        [ "$_JOB_ROUTE/$_JOB_MODE/$_JOB_SELF/$_JOB_FENCED" = unattended/read/no/no ] &&
+            _feature_name_ok "$_JOB_TASK" && _feature_name_ok "$_JOB_MEMBER" || return 1
+    fi
     case "$_JOB_MODE/$_JOB_SELF" in
         write/yes | write/no) [ ${#_JOB_WRITES[@]} -gt 0 ] ;;
         read/yes | read/no) [ ${#_JOB_WRITES[@]} -eq 0 ] ;;
@@ -734,12 +740,13 @@ _job_list() {  # --porcelain
 }
 
 # The job file's text for a new job.
-_job_text() {  # member, mode, self, created, write-set path...
+_job_text() {  # member, mode, self, created, fenced, route, task, write-set path...
     local w
     printf 'member: %s\nmode: %s\nself: %s\n' "$1" "$2" "$3"
     local created="$4"
     if [ "$5" = yes ]; then printf 'fenced: yes\n'; fi
-    shift 5
+    if [ "$6" = unattended ]; then printf 'route: unattended\ntask: %s\n' "$7"; fi
+    shift 7
     for w in "$@"; do
         printf 'write: %s\n' "$w"
     done
@@ -747,16 +754,19 @@ _job_text() {  # member, mode, self, created, write-set path...
 }
 
 _job_new() {
+    local route="" task="" explicit_mode=no has_task=no
     local fenced=no member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock lock_rc=0 lock_why
     local -a writes=()
     local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>"
     while [ $# -gt 0 ]; do
         case "$1" in
-            --member | --mode | --write | --brief)
+            --unattended) route=unattended; shift ;;
+            --member | --mode | --write | --brief | --task)
                 [ $# -ge 2 ] || error "$usage"
                 case "$1" in
                     --member) member="$2" ;;
-                    --mode) mode="$2" ;;
+                    --mode) mode="$2"; explicit_mode=yes ;;
+                    --task) task="$2"; has_task=yes ;;
                     --write) writes+=("$2") ;;
                     --brief) brief="$2" ;;
                 esac
@@ -767,6 +777,17 @@ _job_new() {
             *) error "$usage" ;;
         esac
     done
+    if [ "$route" = unattended ]; then
+        usage="Usage: cs -group job-new --unattended --member <m> --task <t> --brief <file>"
+        [ "$explicit_mode/$self/$fenced/${#writes[@]}" = no/no/no/0 ] && [ -n "$task" ] || error "$usage"
+        mode="read"
+        cs_split_worktree_name "$member@$task"
+        [ "$(uname -s)" = Darwin ] || error "cs -group job-new: unattended jobs require macOS (platform $(uname -s))"
+        [ -f "$brief" ] && [ -r "$brief" ] || error "cs -group job-new: cannot read the brief $brief"
+        _require_unattended_brief "$brief" "$member@$task"
+    elif [ "$has_task" = yes ]; then
+        error "$usage"
+    fi
     [ -n "$member" ] && [ -n "$brief" ] || error "$usage"
     case "$mode" in
         write | read) ;;
@@ -778,12 +799,20 @@ _job_new() {
         for w in ${writes[@]+"${writes[@]}"}; do
             why=$(_job_write_path_why "$w") || error "cs -group job-new: $why"
         done
+        if [ "$route" = unattended ]; then
+            _group_submit job-new-unattended "$task" "$brief" "$member" read no no
+            return
+        fi
         _group_submit job-new "$brief" "$member" "$mode" "$self" "$fenced" ${writes[@]+"${writes[@]}"}
         return
     fi
     _group_has_member "$member" || error "cs -group job-new: $member is not a member of $_GROUP_NAME"
     folder=$(_group_member_folder "$member") || error "cs -group job-new: $member cannot take a job: $folder"
     [ -f "$brief" ] && [ -r "$brief" ] || error "cs -group job-new: cannot read the brief $brief"
+    if [ "$route" = unattended ]; then
+        top=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; git -C "$folder" rev-parse --show-toplevel 2>/dev/null) &&
+            [ "$folder" -ef "$top" ] || error "cs -group job-new: $member is a subfolder member; an unattended job needs a whole-repository member"
+    fi
     if [ "$mode" = read ]; then
         [ ${#writes[@]} -eq 0 ] || error "cs -group job-new: a read job has no write set; drop --write"
     else
@@ -855,7 +884,7 @@ _job_new() {
         _cs_unlock "$lock"
         error "cs -group job-new: cannot make $jobdir"
     fi
-    if ! ( set -C; _job_text "$member" "$mode" "$self" "$now" "$fenced" ${writes[@]+"${writes[@]}"} > "$jobdir/job" ) 2>/dev/null; then
+    if ! ( set -C; _job_text "$member" "$mode" "$self" "$now" "$fenced" "$route" "$task" ${writes[@]+"${writes[@]}"} > "$jobdir/job" ) 2>/dev/null; then
         _cs_unlock "$lock"
         error "cs -group job-new: $jobdir/job exists or cannot be written; no job made"
     fi
