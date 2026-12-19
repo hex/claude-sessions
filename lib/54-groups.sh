@@ -245,7 +245,7 @@ _group_attach_args() {  # session name
 # when a settings tier its claude would load is refused
 # (_group_launch_admission), and when cs cannot write either file.
 _group_launch_args() {  # session name, member folders
-    local name="$1" folders="$2" guard root folder cache p f top gits="" dir nonce rules
+    local name="$1" folders="$2" guard root folder cache p f top gits="" dirs d dir nonce rules
     guard="$HOOKS_DEPLOY_DIR/fence-guard.sh"
     [ -x "$guard" ] && [ ! -L "$guard" ] ||
         error "$name: cs cannot find its fence guard $guard, so its claude would start without the hook that keeps its file tools out of the group's records. Reinstall cs, then reopen."
@@ -278,6 +278,16 @@ _group_launch_args() {  # session name, member folders
         top=$(cd -P -- "$top" && pwd -P) ||
             error "$name: cs cannot resolve the checkout $top of member folder $f, so it cannot deny its claude that checkout's .git. Fix it, then reopen."
         gits="$gits$top/.git"$'\n'
+        # A linked worktree's .git, or a submodule's, is a file naming its
+        # git folder elsewhere, so that folder and the common one a worktree
+        # shares are denied too.
+        dirs=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$f" || exit 1
+            d=$(git rev-parse --absolute-git-dir) && c=$(git rev-parse --git-common-dir) || exit 1
+            (cd -P -- "$d" && pwd -P) && (cd -P -- "$c" && pwd -P)) 2>/dev/null ) ||
+            error "$name: git cannot name the git folder of member folder $f, so cs cannot deny its claude that folder. Run git rev-parse --absolute-git-dir --git-common-dir there to see why, fix it, then reopen."
+        while IFS= read -r d; do
+            [ -z "$d" ] || [ "$d" = "$top/.git" ] || gits="$gits$d"$'\n'
+        done <<< "$dirs"
     done <<< "$folders"
     dir="$SESSIONS_ROOT/.groups"
     for p in "$dir" "$dir/launch" "$dir/launch/$name"; do
