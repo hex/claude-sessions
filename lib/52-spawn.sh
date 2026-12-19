@@ -307,9 +307,15 @@ _cs_tmux_new_window() {  # window, cmd
         # exact 'cs' was just created by new-session, so this cannot misfire.
         _tmux set-option -t cs @cs_managed 1
         return 0
+    else
+        local rc=$?
+        # A signalled new-session may already have created its window.
+        if [ -n "${_GROUP_STEPS:-}" ] && [ "$rc" -ge 128 ]; then
+            _group_tmux_failure window "tmux new-session failed for $1" "$rc"
+        fi
     fi
     _CS_TMUX_WID=$(_tmux new-window -t =cs -n "$1" -P -F '#{window_id}' "$2") \
-        || _group_tmux_failure window "tmux new-window failed for $1"
+        || _group_tmux_failure window "tmux new-window failed for $1" "$?"
 }
 
 # The sections a feature's brief carries, the feature skill's shape: the

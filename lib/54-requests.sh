@@ -1300,6 +1300,7 @@ _group_step() {
 _group_tmux_failure() {
     [ -n "${_GROUP_STEPS:-}" ] || error "$2"
     printf "${RED}Error: %s${NC}\n" "$2" >&2 || exit 1
+    [ "$3" -lt 128 ] || exit "$3"
     _group_step failed "$1"
     exit 1
 }
