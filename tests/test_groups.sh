@@ -3524,6 +3524,7 @@ test_cs_rm_force_abandons_a_groups_open_jobs() {
     art=$(create_test_session_with_git art)
     game="$CS_SESSIONS_ROOT/game"
     _in_group studio add art --consent yes > /dev/null || return 1
+    _in_group studio control game yes > /dev/null || return 1
     id1=$(_self_job_on_game) || return 1
     claim=$(_claim_dir "$game")
     printf 'brief\n' > "$TEST_TMPDIR/brief.md"
@@ -3536,6 +3537,7 @@ test_cs_rm_force_abandons_a_groups_open_jobs() {
     assert_eq "1" "$(printf '%s\n' "$out" | grep -c -F "studio: job $id2 closed as abandoned.")" "the read job is closed as abandoned: $out" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/studio" "the group is removed" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/.groups/consent/studio" "its consent file is removed" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.groups/control/studio" "its control file is removed" || return 1
     assert_not_exists "$claim" "the edit job's claim is released" || return 1
     assert_eq "$game_before" "$(_folder_as_it_is "$game")" "game is as it was" || return 1
     assert_eq "$art_before" "$(_folder_as_it_is "$art")" "art is as it was" || return 1
@@ -4332,6 +4334,38 @@ test_group_reconcile_lock() (
 )
 run_test test_group_reconcile
 run_test test_group_reconcile_lock
+
+# A member's control is the user's to give: from the group's sandbox, cs
+# -group control refuses with the line to type and writes nothing; typed
+# outside the sandbox, yes writes the grant and no takes it back, while a
+# session that is no member and a word that is neither yes nor no are
+# refused. Removing the member drops its line, and an add starts with no
+# control, whatever line a missed delete left.
+test_group_control_is_the_users_to_give() (
+    _coordinator || return 1
+    local file="$CS_SESSIONS_ROOT/.groups/control/studio" out
+    _group_refusal "studio: control needs your approval; type: !cs -group control game yes" _in_group studio control game yes || return 1
+    assert_not_exists "$file" "no grant from the sandbox" || return 1
+    assert_not_exists "$slot" "no request queued" || return 1
+    chmod 755 "$launch_dir"
+    out=$(_in_group studio control game yes) || return 1
+    assert_eq "game gives studio control: studio may queue tasks in game's queue and edit beside game's open session. Take it back with: !cs -group control game no" \
+        "$out" "the grant says what it allows" || return 1
+    assert_eq game "$(cat "$file")" "the grant names game" || return 1
+    _group_refusal "Error: cs -group control: art is not a member of studio" _in_group studio control art yes || return 1
+    _group_refusal "Error: Usage: cs -group control <member> yes|no" _in_group studio control game maybe || return 1
+    assert_eq game "$(cat "$file")" "a refusal leaves the grant" || return 1
+    out=$(_in_group studio control game no) || return 1
+    assert_eq "studio has no control of game" "$out" "no takes the grant back" || return 1
+    assert_not_exists "$file" "the file goes with its last line" || return 1
+    _in_group studio control game yes > /dev/null || return 1
+    _in_group studio rm game > /dev/null || return 1
+    assert_not_exists "$file" "removing game drops its grant" || return 1
+    printf 'game\n' > "$file"
+    _in_group studio add game --consent no > /dev/null || return 1
+    assert_not_exists "$file" "an add starts with no control" || return 1
+)
+run_test test_group_control_is_the_users_to_give
 
 _retry_close() (
     _coordinator || return 1
