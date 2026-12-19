@@ -4363,7 +4363,10 @@ run_test test_group_close_receipt
 # cs -commit-paths --job outside the sandbox under the committer profile,
 # which needs the real sandbox-exec, so the commit tests run on macOS only.
 _self_commit_platform() {
-    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ]
+    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] && return 0
+    SKIP_REASON="the committer profile needs macOS and /usr/bin/sandbox-exec"
+    echo "  SKIP: $SKIP_REASON"
+    return 77
 }
 
 # A job on game's art/ made by request from the sandboxed coordinator, with
@@ -4393,7 +4396,7 @@ _art_commit_refused() {  # head, diagnostic
 }
 
 test_group_self_commit() (
-    _self_commit_platform || return 0
+    _self_commit_platform || return $?
     _coordinator && _art_job_by_request --self || return 1
     local game="$CS_SESSIONS_ROOT/game" head
     _coordinator_submit 2 _art_commit || return 1
@@ -4421,7 +4424,7 @@ test_group_self_commit_not_self() (
 # H2: a hook under an in-tree core.hooksPath, which the coordinator's Bash
 # can edit, runs under the profile, which refuses its write outside art/.
 test_group_self_commit_hook() (
-    _self_commit_platform || return 0
+    _self_commit_platform || return $?
     _coordinator || return 1
     local game="$CS_SESSIONS_ROOT/game"
     mkdir -p "$game/hooks" || return 1
@@ -4437,7 +4440,7 @@ test_group_self_commit_hook() (
 # A kill after the commit and before its receipt: the replay commits nothing,
 # even with a new change in the write set, and the operation awaits review.
 test_group_self_commit_replay() (
-    _self_commit_platform || return 0
+    _self_commit_platform || return $?
     _coordinator && _art_job_by_request --self || return 1
     local game="$CS_SESSIONS_ROOT/game" rc=0 head
     assert_eq "request $commit_op queued; its result comes back after this command" "$(_art_commit)" "queue the commit" || return 1
