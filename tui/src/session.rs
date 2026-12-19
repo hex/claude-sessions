@@ -4473,10 +4473,11 @@ mod tests {
         fs::remove_dir_all(tmp).unwrap();
     }
 
-    // `cs -rm` takes a group's consent file with the group (_group_forget,
-    // lib/54-groups.sh), so a session given its name later is spawned by no
-    // member's word; a link to the group's folder goes alone and keeps it,
-    // and a consent file that cannot be deleted is named in a note.
+    // `cs -rm` takes a group's member lists and launch folder with the
+    // group (_group_forget, lib/54-groups.sh), so a session given its name
+    // later is spawned by no member's word nor given its control; a link to
+    // the group's folder goes alone and keeps them, and a consent file that
+    // cannot be deleted is named in a note.
     #[test]
     fn remove_session_path_takes_a_groups_consent_file_with_it() {
         use std::os::unix::fs::PermissionsExt;
@@ -4492,6 +4493,14 @@ mod tests {
             fs::write(consents.join(group), "game\n").unwrap();
         }
         fs::write(consents.join("alias"), "game\n").unwrap();
+        let control = root.join(".groups/control");
+        let launch = root.join(".groups/launch");
+        fs::create_dir_all(&control).unwrap();
+        fs::write(control.join("studio"), "game\n").unwrap();
+        for group in ["studio", "crew"] {
+            fs::create_dir_all(launch.join(group)).unwrap();
+            fs::write(launch.join(group).join("settings.json"), "{}\n").unwrap();
+        }
         let studio = root.join("studio");
         let every = RemoveGrants { past_live_lock: true, unowned_files: true };
 
@@ -4500,11 +4509,15 @@ mod tests {
         remove_session_path(&root, "alias", &alias, every).unwrap();
         assert!(alias.symlink_metadata().is_err(), "the link goes");
         assert!(consents.join("studio").is_file(), "a link to the group's folder keeps its consent file");
+        assert!(launch.join("studio").is_dir(), "and its launch folder");
         assert!(consents.join("alias").is_file(), "a link's delete takes no consent file of its own name");
 
         assert_eq!(remove_session_path(&root, "studio", &studio, every).unwrap(), Vec::new());
         assert!(!studio.exists(), "the group goes");
         assert!(consents.join("studio").symlink_metadata().is_err(), "its consent file goes with it");
+        assert!(control.join("studio").symlink_metadata().is_err(), "and its control file");
+        assert!(launch.join("studio").symlink_metadata().is_err(), "and its launch folder");
+        assert!(launch.join("crew/settings.json").is_file(), "another group's launch folder stays");
         assert!(consents.join("crew").is_file(), "another group's consent file stays");
 
         fs::set_permissions(&consents, fs::Permissions::from_mode(0o555)).unwrap();
@@ -4577,6 +4590,7 @@ mod tests {
         let elsewhere = std::env::temp_dir().join(format!("cs-rm-member-consent-link-{}", std::process::id()));
         let consents = root.join(".groups/consent");
         let unattended = root.join(".groups/consent-unattended");
+        let control = root.join(".groups/control");
         if unattended.is_dir() {
             fs::set_permissions(&unattended, fs::Permissions::from_mode(0o755)).unwrap();
         }
@@ -4584,12 +4598,14 @@ mod tests {
         let _ = fs::remove_dir_all(&elsewhere);
         fs::create_dir_all(&consents).unwrap();
         fs::create_dir_all(&unattended).unwrap();
+        fs::create_dir_all(&control).unwrap();
         for (group, roster) in [("studio", "base\ngame\ntask1\n"), ("art", "game\n")] {
             fs::create_dir_all(root.join(group).join(".cs/local/group")).unwrap();
             fs::write(root.join(group).join(".cs/local/group/members"), roster).unwrap();
         }
         fs::write(consents.join("studio"), "base\ngame\ntask1\n").unwrap();
         fs::write(unattended.join("studio"), "game\nbase\n").unwrap();
+        fs::write(control.join("studio"), "game\nbase\n").unwrap();
         fs::write(consents.join("art"), "game\n").unwrap();
         fs::write(consents.join("paint"), "base\n").unwrap();
         let paint = fs::metadata(consents.join("paint")).unwrap().ino();
@@ -4604,6 +4620,7 @@ mod tests {
         assert!(!game.exists(), "the member goes");
         assert_eq!(fs::read(consents.join("studio")).unwrap(), b"base\ntask1\n", "its line leaves studio's consent");
         assert_eq!(fs::read(unattended.join("studio")).unwrap(), b"base\n", "and studio's unattended consent");
+        assert_eq!(fs::read(control.join("studio")).unwrap(), b"base\n", "and studio's control");
         assert!(consents.join("art").symlink_metadata().is_err(), "art's consent goes with its last line");
         assert_eq!(fs::metadata(consents.join("paint")).unwrap().ino(), paint, "a list without the line is not rewritten");
         assert_eq!(fs::read(consents.join("paint")).unwrap(), b"base\n");

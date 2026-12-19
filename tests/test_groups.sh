@@ -3768,11 +3768,11 @@ test_cs_rm_refuses_a_group_whose_job_outcome_is_a_folder() {
 }
 
 # cs -rm --force of a group closes each job with no outcome as abandoned,
-# which releases its claim, then removes the group and its consent file;
-# every member folder is byte for byte as before (design test 10,
-# architecture 5.8).
+# which releases its claim, then removes the group with its member lists
+# and its launch folder, and leaves another group's; every member folder is
+# byte for byte as before (design test 10, architecture 5.8).
 test_cs_rm_force_abandons_a_groups_open_jobs() {
-    local game art id1 id2 claim game_before art_before out
+    local game art id1 id2 claim game_before art_before out g
     _studio_with_game || return 1
     art=$(create_test_session_with_git art)
     game="$CS_SESSIONS_ROOT/game"
@@ -3783,6 +3783,9 @@ test_cs_rm_force_abandons_a_groups_open_jobs() {
     printf 'brief\n' > "$TEST_TMPDIR/brief.md"
     id2=$(_in_group studio job-new --member art --mode read --brief "$TEST_TMPDIR/brief.md") || return 1
     assert_file_exists "$claim/taken" "the edit job holds game's checkout" || return 1
+    for g in studio crew; do
+        mkdir -p "$CS_SESSIONS_ROOT/.groups/launch/$g" && printf '{}\n' > "$CS_SESSIONS_ROOT/.groups/launch/$g/settings.json" || return 1
+    done
     game_before=$(_folder_as_it_is "$game")
     art_before=$(_folder_as_it_is "$art")
     out=$("$CS_BIN" -rm studio --force < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
@@ -3791,6 +3794,8 @@ test_cs_rm_force_abandons_a_groups_open_jobs() {
     assert_not_exists "$CS_SESSIONS_ROOT/studio" "the group is removed" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/.groups/consent/studio" "its consent file is removed" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/.groups/control/studio" "its control file is removed" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.groups/launch/studio" "its launch folder is removed" || return 1
+    assert_file_exists "$CS_SESSIONS_ROOT/.groups/launch/crew/settings.json" "another group's launch folder stays" || return 1
     assert_not_exists "$claim" "the edit job's claim is released" || return 1
     assert_eq "$game_before" "$(_folder_as_it_is "$game")" "game is as it was" || return 1
     assert_eq "$art_before" "$(_folder_as_it_is "$art")" "art is as it was" || return 1

@@ -2048,10 +2048,11 @@ _in_group() {  # group, args...
         CLAUDE_SESSION_META_DIR="$CS_SESSIONS_ROOT/$group/.cs" "$CS_BIN" -group "$@"
 }
 
-# The consent files at the sessions root, each named, then its lines.
+# The member lists at the sessions root (consent, unattended consent and
+# control), each named, then its lines.
 _consent_files() {
     local f
-    for f in "$CS_SESSIONS_ROOT/.groups/consent"/* "$CS_SESSIONS_ROOT/.groups/consent-unattended"/*; do
+    for f in "$CS_SESSIONS_ROOT/.groups/consent"/* "$CS_SESSIONS_ROOT/.groups/consent-unattended"/* "$CS_SESSIONS_ROOT/.groups/control"/*; do
         [ -f "$f" ] || continue
         printf '%s:\n' "${f#"$CS_SESSIONS_ROOT/"}"
         cat "$f"
@@ -2111,10 +2112,11 @@ game's address for SendMessage: game" "$out" "job-send mails the job to game" ||
     assert_not_exists "$TEST_TMPDIR/tmux-state/log" "and opens no window" || return 1
 }
 
-# cs -rm of a member takes its line out of every group's consent files once
-# the member is gone, and out of none before: a removal the user declines,
-# or one cs refuses, leaves them as they were. Each roster keeps the name,
-# and another member's line stays byte for byte.
+# cs -rm of a member takes its line out of every group's member lists
+# (consent, unattended consent and control) once the member is gone, and
+# out of none before: a removal the user declines, or one cs refuses,
+# leaves them as they were. Each roster keeps the name, and another
+# member's line stays byte for byte.
 test_remove_member_takes_its_consent_out_of_every_group() {
     local root="$CS_SESSIONS_ROOT" before out rc=0
     _group_fakes
@@ -2125,6 +2127,8 @@ test_remove_member_takes_its_consent_out_of_every_group() {
     _in_group studio add base --consent yes --unattended yes > /dev/null || return 1
     _in_group studio add game --consent yes --unattended yes > /dev/null || return 1
     _in_group art add game --consent yes > /dev/null || return 1
+    _in_group studio control base yes > /dev/null || return 1
+    _in_group studio control game yes > /dev/null || return 1
     before=$(_consent_files)
     printf 'n\n' | CS_ASSUME_TTY=1 "$CS_BIN" -rm game > /dev/null 2>&1 || return 1
     assert_eq "$before" "$(_consent_files)" "a removal the user declines leaves every consent file" || return 1
@@ -2138,6 +2142,8 @@ test_remove_member_takes_its_consent_out_of_every_group() {
         || { echo "  FAIL: studio's consent file is not base's line alone: $(od -c "$root/.groups/consent/studio")"; return 1; }
     printf 'base\n' | cmp -s - "$root/.groups/consent-unattended/studio" \
         || { echo "  FAIL: studio's unattended consent file is not base's line alone: $(od -c "$root/.groups/consent-unattended/studio")"; return 1; }
+    printf 'base\n' | cmp -s - "$root/.groups/control/studio" \
+        || { echo "  FAIL: studio's control file is not base's line alone: $(od -c "$root/.groups/control/studio")"; return 1; }
     assert_not_exists "$root/.groups/consent/art" "art's consent file goes with its last line" || return 1
     printf 'base\ngame\n' | cmp -s - "$root/studio/.cs/local/group/members" \
         || { echo "  FAIL: studio's roster changed: $(od -c "$root/studio/.cs/local/group/members")"; return 1; }
