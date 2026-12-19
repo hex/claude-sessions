@@ -279,10 +279,8 @@ test_project_dir_encodes_underscore_and_space_like_claude() {
     local cwd="$TEST_TMPDIR/enc_probe dir"
     mkdir -p "$cwd"
     (
-        # shellcheck source=lib/05-term.sh
-        source "$SCRIPT_DIR/../lib/05-term.sh"
-        # shellcheck source=lib/40-state.sh
-        source "$SCRIPT_DIR/../lib/40-state.sh"
+        # shellcheck source=lib/02-shared.sh
+        source "$SCRIPT_DIR/../lib/02-shared.sh"
         local got
         got=$(_claude_project_dir "$cwd")
         case "$got" in

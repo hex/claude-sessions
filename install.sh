@@ -1738,12 +1738,12 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "2f39217823a1c612f69c3674f4b75c7b5793211bbcfe00461e216e8a95207700  bin/cs"
+    "d186408d84cfb9db694245af4bf16fc1e7b3b6e61acbd47179f3d15e1e6df5a8  bin/cs"
     "bfc5430e763286af86640f384d3be60a3a9949fc74d5a01b6af89c0dd49c71a2  bin/cs-secrets"
     "4a7654c48dfd846fa5d0f278b4e06248f7b3640b0971b758fc434b44ac2ad089  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "cbfcedf59fcd0362bbaf24c40f228d0aac039d24c6ebc37374b0e47471ffe40d  hooks/cs-shared.sh"
+    "58586e3b38262ff06056bdf9f0cc0495f2c0a4de1c3fb0ec1d3ec8663eaf4852  hooks/cs-shared.sh"
     "8f625ecb9ecfa1b58d62a1c8bf3c28567fbee53b1ded94706110bffc5cc75dcb  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "a211c66c4e84e38230eeec676e0a473e275438616f416254f256e9f8fcd29465  hooks/memory-index-guard.sh"
@@ -1759,7 +1759,7 @@ CS_PAYLOAD_SHA256=(
     "7ea0dbfd60e084637c372b137fa1562755722674b3dfb3ac550a0a4c91b553cf  hooks/session-start.sh"
     "618a900db9af05434ab3461c22082cda1238fb2f10ca00e642630050d193fcba  hooks/autosave-commits.sh"
     "ce3ff07914355b0b0649bcff99808ab71ae63331fef6d167eacf0bd560d84477  hooks/stop-blocks.sh"
-    "9eac68311449aef5ca0fcae07031bf6aac20ecc50bf81b872417ff05bbfc06f1  hooks/stop-notices.sh"
+    "33ba7025ea84d6fb0349e58bd2669b4da34247f1544b626bf33c4f30dd79cd73  hooks/stop-notices.sh"
     "5ca67d285943a589aed3e928b3b4fc9c1fec261bd0fa144d336ef6714fc6dfea  hooks/session-end.sh"
     "bf1cdbf270093f926a8cae23742f24d5b02b44322529cc33f22c7e99a0103bbd  hooks/subagent-context.sh"
     "53b16016dd6d087c3cc3db7e4acf8de6629e149e3b7f326f0731b36809574156  hooks/tool-failure-logger.sh"
@@ -1788,7 +1788,7 @@ CS_PAYLOAD_SHA256=(
     "66fb01c30208cd1c1f34d59ba69498a3a49f6524b2cd3356eac9b453bd96db4b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
     "acf1bbb3334ce6b4fd9b6e4041608bf4d58110ed4df6e336e799a6a4c49f57a7  mods/cs/hooks/cs-config.ts"
-    "80ed5b25b1ec70b8a4873586ecde638910c2362c941357ec17c05f15cd24db90  mods/cs/hooks/register.tsx"
+    "05d95894ecbb41b2cd8b53465b976b3b9f5838c9da2aaaa56ab0f9314173e192  mods/cs/hooks/register.tsx"
     "d9cd57929b4f8a3d3b3c456fff08c20be36163a7b78768dbc54ca30f20f8bd75  mods/cs/tips.json"
     "2f8d4b45beddd0b27b050f1c2eb08ebb25552b4dea5f33b9398318a2ef636985  mods/cs-update/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-update/hooks/hooks.json"

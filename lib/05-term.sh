@@ -1,12 +1,6 @@
 # ABOUTME: Terminal helpers: color palette, OSC/tab-title escapes, session-color RGB.
 # ABOUTME: Also the error/info/warn output primitives used across cs.
 
-_claude_encode_path() {
-    local p="$1"
-    p="${p//[^A-Za-z0-9]/-}"
-    printf '%s' "$p"
-}
-
 CS_RELEASE_SIGNERS='release namespaces="cs-release-*" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFMX5MLo9e2hYyqNVkQzfxbFcIk4/UL9Atz01BsbfGZ8'
 # Revoked release keys, one per line. cs -update reads this declaration out
 # of a downloaded installer as data: exactly one declaration, single-quoted.
