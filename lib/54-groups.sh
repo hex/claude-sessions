@@ -153,7 +153,8 @@ _group_member_folder() {  # member
 # _CS_CLAUDE_ARGS after the rails and before the site's arguments, each
 # folder in the = form so the prompt after the options is never read as one
 # more folder. Then --settings and the group's deny.json, written whole at
-# this start (_group_deny_json), as two tokens. Its rules cover each
+# this start (_group_deny_json), as two tokens; on macOS the group's launch
+# settings take deny.json's place (_group_launch_args). Its rules cover each
 # attached member's physical folder and, when the sessions root spells the
 # member's path another way ($SESSIONS_ROOT/<member> through a link), that
 # spelling too, after the physical one. A spelling holding [, ], *, ? or a
@@ -199,11 +200,110 @@ _group_attach_args() {  # session name
     if [ -n "$not_utf8" ] && [ -z "$_GROUP_ATTACH_NAMED" ]; then
         warn "$name: the sessions root $SESSIONS_ROOT is not valid UTF-8, so its claude is denied its members' .cs folders by their physical paths only. Reach the sessions root by a path that is."
     fi
+    if [ "$(_fence_platform)" = darwin ]; then
+        _group_launch_args "$name" "$folders"
+    else
+        deny="$SESSIONS_ROOT/$name/.cs/local/group/deny.json"
+        cs_write_atomic "$deny" _group_deny_json "$folders" \
+            || error "$name: cs cannot write $deny, so its claude would start free to write in its members' .cs folders. Fix it, then reopen."
+        _CS_CLAUDE_ARGS+=(--settings "$deny")
+    fi
     _GROUP_ATTACH_NAMED=1
-    deny="$SESSIONS_ROOT/$name/.cs/local/group/deny.json"
-    cs_write_atomic "$deny" _group_deny_json "$folders" \
-        || error "$name: cs cannot write $deny, so its claude would start free to write in its members' .cs folders. Fix it, then reopen."
-    _CS_CLAUDE_ARGS+=(--settings "$deny")
+}
+
+# On macOS a group's claude starts sandboxed under the launch settings cs
+# writes whole at each start in $SESSIONS_ROOT/.groups/launch/<group>/
+# (design 3.3): settings.json (_group_launch_json), and beside it launch, a
+# fresh nonce the claude gets as CS_GROUP_LAUNCH and the runner and the
+# guard's group modes match each request against. --settings and the file
+# follow the members as two tokens. <folders> are the member folders
+# _group_attach_args collected, one per line; the .git of each one's
+# checkout is denied once however many members share it. The start exits
+# when the fence guard the hooks run is missing, when the sessions root,
+# the group's folder or a cache folder holds [, ], *, ? or a line break or
+# is not valid UTF-8, which the sandbox would read as a pattern or mangle,
+# and when cs cannot write either file.
+_group_launch_args() {  # session name, member folders
+    local name="$1" folders="$2" guard root folder cache p f top gits="" dir nonce
+    guard="$HOOKS_DEPLOY_DIR/fence-guard.sh"
+    [ -x "$guard" ] && [ ! -L "$guard" ] ||
+        error "$name: cs cannot find its fence guard $guard, so its claude would start without the hook that keeps its file tools out of the group's records. Reinstall cs, then reopen."
+    root=$(cd -P -- "$SESSIONS_ROOT" && pwd -P) && folder=$(cd -P -- "$SESSIONS_ROOT/$name" && pwd -P) ||
+        error "$name: cs cannot resolve the sessions root $SESSIONS_ROOT or the group's folder, so it cannot write its claude's launch settings. Fix it, then reopen."
+    cache=$(getconf DARWIN_USER_CACHE_DIR 2>/dev/null) && [ -n "$cache" ] ||
+        error "$name: cs cannot read the per-user cache folder (getconf DARWIN_USER_CACHE_DIR), so it cannot write its claude's launch settings. Fix it, then reopen."
+    cache=${cache%/}
+    for p in "$SESSIONS_ROOT" "$root" "$folder" "$cache" "$HOME/Library/Caches"; do
+        case "$p" in
+            *[][*?]* | *$'\n'*) error "$name: $p holds [, ], *, ? or a line break, which its claude's sandbox would read as a pattern. Reach it by a path without them, then reopen." ;;
+        esac
+        _group_utf8_ok "$p" ||
+            error "$name: cs cannot write its claude's launch settings, as $p is not valid UTF-8 or jq cannot check it. Reach it by a path that is, or fix jq, then reopen."
+    done
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        top=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$f" && git rev-parse --show-toplevel) 2>/dev/null ) && [ -n "$top" ] || continue
+        top=$(cd -P -- "$top" && pwd -P) ||
+            error "$name: cs cannot resolve the checkout $top of member folder $f, so it cannot deny its claude that checkout's .git. Fix it, then reopen."
+        gits="$gits$top/.git"$'\n'
+    done <<< "$folders"
+    dir="$SESSIONS_ROOT/.groups"
+    for p in "$dir" "$dir/launch" "$dir/launch/$name"; do
+        [ -d "$p" ] || [ -L "$p" ] || mkdir -m 700 "$p" 2>/dev/null || [ -d "$p" ] ||
+            error "$name: cs cannot create $p, so it cannot write its claude's launch settings. Fix it, then reopen."
+        _claim_listable "$p" ||
+            error "$name: $p is a link or a folder cs cannot read, so it cannot write its claude's launch settings. Fix it, then reopen."
+    done
+    dir="$dir/launch/$name"
+    [ ! -L "$dir/settings.json" ] && [ ! -L "$dir/launch" ] ||
+        error "$name: $dir/settings.json or $dir/launch is a link, so cs cannot write its claude's launch settings. Remove it, then reopen."
+    nonce=$(_claim_new_generation) && [ -n "$nonce" ] ||
+        error "$name: cs cannot make a launch nonce from /dev/urandom, so it cannot start its claude. Fix it, then reopen."
+    cs_write_atomic "$dir/settings.json" _group_launch_json "$name" "$folder" "$root" "$guard" "$nonce" "$folders" "$gits" "$cache" ||
+        error "$name: cs cannot write $dir/settings.json, so its claude would start outside its sandbox. Fix it, then reopen."
+    cs_write_atomic "$dir/launch" printf '%s\n' "$nonce" ||
+        error "$name: cs cannot write $dir/launch, so no request of its claude would match its launch. Fix it, then reopen."
+    export CS_GROUP_LAUNCH="$nonce"
+    _CS_CLAUDE_ARGS+=(--settings "$dir/settings.json")
+}
+
+# The launch settings of group <name> (design 3.3), for
+# _group_launch_args. The sandbox denies writes, in this order and each
+# once, to each member checkout's .git (<gits>), to each member folder's
+# .cs in each spelling of <folders>, to the sessions root's .checkouts,
+# .groups and .spawn, to the group's .cs/local/group and .cs/local/jobs, to
+# its protected set (_fence_protected) and to its whole .cs/local; it allows
+# writes to ~/Library/Caches and the per-user <cache> folder only, and sets
+# no network key. The deny rules are Edit rules alone, as Claude Code never
+# matches a Write or NotebookEdit one: two per denied path (the path and
+# its subtree), _group_deny_json's on each member's .cs in its other letter
+# cases, and the group's .cs/local spelled through the sessions root. The
+# hooks run the fence guard's group modes with the sessions root, the group
+# and the nonce: group-pre before each file tool, which denies a write
+# into a denied path in any letter case, then group-post and group-failure
+# after each Bash call and group-stop at each stop, which drain the group's
+# requests.
+_group_launch_json() {  # name, physical folder, physical sessions root, guard, nonce, member folders, member .git paths, cache folder
+    local rules
+    rules=$(_group_deny_json "$6") || return 1
+    jq -n --arg folder "$2" --arg root "$3" --arg guard "$(_sq "$4")" \
+        --arg args "$(_sq "$SESSIONS_ROOT") $(_sq "$1") $(_sq "$5")" \
+        --arg folders "$6" --arg gits "$7" --arg cache "$8" --arg home "$HOME" \
+        --arg own "$(_fence_protected "$2")" --arg spelled "$SESSIONS_ROOT/$1/.cs/local" \
+        --argjson rules "$rules" '
+      def lines: split("\n") | map(select(length > 0));
+      def once: reduce .[] as $x ([]; if any(.[]; . == $x) then . else . + [$x] end);
+      def hook($matcher; $mode; $timeout):
+        [{matcher: $matcher, hooks: [{type: "command", timeout: $timeout, command: ($guard+" group-"+$mode+" "+$args)}]}];
+      (($gits | lines) + ($folders | lines | map(.+"/.cs"))
+       + [$root+"/.checkouts", $root+"/.groups", $root+"/.spawn", $folder+"/.cs/local/group", $folder+"/.cs/local/jobs"]
+       + ($own | lines) + [$folder+"/.cs/local"] | once) as $paths |
+      {sandbox: {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
+                 filesystem: {allowWrite: [$home+"/Library/Caches", $cache], denyWrite: $paths}},
+       permissions: {deny: ([$paths[] | "Edit(/"+.+")", "Edit(/"+.+"/**)"] + $rules.permissions.deny
+                            + ["Edit(/"+$spelled+"/**)"] | once)},
+       hooks: {PreToolUse: hook("Edit|Write|NotebookEdit"; "pre"; 10), PostToolUse: hook("Bash"; "post"; 60),
+               PostToolUseFailure: hook("Bash"; "failure"; 60), Stop: hook(""; "stop"; 60)}}'
 }
 
 # The settings a group's claude starts with (architecture 7.10, design 3.3,
