@@ -4,6 +4,11 @@ All notable changes to cs are documented here. Release notes are also available 
 
 <!-- New entries group changes under Keep-a-Changelog headings (Added / Changed / Removed / Fixes / Docs), or Features / Performance where those fit the release. -->
 
+## Unreleased
+
+### Fixes
+- `tests/ci_wait.sh` retries a failed `gh run view` read up to four times, each wait twice the one before, so a network outage of a few minutes no longer ends a CI wait with exit 4. At the default 30-second interval it waits 7.5 minutes in all.
+
 ## 2026.12.3
 
 ### Features
