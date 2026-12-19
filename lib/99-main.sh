@@ -783,31 +783,28 @@ main() {
             confirm_clean_worktree_base "$base_dir" "$wt_base"
             _require_worktree_base "$base_dir" "$wt_base"
             _offer_import_roots "$base_dir" "$launch_unattended" "$wt_task"
-            # After a yes wrote .worktreeinclude, an interrupt during the
-            # create is only noted, for that long: bash runs the trap once
-            # the create has ended, and cs then takes the file back as for
-            # any create that failed and ends with the signal's status. The
-            # traps set before are put back.
-            local create_status=0 kept_int="" kept_term="" kept_hup=""
-            if [ -n "$_CS_IMPORT_OFFER_WROTE" ]; then
-                kept_int=$(trap -p INT) kept_term=$(trap -p TERM) kept_hup=$(trap -p HUP)
-                trap '_CS_IMPORT_OFFER_SIGNAL=130' INT
-                trap '_CS_IMPORT_OFFER_SIGNAL=143' TERM
-                trap '_CS_IMPORT_OFFER_SIGNAL=129' HUP
-            fi
+            # An interrupt during the create is only noted, for that long, so
+            # cs ends only once the create has taken back what it made
+            # (_create_worktree_exit): bash runs the trap once the create has
+            # ended, and cs then, after a yes wrote .worktreeinclude, takes
+            # the file back as for any create that failed, and ends with the
+            # signal's status. The traps set before are put back.
+            local create_status=0 create_signal="" kept_int="" kept_term="" kept_hup=""
+            kept_int=$(trap -p INT) kept_term=$(trap -p TERM) kept_hup=$(trap -p HUP)
+            trap 'create_signal=130' INT
+            trap 'create_signal=143' TERM
+            trap 'create_signal=129' HUP
             session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task") || create_status=$?
-            if [ -n "$_CS_IMPORT_OFFER_WROTE" ]; then
-                eval "${kept_int:-trap - INT}"
-                eval "${kept_term:-trap - TERM}"
-                eval "${kept_hup:-trap - HUP}"
-            fi
+            eval "${kept_int:-trap - INT}"
+            eval "${kept_term:-trap - TERM}"
+            eval "${kept_hup:-trap - HUP}"
             if [ "$create_status" != 0 ]; then
-                _import_offer_take_back "$base_dir"
-                exit "${_CS_IMPORT_OFFER_SIGNAL:-1}"
+                _import_offer_take_back "$base_dir" "$create_status"
+                exit "${create_signal:-1}"
             fi
             # A create that ended well all the same leaves its feature and
             # the file it was made with; the signal still ends cs.
-            [ -z "$_CS_IMPORT_OFFER_SIGNAL" ] || exit "$_CS_IMPORT_OFFER_SIGNAL"
+            [ -z "$create_signal" ] || exit "$create_signal"
         else
             # No migrate_session on this path, so its refusal of committed or
             # linked per-actor state runs here, before any .cs/local read.

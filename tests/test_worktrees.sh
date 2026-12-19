@@ -1598,6 +1598,54 @@ test_worktree_create_rolls_back_a_failed_git_worktree_add() {
     assert_eq "$tip" "$(git -C "$base" rev-parse refs/heads/cs/fix-auth)" "and the branch that was there" || return 1
 }
 
+# An INT, TERM or HUP that reaches cs and all it runs while git worktree add
+# runs the base's post-checkout hook, as Ctrl-C does, leaves no feature
+# folder, no branch the create made and no worktree git knows of, and cs ends
+# with the signal's status. The next create of that name makes the feature.
+test_worktree_create_rolls_back_an_interrupted_create() {
+    local sig want name base wt status out ready="$TEST_TMPDIR/hook-ready" block="$TEST_TMPDIR/hook-block"
+    mkfifo "$ready" "$block" || return 1
+    for sig in INT TERM HUP; do
+        case "$sig" in
+            INT) want=130 name=base ;;
+            TERM) want=143 name=studio ;;
+            HUP) want=129 name=game ;;
+        esac
+        base=$(create_test_session_with_git "$name") wt="$CS_SESSIONS_ROOT/$name@task1"
+        printf '#!/bin/sh\necho reached > "%s"\nexec cat "%s"\n' "$ready" "$block" > "$base/.git/hooks/post-checkout" \
+            && chmod +x "$base/.git/hooks/post-checkout" || return 1
+        # Job control gives cs a process group of its own to signal. perl
+        # puts each signal back to its default before it runs cs, as bash
+        # cannot trap a signal it started out ignoring. The hook's word is
+        # read through a descriptor open both ways, for a minute at most.
+        status=$(
+            set -m
+            exec 9<> "$ready"
+            perl -e '$SIG{$_} = "DEFAULT" for qw(INT TERM HUP); exec @ARGV or exit 127' -- "$CS_BIN" "$name@task1" \
+                < /dev/null > "$TEST_TMPDIR/signal.out" 2>&1 &
+            if ! IFS= read -r -t 60 -u 9 out; then
+                kill -TERM -- "-$!" 2> /dev/null
+                wait "$!" 2> /dev/null
+                echo "hook not reached"
+                exit 0
+            fi
+            kill "-$sig" -- "-$!"
+            wait "$!" 2> /dev/null
+            echo "$?"
+        )
+        out=$(cat "$TEST_TMPDIR/signal.out")
+        rm -f "$base/.git/hooks/post-checkout"
+        assert_eq "$want" "$status" "$sig: cs ends with the signal's status: $out" || return 1
+        assert_not_exists "$wt" "$sig: no feature folder is left: $out" || return 1
+        assert_eq "" "$(git -C "$base" branch --list cs/task1)" "$sig: nor the branch the create made" || return 1
+        assert_eq "1" "$(git -C "$base" worktree list --porcelain | grep -c '^worktree ')" "$sig: git knows no worktree but the base" || return 1
+        status=0
+        out=$("$CS_BIN" "$name@task1" < /dev/null 2>&1) || status=$?
+        assert_eq "0" "$status" "$sig: the next create of that name makes the feature: $out" || return 1
+        assert_eq "cs/task1" "$(git -C "$wt" branch --show-current 2>&1)" "$sig: on the branch cs/task1" || return 1
+    done
+}
+
 test_worktree_launch_exports_base_identity() {
     create_test_session_with_git "myproj" > /dev/null
     cs_launch "myproj@fix-auth"   # create first
@@ -3070,6 +3118,7 @@ run_test test_worktree_reopen_preserves_project_claude_md
 run_test test_worktree_reopen_refuses_a_symlinked_cs_local
 run_test test_worktree_creation_refuses_a_committed_cs_local_link
 run_test test_worktree_create_rolls_back_a_failed_git_worktree_add
+run_test test_worktree_create_rolls_back_an_interrupted_create
 run_test test_worktree_launch_exports_base_identity
 run_test test_base_launch_drops_an_inherited_secrets_identity
 run_test test_launch_enables_the_task_tools_unless_opted_out
