@@ -35,26 +35,51 @@ _install_without_a_terminal() {  # home, staged, tag
 # answering n to every other question and $3 to the offer of ripgrep;
 # "none" fails the run with exit 3 if the offer shows. The transcript,
 # colour codes and carriage returns removed, lands in $TEST_TMPDIR/<tag>.out.
+# Each answer is sent once the installer's read has the terminal in one-key
+# mode, so the terminal echoes it once. bash saves the terminal's modes, then
+# sets one-key mode; the BSD terminal marks its input to be taken again when
+# it goes back to line mode after a question, bash's saved modes carry that
+# mark, and a key that arrives between the save and the set is echoed on
+# arrival and again when the read takes it ("[y/n] yy").
 _install_answering_ripgrep() {  # home, staged, answer, tag
     local home="$1" staged="$2" answer="$3" tag="$4" action rc=0
-    local rotate='send "n"' interrupt=''
+    local rotate='answer "n"' interrupt=''
     case "$answer" in
         # y, then Ctrl-C once the package manager prints its first line.
-        interrupt) action='send "y"; exp_continue'; interrupt='-re {: installing ripgrep} { send "\003"; exp_continue }' ;;
+        interrupt) action='answer "y"; exp_continue'; interrupt='-re {: installing ripgrep} { send "\003"; exp_continue }' ;;
         none) action='exit 3' ;;
         # n and Enter to the rotate/wrap keys question, so an Enter is queued
-        # when the offer asks, then n to the offer.
-        queued-enter) action='send "n"; exp_continue'; rotate='send "n\r"' ;;
-        *) action="send \"$answer\"; exp_continue" ;;
+        # when the offer asks, then n to the offer. One n: the offer asks
+        # twice, and the read that takes the n is the last one.
+        queued-enter) action='if {![info exists declined]} { answer "n"; set declined 1 }; exp_continue'; rotate='answer "n\r"' ;;
+        *) action="answer \"$answer\"; exp_continue" ;;
     esac
     cat > "$TEST_TMPDIR/$tag.exp" <<EXPECT
 set timeout 120
 log_file -noappend $TEST_TMPDIR/$tag.raw
+# Sends \$keys once the installer's terminal is in one-key mode (stty names
+# it -icanon), or exits 125 after 120 seconds without it. The expect that
+# matches nothing takes in the output waiting meanwhile and keeps it for the
+# patterns below: the installer's change of mode waits for its output to be
+# read.
+proc answer {keys} {
+    global spawn_id spawn_out
+    set deadline [expr {[clock seconds] + 120}]
+    while {[clock seconds] < \$deadline} {
+        expect -timeout 0 -re {\$.}
+        if {[string match "*-icanon*" [exec stty -a < \$spawn_out(slave,name)]]} {
+            send -- \$keys
+            return
+        }
+        after 20
+    }
+    exit 125
+}
 spawn env -u CLAUDE_CONFIG_DIR -u ZDOTDIR HOME=$home XDG_CONFIG_HOME=$home/config SHELL=/bin/zsh bash $INSTALL_SH
 expect {
-    -re {status line.*\[Y/n\]} { send "n"; exp_continue }
+    -re {status line.*\[Y/n\]} { answer "n"; exp_continue }
     -re {Ctrl\+X R.*\[y/n\]} { $rotate; exp_continue }
-    -re {Add them to .*\[y/n\]} { send "n"; exp_continue }
+    -re {Add them to .*\[y/n\]} { answer "n"; exp_continue }
     -re {$_RIPGREP_ASK_RE} { $action }
     $interrupt
     timeout { exit 124 }
@@ -67,7 +92,7 @@ EXPECT
     # spawn line, a PATH entry with a space splits into separate words.
     PATH="$staged/pm:$staged/bin" expect -f "$TEST_TMPDIR/$tag.exp" > /dev/null 2>&1 || rc=$?
     sed $'s/\033\\[[0-9;?]*[A-Za-z]//g' "$TEST_TMPDIR/$tag.raw" | tr -d '\r' > "$TEST_TMPDIR/$tag.out"
-    assert_eq 0 "$rc" "$tag: the install completes (3: the ripgrep offer showed; 124: timed out)" || { cat "$TEST_TMPDIR/$tag.out"; return 1; }
+    assert_eq 0 "$rc" "$tag: the install completes (3: the ripgrep offer showed; 124: timed out; 125: a question never read a key)" || { cat "$TEST_TMPDIR/$tag.out"; return 1; }
 }
 
 # The lines from the explanation's first line to the question, as the
@@ -165,7 +190,7 @@ test_enter_alone_does_not_answer_the_ripgrep_offer() {
     _stub_manager "$staged" brew 0 makes-rg
     _install_answering_ripgrep "$home" "$staged" queued-enter rg-enter || return 1
     assert_not_exists "$staged/brew.log" "no brew runs" || return 1
-    assert_eq 2 "$(grep -c 'Install ripgrep? \[y/n\]' "$TEST_TMPDIR/rg-enter.out")" "the Enter answers nothing, so the question asks again" || { cat "$TEST_TMPDIR/rg-enter.out"; return 1; }
+    assert_eq 2 "$(grep -o 'Install ripgrep? \[y/n\]' "$TEST_TMPDIR/rg-enter.out" | wc -l | tr -d ' ')" "the Enter answers nothing, so the question asks again" || { cat "$TEST_TMPDIR/rg-enter.out"; return 1; }
     assert_file_exists "$home/config/cs/ripgrep-declined" "the n after it records the no" || return 1
     grep -qxF "   · Not installed. You won't be asked again; to be asked, remove $home/config/cs/ripgrep-declined and run cs -update." "$TEST_TMPDIR/rg-enter.out" \
         || { echo "  FAIL: the install does not say the no is remembered"; cat "$TEST_TMPDIR/rg-enter.out"; return 1; }
