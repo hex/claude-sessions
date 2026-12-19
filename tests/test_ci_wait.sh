@@ -89,7 +89,7 @@ test_workflow_run_line_matches_the_log_reader() {
         bash_job && test_step && /^        run:/ { sub(/^        /, ""); print }
     ' "$workflow")
     assert_eq 'run: bash tests/run_all.sh' "$run_line" \
-        "ci_wait.sh:70 needs the bash job's run_all log header" || return 1
+        "ci_wait.sh's _report_skips needs the bash job's run_all log header" || return 1
 }
 
 test_pending_jobs_wait_until_every_conclusion_exists() {
@@ -226,10 +226,11 @@ test_client_error_after_a_server_error_is_not_retried() {
 }
 
 # A read that keeps failing is tried four more times, each wait twice the
-# one before, so an outage of a few minutes does not end the wait.
+# one before, so an outage of a few minutes does not end the wait. The
+# interval 08 is read as decimal, as the poll waits read it.
 test_persistent_server_error_exits_four_after_four_retries() {
     _ci_fixture || return $?
-    CI_INTERVAL=7
+    CI_INTERVAL=08
     cat > "$TEST_TMPDIR/fakebin/sleep" <<'SLEEP'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -249,7 +250,7 @@ retrying: gh run view 123 --json status,attempt,headSha,jobs failed: \"$error\" 
 retrying: gh run view 123 --json status,attempt,headSha,jobs failed: \"$error\" (retry 3 of 4)
 retrying: gh run view 123 --json status,attempt,headSha,jobs failed: \"$error\" (retry 4 of 4)" "$CI_OUT" 'every retry is announced' || return 1
     assert_eq "ci_wait: gh run view 123 --json status,attempt,headSha,jobs failed: \"$error\"" "$CI_ERR" 'the last failure is quoted' || return 1
-    assert_eq $'["7"]\n["14"]\n["28"]\n["56"]' "$(cat "$TEST_TMPDIR/sleeps")" 'each wait doubles the one before' || return 1
+    assert_eq $'["8"]\n["16"]\n["32"]\n["64"]' "$(cat "$TEST_TMPDIR/sleeps")" 'each wait doubles the one before' || return 1
     view='["run","view","123","--json","status,attempt,headSha,jobs"]'
     _ci_calls "$(printf '%s\n' "$view" "$view" "$view" "$view" "$view")"
 }
