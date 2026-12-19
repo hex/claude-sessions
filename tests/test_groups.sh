@@ -429,7 +429,8 @@ test_a_mac_group_start_denies_its_claude_the_commands_a_tier_excludes() (
 # An excluded command a Bash rule cannot hold (a parenthesis, a control
 # character, an empty name, a value that is no string, a list that is no
 # array) refuses the start with the tier reader's line, and so does a
-# sandbox.enabled false in any tier but the user's.
+# sandbox.enabled false in any tier but the user's. Each open after the
+# first is asked whether to continue the conversation, and n answers it.
 test_a_mac_group_start_refuses_a_tier_it_cannot_hold() (
     local R="$CS_SESSIONS_ROOT" value out rc file
     _on_a_mac || return 1
@@ -439,15 +440,15 @@ test_a_mac_group_start_refuses_a_tier_it_cannot_hold() (
     for value in '["docker (x)"]' '["dock\ter"]' '[""]' '[1]' '"docker"'; do
         printf '{"sandbox":{"excludedCommands":%s}}\n' "$value" > "$file" || return 1
         rc=0
-        out=$("$CS_BIN" studio < /dev/null 2>&1) || rc=$?
+        out=$("$CS_BIN" studio <<< n 2>&1) || rc=$?
         assert_eq "1|Error: studio: sandbox.excludedCommands in $file" "$rc|$(printf '%s\n' "$out" | grep -F 'excludedCommands')" \
-            "excludedCommands $value refuses the start" || return 1
+            "excludedCommands $value refuses the start" || { printf '%s\n' "$out"; return 1; }
     done
     rm -f "$file"
     mkdir -p "$HOME/managed" || return 1
     printf '{"sandbox":{"enabled":false}}\n' > "$HOME/managed/managed-settings.json" || return 1
     rc=0
-    out=$("$CS_BIN" studio < /dev/null 2>&1) || rc=$?
+    out=$("$CS_BIN" studio <<< n 2>&1) || rc=$?
     assert_eq "1|Error: studio: sandbox.enabled in $HOME/managed/managed-settings.json" "$rc|$(printf '%s\n' "$out" | grep -F 'sandbox.enabled')" \
         "a managed tier's sandbox.enabled false refuses the start" || return 1
     assert_not_exists "$R/.groups/launch/studio/settings.json" "no launch settings are written" || return 1
