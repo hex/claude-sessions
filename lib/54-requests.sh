@@ -11,7 +11,7 @@ _request_codec() {
     "${runner[@]}" -Mstrict -Mwarnings -MJSON::PP -MDigest::SHA -MFcntl=:DEFAULT,:mode -MCwd=realpath -MFile::Temp=tempfile -MEncode=decode,encode,FB_CROAK -e '
         my ($mode,$slot,$top,$launch,$gen,$seq,$action,@args)=@ARGV;
         my $limit=1048576;
-        my $json=JSON::PP->new->utf8->canonical->max_depth(5);
+        my $json=JSON::PP->new->utf8->canonical->allow_nonref->max_depth(5);
         # Do not let an earlier syscall errno become the validation exit.
         sub reject { print STDERR $_[0]; exit 255 }
         sub bounded {
@@ -118,6 +118,37 @@ _request_codec() {
         die "invalid slot\n" unless $mode =~ /\A(?:cleanup|verify|progress)\z/ || (-d $slot && realpath($slot) eq $slot);
         my $dest="$slot/$id";
         my %r=(version=>1,launch=>$launch,generation=>$gen,sequence=>0+$seq,action=>$action);
+        delete $r{generation} if $action eq "group";
+        # Both directions use the same schema. The caller supplies the launch
+        # and sequence, so a canonical comparison also binds the slot name.
+        sub group_fields {
+            my ($verb,$f)=@_;
+            my %schema=(
+                "job-new"=>[qw(member mode writes self fenced brief)],
+                spawn=>[qw(name tasks brief)], "job-send"=>["id"], "job-close"=>[qw(id as)], add=>[qw(member consent)],
+                open=>["member"], rm=>["member"], list=>[], "mail-read"=>[], msg=>[qw(to kind reply body)]
+            );
+            my $bad="invalid group request\n";
+            die $bad unless defined $verb && !ref($verb) && $schema{$verb} &&
+                ref($f) eq "HASH" && keys(%$f)==@{$schema{$verb}};
+            my $string=sub { defined $_[0] && !ref($_[0]) &&
+                $json->encode($_[0]) =~ /^"/ && $_[0] !~ /\0/ };
+            for my $k (@{$schema{$verb}}) {
+                my $v=$f->{$k};
+                if ($k eq "writes" || $k eq "tasks") {
+                    die $bad unless ref($v) eq "ARRAY" && !grep { !$string->($_) } @$v;
+                } elsif ($k eq "self" || $k eq "fenced") {
+                    die $bad unless JSON::PP::is_bool($v);
+                } else {
+                    die $bad unless $string->($v);
+                    die $bad if $k eq "consent" && $v ne "no";
+                    die $bad if $k eq "body" && length(encode("UTF-8",$v))>8192;
+                    die $bad if $k eq "brief" && length(encode("UTF-8",$v))>65536;
+                }
+            }
+            die $bad if $verb eq "msg" && !length($f->{to}) && !length($f->{reply});
+            @r{qw(verb fields)}=($verb,$f);
+        }
         sub snapshot {
             my ($ref,$oid,$verb)=@_;
             die "invalid snapshot identity\n" unless
@@ -488,49 +519,104 @@ _request_codec() {
             my $op="$journal/$id";
             {
                 my $in=eval { $json->decode($bytes) };
-                reject("invalid request JSON\n") unless ref($in) eq "HASH";
-                reject("foreign request\n") unless $in->{job} eq $job;
-                if ($in->{action} eq "recover") {
+                if ($action eq "group") {
+                    die "invalid request JSON\n" unless ref($in) eq "HASH";
+                    die "unsupported action ".$json->encode($in->{action})."\n"
+                        unless ($in->{action} // "") eq "group";
+                    group_fields(@$in{qw(verb fields)});
+                    die "invalid group request\n" unless $json->encode(\%r) eq $bytes;
+                } elsif (ref($in) ne "HASH") {
+                    reject("invalid request JSON\n");
+                } elsif (($in->{action} // "") !~ /\A(?:commit|recover|report)\z/) {
+                    die "unsupported action ".$json->encode($in->{action})."\n";
+                } elsif (($in->{job} // "") ne $job) {
+                    reject("foreign request\n");
+                } elsif (($in->{action} // "") eq "report") {
+                    @r{qw(action job message)}=("report",$job,$in->{message});
+                    die "invalid report\n" unless defined $r{message} && !ref($r{message}) &&
+                        $json->encode($r{message}) =~ /^"/ && length($r{message}) &&
+                        $r{message} !~ /\0/ && length(encode("UTF-8",$r{message})) <= 2048 &&
+                        $json->encode(\%r) eq $bytes;
+                } elsif (($in->{action} // "") eq "recover") {
                     @r{qw(action job ref oid verb digest)}=@$in{qw(action job ref oid verb digest)};
                     snapshot(@r{qw(ref oid verb)});
                     die "invalid recovery\n" unless $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
                 } else {
-                $r{action}="commit";
-                for my $field (qw(paths leave dirty)) {
-                    my $list=$in->{$field};
-                    die "bad list\n" unless ref($list) eq "ARRAY";
-                    for (@$list) {
-                        die "bad path\n" if ref || !defined || m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+                    $r{action}="commit";
+                    for my $field (qw(paths leave dirty)) {
+                        my $list=$in->{$field};
+                        die "bad list\n" unless ref($list) eq "ARRAY";
+                        for (@$list) {
+                            die "bad path\n" if ref || !defined || m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+                        }
+                        $r{$field}=$list;
                     }
-                    $r{$field}=$list;
-                }
-                for my $field (qw(shared head)) {
-                    die "bad decision\n" unless JSON::PP::is_bool($in->{$field});
-                    $r{$field}=$in->{$field};
-                }
-                $r{job}=$job;
-                $r{message}=$in->{message};
-                $r{digest}=$in->{digest};
-                reject("invalid envelope\n") unless defined $r{message} && !ref($r{message}) &&
-                    $r{message} !~ /\0/ && (length($r{message}) || $r{head}) &&
-                    $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
+                    for my $field (qw(shared head)) {
+                        die "bad decision\n" unless JSON::PP::is_bool($in->{$field});
+                        $r{$field}=$in->{$field};
+                    }
+                    $r{job}=$job;
+                    $r{message}=$in->{message};
+                    $r{digest}=$in->{digest};
+                    reject("invalid envelope\n") unless defined $r{message} && !ref($r{message}) &&
+                        $r{message} !~ /\0/ && (length($r{message}) || $r{head}) &&
+                        $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
                 }
                 mkdir($op,0700) or -d $op && !-l $op or die;
-                my ($fh,$stage)=tempfile(".accept.XXXXXXXX",DIR=>$op,UNLINK=>1);
-                print {$fh} $bytes or die;
-                close $fh or die;
                 open my $owner,"<",$op or die;
-                flock($owner,2) or die;
+                if ($action eq "group") { flock($owner,6) or reject("pending\n") }
+                else { flock($owner,2) or die }
                 if (-e "$op/request") {
                     reject("conflicting duplicate\n") unless bounded(regular("$op/request")) eq $bytes;
                 } else {
+                    my ($fh,$stage)=tempfile(".accept.XXXXXXXX",DIR=>$op,UNLINK=>1);
+                    print {$fh} $bytes or die;
+                    close $fh or die;
                     rename($stage,"$op/request") or die;
                 }
             }
             print "$id\n";
             exit;
         }
-        if ($action eq "recover") {
+        if ($action eq "group") {
+            my $verb=shift @args;
+            my %f;
+            if ($verb eq "spawn" && !length($args[0])) {
+                shift @args;
+                $f{brief}="";
+            } elsif ($verb eq "job-new" || $verb eq "spawn") {
+                my $file=shift @args;
+                open my $fh,"<",$file or die "cannot read brief\n";
+                my $buf="";
+                while (length($buf)<=65536) {
+                    my $n=sysread $fh,$buf,65537-length($buf),length($buf);
+                    die "cannot read brief\n" unless defined $n;
+                    last unless $n;
+                }
+                die "brief exceeds 65536 bytes\n" if length($buf)>65536;
+                $f{brief}=eval { decode("UTF-8",$buf,FB_CROAK) };
+                die "brief is not UTF-8\n" unless defined $f{brief};
+            }
+            @args=map { decode("UTF-8",$_,FB_CROAK) } @args;
+            if ($verb eq "job-new") {
+                @f{qw(member mode)}=splice(@args,0,2);
+                for (qw(self fenced)) {
+                    $f{$_}=shift(@args) eq "yes" ? JSON::PP::true : JSON::PP::false;
+                }
+                $f{writes}=\@args;
+            } elsif ($verb eq "spawn") {
+                $f{name}=shift @args;
+                $f{tasks}=\@args;
+            } elsif ($verb eq "job-close") { @f{qw(id as)}=@args }
+            elsif ($verb eq "job-send") { $f{id}=$args[0] }
+            elsif ($verb eq "add") { @f{qw(member consent)}=@args }
+            elsif ($verb eq "rm" || $verb eq "open") { $f{member}=$args[0] }
+            elsif ($verb eq "msg") { @f{qw(to kind reply body)}=@args }
+            group_fields($verb,\%f);
+        } elsif ($action eq "report") {
+            die "invalid report arguments\n" unless @args==2 && length($args[1]) && length($args[1]) <= 2048;
+            @r{qw(job message)}=map { decode("UTF-8",$_,FB_CROAK) } @args;
+        } elsif ($action eq "recover") {
             die "invalid recovery arguments\n" unless @args==6;
             @r{qw(job verb ref oid)}=@args;
             snapshot(@r{qw(ref oid verb)});
@@ -689,6 +775,16 @@ _request_cli() {
     slot="$CLAUDE_SESSION_DIR/.cs/local/job/requests"
     case "$1" in
         -commit-paths) shift; _request_submit "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" commit "$@" ;;
+        -msg)
+            local group job
+            IFS=$'\037' read -r group job <<< "$(_claim_names "$dir/claim")"
+            if [ "$#" != 5 ] || [ -z "$group" ] || [ "$2" != "$group" ] ||
+                { [ "$3" != -k ] && [ "$3" != --kind ]; } || [ "$4" != result ] ||
+                ! perl -MEncode=decode,FB_CROAK -e 'exit 1 unless length($ARGV[0]) && length($ARGV[0]) <= 2048; decode("UTF-8",$ARGV[0],FB_CROAK)' -- "$5" 2>/dev/null; then
+                _request_error -msg "use cs -msg $group -k result \"<text>\" (1 to 2048 bytes)"
+                return 1
+            fi
+            _request_submit "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" report "$group/$job" "$5" ;;
         -recover)
             [ "$#" = 4 ] || { _request_error "$id" "recovery needs action, ref and object ID"; return 1; }
             local group job
@@ -721,15 +817,21 @@ _request_cli() {
 
 # Receipt lookup after claim retirement needs no checkout, lock or startup.
 _request_lookup() {
-    local journal found="" root="$SESSIONS_ROOT/.checkouts/.operations"
-    [[ "$1" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
-    for journal in "$root"/*/requests; do
-        [ -f "$journal/$1/receipt" ] || continue
-        [ -z "$found" ] && _claim_listable "$journal" && _claim_listable "$journal/$1" &&
-            _claim_has "$journal/$1" receipt || return 1
+    local journal found="" root="$SESSIONS_ROOT/.checkouts/.operations" receipt
+    [[ "$1" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] ||
+        { _request_error "cs -request-status" "${1//[[:cntrl:]]/?} is not an operation id"; return 1; }
+    for journal in "$root"/*/requests "$SESSIONS_ROOT/.groups/requests"/*; do
+        [ -e "$journal/$1/receipt" ] || [ -L "$journal/$1/receipt" ] || continue
+        [ -z "$found" ] ||
+            { _request_error "cs -request-status" "multiple receipts for $1"; return 1; }
+        _claim_listable "$journal" && _claim_listable "$journal/$1" && _claim_has "$journal/$1" receipt ||
+            { _request_error "cs -request-status" "cannot verify receipt for $1"; return 1; }
         found="$journal"
     done
-    [ -n "$found" ] && _request_status "$found" "${1%.*}" "${1##*.}"
+    [ -n "$found" ] || { _request_error "cs -request-status" "no receipt for $1 yet"; return 1; }
+    receipt=$(_request_status "$found" "${1%.*}" "${1##*.}" 2>/dev/null) ||
+        { _request_error "cs -request-status" "cannot read receipt for $1"; return 1; }
+    printf '%s\n' "$receipt"
 }
 
 # A missing delivery copy is never authority to run the helper again.
@@ -959,7 +1061,11 @@ _request_run() (
     local current
     current=$(_request_sequence "$journal" "$launch") || _request_abort "invalid journal sequence"
     [ "$seq" = "$current" ] || exit 0
-    if [ -f "$store/recovering" ]; then
+    local action=""
+    if [ -f "$_request_current/request" ]; then
+        action=$(jq -er .action "$_request_current/request") || _request_abort "invalid request"
+    fi
+    if [ "$action" != report ] && [ -f "$store/recovering" ]; then
         _request_replay_recovery "$store" || {
             [ "$(<"$store/recovering")" = "$id" ] || _request_abort "blocked by recovery $(cat "$store/recovering")"
         }
@@ -977,7 +1083,10 @@ _request_run() (
             _request_codec retire "$slot" "$_request_top" "$launch" "$gen" "$seq" ack || _request_abort "invalid acknowledgement or slot cleanup failed"
         exit 0
     fi
-    active=$(_claim_active_operation "$key") || _request_abort "invalid active operation"
+    active=""
+    if [ "$action" != report ]; then
+        active=$(_claim_active_operation "$key") || _request_abort "invalid active operation"
+    fi
     if [ -n "$active" ] && [ -f "$active/request-id" ]; then
         _request_bind_active "$active" || _request_abort "cannot bind active operation"
     fi
@@ -1004,7 +1113,16 @@ _request_run() (
     fi
     printf '%s\0' "${_JOB_WRITES[@]}" > "$_request_current/grants" &&
         _claim_matches_take "$_request_claim" "$gen" "$group" "$job" "$member" "$_request_top" "$_request_current/grants" || _request_abort "claim or grants changed"
-    if [ "$(jq -er .action "$_request_current/request")" = recover ]; then
+    if [ "$action" = report ]; then
+        local text
+        IFS= read -r -d '' text < <(jq -j '.message, "\u0000"' "$_request_current/request") || _request_abort "invalid report"
+        # Delivery cannot be reconstructed from a mailbox the recipient may drain.
+        _request_begin "$_request_current" report || _request_abort "cannot record report intent"
+        CLAUDE_SESSION_NAME="$member" CLAUDE_SESSION_META_DIR="" _MAIL_JOB_ID="$job" \
+            _mail_send "$group" -k result "$text" >/dev/null || _request_abort "report delivery failed"
+        head=$(head -1 "${_request_claim%/*}/head") || head=-
+        _request_finish "$_request_current" 0 - "$head" "" || _request_abort "cannot publish receipt"
+    elif [ "$action" = recover ]; then
         [ -z "$(_claim_active_operation "$key")" ] || _request_abort "active operation prevents recovery"
         _request_restore "$SESSIONS_ROOT/$member" 2>"$_request_current/err" || rc=1
     elif _request_codec prepare "$slot" "$_request_top" "$launch" "$gen" "$seq" commit "$_request_current" 2>"$_request_current/err"; then
@@ -1128,3 +1246,339 @@ _request_restore() {
     git --git-dir="$_request_top/.git" --work-tree="$_request_top" update-ref -d "$shadow" "$oid" 9>&- &&
         _request_once "$op/recovered" "$oid $recorded_head"
 }
+
+_group_launch_matches() {
+    local file="$SESSIONS_ROOT/.groups/launch/$1/launch"
+    [[ "$2" =~ ^[0-9a-f]{32}$ ]] && [ -f "$file" ] && [ ! -L "$file" ] &&
+        printf '%s\n' "$2" | cmp -s - "$file"
+}
+
+_group_request_lock() {
+    _claim_listable "$1" && exec 8< "$1" || return 1
+    perl -e 'open my $d,"<&=8" or die; flock($d,6) or exit 1' ||
+        { echo pending >&2; return 1; }
+}
+
+_group_uncertain() {
+    echo "uncertain operation $1 requires review; type: !cs -group reconcile $1" >&2
+    return 1
+}
+
+# Serialize the scan and first intent across launches. Never wait for another
+# operation. Closing the subshell drops the journal lock before any verb runs.
+_group_request_intent() (
+    local other
+    exec 7< "$journal" || exit 1
+    perl -e 'open my $d,"<&=7" or die; flock($d,6) or exit 1' || { echo pending >&2; exit 1; }
+    for other in "$journal"/*; do
+        [ "$other" != "$dir" ] && [ -f "$other/intent" ] && [ ! -e "$other/receipt" ] || continue
+        _group_request_lock "$other" || exit 1
+        [ -e "$other/receipt" ] || { _group_uncertain "${other##*/}"; exit 1; }
+    done
+    [ -f "$dir/intent" ] || _request_begin "$dir" "$intent"
+)
+
+_group_request_finish() {
+    local result
+    result=$(jq -cn --arg id "${1##*/}" --argjson rc "$2" --arg job "$3" \
+        --rawfile out <(head -c 8192 "$1/out") --rawfile err <(head -c 2048 "$1/err") '
+        {operation:$id,state:"completed",exit:$rc,head:"-",diagnostic:$err,output:$out}
+        + (if $job=="" then {} else {job:$job} end)') || return 1
+    _request_once "$1/receipt" "$result"
+}
+
+# Only the trusted verb subprocess records effects. A partial write must
+# leave the operation for review rather than authorize another attempt.
+_group_step() {
+    [ -n "${_GROUP_STEPS:-}" ] || return 0
+    printf '%s %s%s\n' "$1" "$2" "${3:+ $3}" >> "$_GROUP_STEPS" ||
+        error "cannot record $1 $2 in $_GROUP_STEPS"
+}
+
+# Publish the diagnostic before the failure marker so replay can use it
+# even if the runner stops before writing the receipt.
+_group_tmux_failure() {
+    [ -n "${_GROUP_STEPS:-}" ] || error "$2"
+    printf "${RED}Error: %s${NC}\n" "$2" >&2 || exit 1
+    [ "$3" -lt 128 ] || exit "$3"
+    _group_step failed "$1"
+    exit 1
+}
+
+# Each of these verbs performs one recorded effect. A begun line by
+# itself, or a torn completion, cannot authorize a receipt or a retry.
+_group_step_complete() {
+    local record="$2" detail="${2##* }"
+    case "$1:$record" in
+        job-send:$'begun mail\ndone mail '"$detail")
+            [[ "$detail" =~ ^[0-9]+-[0-9]+-[0-9]+$ ]] ;;
+        open:$'begun pane\ndone pane'|open:$'begun pane\nfailed pane') return 0 ;;
+        job-send:$'begun window\nfailed window'|spawn:$'begun window\nfailed window') return 0 ;;
+        job-send:$'begun window\ndone window '"$detail"|spawn:$'begun window\ndone window '"$detail")
+            [ -n "$detail" ] ;;
+        *) return 1 ;;
+    esac
+}
+
+_group_request_execute() (
+    exec 8<&-
+    local _GROUP_STEPS="$dir/steps"
+    local member
+    case "$verb" in
+        job-new)
+            local -a argv=()
+            local arg
+            if [ -n "$replay" ] && [ -d "$jobdir" ]; then
+                printf '%s\n' "$job"
+                exit 0
+            fi
+            jq -j '.fields | ("--member",.member,"--mode",.mode,
+                (.writes[] | "--write",.), (if .self then "--self" else empty end),
+                (if .fenced then "--fenced" else empty end)) | ., "\u0000"' "$dir/request" > "$dir/args" || exit 1
+            while IFS= read -r -d '' arg; do argv+=("$arg"); done < "$dir/args"
+            _GROUP_GIVEN_JOB="$job" run_group job-new "${argv[@]}" --brief "$dir/brief.md" ;;
+        spawn)
+            local name task
+            local -a spawn_args=()
+            name=$(jq -er .fields.name "$dir/request") || exit 1
+            cs_split_worktree_name "$name" || validate_session_name "$name"
+            spawn_args=("$name")
+            jq -j '.fields.tasks[] | ., "\u0000"' "$dir/request" > "$dir/args" || exit 1
+            while IFS= read -r -d '' task; do spawn_args+=(--task "$task"); done < "$dir/args"
+            jq -j .fields.brief "$dir/request" > "$dir/brief.md" || exit 1
+            [ ! -s "$dir/brief.md" ] || spawn_args+=(--brief "$dir/brief.md")
+            if [ -n "$replay" ]; then _spawn_take_back_seed "$name" "$intent" || exit 1; fi
+            _SPAWN_GIVEN_TOKEN="$intent" run_spawn "${spawn_args[@]}" ;;
+        job-send) run_group job-send "$job" ;;
+        job-close)
+            local outcome claims_rc=0
+            if [ -n "$replay" ] && _job_id_ok "$job" && _job_closed "$top/.cs/local/jobs/$job"; then
+                _claim_naming_job "$group" "$job" >/dev/null || claims_rc=$?
+                [ "$claims_rc" != 1 ] || exit 0
+            fi
+            outcome=$(jq -er .fields.as "$dir/request") || exit 1
+            run_group job-close "$job" --as "$outcome" ;;
+        open)
+            member=$(jq -er .fields.member "$dir/request") || exit 1
+            run_group open "$member" ;;
+        list) run_group list --porcelain ;;
+        add|rm)
+            member=$(jq -er .fields.member "$dir/request") || exit 1
+            _group_require_current
+            if [ "$verb" = add ]; then
+                if [ -n "$replay" ] && _group_has_member "$member"; then
+                    _group_added "$member" no
+                else
+                    _group_add "$member" --consent no
+                fi
+            elif [ -n "$replay" ] && ! _group_has_member "$member"; then
+                _group_removed "$member"
+            else
+                _group_rm "$member"
+            fi ;;
+        mail-read) _vet_current_session; _mail_read bounded ;;
+        msg)
+            local value
+            local -a mail_args=()
+            while IFS= read -r -d '' value; do mail_args+=("$value"); done \
+                < <(jq -j '.fields | (.to,.kind,.reply,.body) | .,"\u0000"' "$dir/request")
+            [ "${#mail_args[@]}" = 4 ] || exit 1
+            _vet_current_session
+            _MAIL_GROUP_LITERAL=yes _mail_send "${mail_args[@]}" ;;
+        *) exit 1 ;;
+    esac
+)
+
+_group_request_run() (
+    [ "$#" = 2 ] || { echo "Usage: cs -group-requests <group> <nonce>" >&2; exit 1; }
+    local group="$1" launch="$2" top slot journal seq id dir parent verb intent replay="" rc=0 job=""
+    validate_session_name "$group"
+    [[ "$launch" =~ ^[0-9a-f]{32}$ ]] ||
+        { _request_error "cs -group-requests" "$launch is not a launch nonce"; exit 1; }
+    journal="$SESSIONS_ROOT/.groups/requests/$group"
+    seq=$(_request_sequence "$journal" "$launch") || exit 1
+    id="$launch.$seq"
+    dir="$journal/$id"
+    _group_launch_matches "$group" "$launch" || { _request_error "$group request $id" "superseded launch"; exit 1; }
+    top=$(cd -P -- "$SESSIONS_ROOT/$group" && pwd -P) || exit 1
+    slot="$top/.cs/group-requests"
+    if [ "$seq" -gt 1 ]; then
+        _request_codec retire "$slot" "$top" "$launch" "" "$((seq-1))" group || exit 1
+    fi
+    [ -e "$slot/$id" ] || [ -L "$slot/$id" ] || [ -d "$dir" ] || exit 0
+    for parent in "$SESSIONS_ROOT/.groups" "$SESSIONS_ROOT/.groups/requests" "$journal"; do
+        [ -d "$parent" ] || mkdir -m 700 "$parent" || exit 1
+        _claim_listable "$parent" || exit 1
+    done
+    if [ -e "$slot/$id" ] || [ -L "$slot/$id" ]; then
+        _request_codec accept "$slot" "$top" "$launch" "" "$seq" group "$journal" >/dev/null || exit 1
+    fi
+    _group_request_lock "$dir" || exit 1
+    _group_launch_matches "$group" "$launch" || { _request_error "$group request $id" "superseded launch"; exit 1; }
+    [ "$(_request_sequence "$journal" "$launch")" = "$seq" ] || exit 0
+    if [ -e "$slot/$id.ack" ] || [ -L "$slot/$id.ack" ]; then
+        _request_codec check-ack "$slot" "$top" "$launch" "" "$seq" group "$journal" &&
+            _request_ack "$journal" "$launch" "$seq" &&
+            _request_codec retire "$slot" "$top" "$launch" "" "$seq" group || exit 1
+        exit 0
+    fi
+    if [ -f "$dir/receipt" ]; then _request_status "$journal" "$launch" "$seq"; exit; fi
+    verb=$(jq -er .verb "$dir/request") || exit 1
+    intent="$verb"
+    if [ -f "$dir/intent" ]; then
+        replay=yes
+        [ "$verb" != msg ] || { _group_uncertain "$id"; exit 1; }
+    fi
+    local jobdir state
+    if [ "$verb" = job-new ]; then
+        if [ -n "$replay" ]; then job=$(cat "$dir/intent") || exit 1
+        else job="$(date +%s)-$$-$RANDOM"; fi
+        _job_id_ok "$job" || exit 1
+        intent="$job"
+        jobdir="$SESSIONS_ROOT/$group/.cs/local/jobs/$job"
+        jq -j .fields.brief "$dir/request" > "$dir/brief.md" || exit 1
+        if [ -n "$replay" ] && { [ -e "$jobdir" ] || [ -L "$jobdir" ]; }; then
+            state=$(jq -r 'if .fields.self then "taken" else "new" end' "$dir/request")
+            _claim_listable "$jobdir" && _claim_has "$jobdir" brief.md &&
+                cmp -s "$dir/brief.md" "$jobdir/brief.md" &&
+                [ "$(_job_state "$SESSIONS_ROOT/$group" "$job")" = "$state" ] ||
+                { _group_uncertain "$id"; exit 1; }
+        fi
+    elif [ "$verb" = spawn ]; then
+        if [ -n "$replay" ]; then intent=$(cat "$dir/intent") || exit 1
+        else intent=$(_spawn_new_token) || exit 1; fi
+        [[ "$intent" =~ ^[0-9a-f]{32}$ ]] || exit 1
+    elif [ "$verb" = job-close ] || [ "$verb" = job-send ]; then
+        job=$(jq -er .fields.id "$dir/request") || exit 1
+    fi
+    if [ -n "$replay" ] && [ -s "$dir/steps" ]; then
+        local steps detail sent
+        steps=$(cat "$dir/steps") && _group_step_complete "$verb" "$steps" ||
+            { _group_uncertain "$id"; exit 1; }
+        if [[ "$steps" = "begun mail"* ]]; then
+            _job_id_ok "$job" || exit 1
+            detail=${steps##* }
+            sent="$top/.cs/local/jobs/$job/sent"
+            if ! awk -F '\t' -v id="$detail" '$2=="mail" && $3==id {found=1} END {exit !found}' "$sent" 2>/dev/null; then
+                cs_append_inside "$sent" printf '%s\t%s\t%s\n' "$(date +%s)" mail "$detail" || exit 1
+            fi
+        fi
+        if [[ "$steps" = *$'\nfailed '* ]]; then rc=1; fi
+        _group_request_finish "$dir" "$rc" "$job" && _request_status "$journal" "$launch" "$seq"
+        exit
+    fi
+    _group_request_intent || exit 1
+    export CLAUDE_SESSION_NAME="$group" CLAUDE_SESSION_DIR="$top" CLAUDE_SESSION_META_DIR="$top/.cs"
+    # Reading moves the listed files to cur/. A second read would replace
+    # their listing with an empty inbox or newly arrived mail.
+    if [ "$verb" != mail-read ] || [ -z "$replay" ] || [ ! -s "$dir/out" ]; then
+        _group_request_execute > "$dir/out" 2> "$dir/err" || rc=$?
+    fi
+    [ "$rc" -lt 128 ] || exit "$rc"
+    if [ -s "$dir/steps" ] && ! _group_step_complete "$verb" "$(<"$dir/steps")"; then
+        _group_uncertain "$id"
+        exit 1
+    fi
+    _group_request_finish "$dir" "$rc" "$job" || exit 1
+    _request_status "$journal" "$launch" "$seq"
+)
+
+_group_request_handles() {
+    case "${1:-}" in
+        -spawn|-request-status|-request-resume|-request-ack) return 0 ;;
+        -group) case "${2:-}" in job-new|job-close|job-send|open|list|add|rm|reconcile) return 0 ;; esac ;;
+        -msg) case "${2:-}" in log|thread) return 1 ;; *) return 0 ;; esac ;;
+    esac
+    return 1
+}
+
+_group_request_sandboxed() {
+    local group="${CLAUDE_SESSION_NAME:-}"
+    ( validate_session_name "$group" ) >/dev/null 2>&1 &&
+        _group_launch_matches "$group" "$CS_GROUP_LAUNCH" || return 1
+    _group_probe_denied "$group"
+}
+
+_group_probe_denied() {
+    local probe="$SESSIONS_ROOT/.groups/launch/$1/.probe.$$"
+    [ -d "${probe%/*}" ] || return 1
+    if ( set -C; : > "$probe" ) 2>/dev/null; then
+        unlink "$probe" || exit 1
+        return 1
+    fi
+    return 0
+}
+
+_group_submit() {
+    local top="${slot%/.cs/group-requests}" id="$launch.$seq"
+    [ -d "$top/.cs" ] && [ ! -L "$top/.cs" ] || return 1
+    [ -d "$slot" ] || mkdir -m 700 "$slot" || return 1
+    _request_submit "$slot" "$top" "$launch" "" "$seq" group "$@" >/dev/null || return 1
+    printf 'request %s queued; its result comes back after this command\n' "$id"
+}
+
+_group_request_cli() {
+    local group="$CLAUDE_SESSION_NAME" launch="$CS_GROUP_LAUNCH" top slot journal seq id
+    local _GROUP_SUBMIT=yes
+    top=$(cd -P -- "$SESSIONS_ROOT/$group" && pwd -P) || return 1
+    slot="$top/.cs/group-requests"
+    journal="$SESSIONS_ROOT/.groups/requests/$group"
+    seq=$(_request_sequence "$journal" "$launch") || return 1
+    id="$launch.$seq"
+    case "$1" in
+        -spawn) shift; _group_require_current; run_spawn "$@" ;;
+        -group) shift; run_group "$@" ;;
+        -msg)
+            shift
+            local kind=text body="" reply_thread="" target="${1:-}"
+            case "$target" in
+                "") _group_submit mail-read; return ;;
+                --reply|-r) target="" ;;
+                *) validate_session_ref "$target"; shift ;;
+            esac
+            _mail_parse "$@"
+            case "$kind" in notify|task|text|result) ;; *) error "Unknown kind: $kind (notify|task|text|result)" ;; esac
+            [ -n "$body" ] || error "cs -msg needs a non-empty body"
+            local bytes
+            bytes=$(printf '%s' "$body" | wc -c | tr -d '[:space:]') || return 1
+            if [ "$bytes" -gt 8192 ]; then
+                _request_error "cs -msg" "the body is $bytes bytes; a sandboxed group sends at most 8192"
+                return 1
+            fi
+            _group_submit msg "$target" "$kind" "$reply_thread" "$body" ;;
+        -request-status)
+            if [ -f "$journal/$id/receipt" ]; then _request_status "$journal" "$launch" "$seq"
+            elif [ -f "$journal/$id/request" ]; then echo pending
+            elif [ -f "$slot/$id" ]; then echo submitted
+            elif [ -d "$journal/$id" ]; then _request_error "$id" "incomplete acceptance, missing request"
+            else echo idle; fi ;;
+        -request-ack)
+            [ "$#" = 2 ] && [ "$2" = "$id" ] ||
+                { _request_error "$id" "acknowledgement does not match ${2:-missing ID}"; return 1; }
+            [ -f "$journal/$id/receipt" ] || { _request_error "$id" "no receipt to acknowledge"; return 1; }
+            _request_codec ack "$slot" "$top" "$launch" "" "$seq" group "$journal" ;;
+        -request-resume)
+            [ -f "$slot/$id" ] || [ -f "$journal/$id/request" ] ||
+                { _request_error "$id" "no request to resume"; return 1; }
+            _request_codec resume "$slot" "$top" "$launch" "" "$seq" group ;;
+    esac
+}
+
+_group_reconcile() (
+    local op="${1:-}" label="cs -group reconcile" dir result
+    if [ -n "${_GROUP_SUBMIT:-}" ] || _group_probe_denied "$_GROUP_NAME"; then
+        _request_error "$_GROUP_NAME" "reconcile needs your approval; type: !cs -group reconcile $op"
+        exit 1
+    fi
+    dir="$SESSIONS_ROOT/.groups/requests/$_GROUP_NAME/$op"
+    [ "$#" = 1 ] && [[ "$op" =~ ^[0-9a-f]{32}\.[1-9][0-9]*$ ]] &&
+        _claim_listable "${dir%/*}" && _claim_listable "$dir" && _claim_has "$dir" intent ||
+        { _request_error "$label" "$_GROUP_NAME has no operation $op"; exit 1; }
+    _group_request_lock "$dir" 2>/dev/null ||
+        { _request_error "$label" "operation $op is running; nothing to reconcile"; exit 1; }
+    [ ! -e "$dir/receipt" ] ||
+        { _request_error "$label" "operation $op has a receipt; nothing to reconcile"; exit 1; }
+    result=$(jq -cn --arg op "$op" --arg found "$(<"$dir/intent")" \
+        '{operation:$op,state:"reviewed-uncertain",head:"-",reviewer:"user",found:$found}') || exit 1
+    _request_once "$dir/receipt" "$result" && printf '%s\n' "$result"
+)

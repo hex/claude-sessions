@@ -33,7 +33,7 @@ setup() {
 #   set-option   -> records @cs_managed into $FAKE_TMUX_DIR/managed
 #   show-option  -> prints contents of $FAKE_TMUX_DIR/managed (if any)
 #   list-windows -> prints lines of $FAKE_TMUX_DIR/windows (if any)
-#   new-window   -> with -P prints @7
+#   new-window   -> fails if $FAKE_TMUX_DIR/full exists; with -P prints @7
 printf '%s\n' "$*" >> "$FAKE_TMUX_DIR/log"
 case "$1" in
     has-session)  [ -f "$FAKE_TMUX_DIR/session-exists" ]; exit $? ;;
@@ -49,7 +49,8 @@ case "$1" in
     show-option)  case "$*" in *"-t =cs"*) echo "no such session: =cs" >&2; exit 1;; esac
                   [ -f "$FAKE_TMUX_DIR/managed" ] && cat "$FAKE_TMUX_DIR/managed" ;;
     list-windows) [ -f "$FAKE_TMUX_DIR/windows" ] && cat "$FAKE_TMUX_DIR/windows" ;;
-    new-window)   case "$*" in *" -P "*) echo '@7';; esac ;;
+    new-window)   [ ! -f "$FAKE_TMUX_DIR/full" ] || exit 1
+                  case "$*" in *" -P "*) echo '@7';; esac ;;
 esac
 exit 0
 FAKE
@@ -99,6 +100,17 @@ test_spawn_rejects_live_target() {
     mkdir -p "$CS_SESSIONS_ROOT/worker/.cs"
     printf '%s\n' "$$" > "$CS_SESSIONS_ROOT/worker/.cs/session.lock"
     ! "$CS_BIN" -spawn worker >/dev/null 2>&1 || return 1
+}
+
+test_spawn_retry_failed_window() {
+    local rc=0 seed="$CS_SESSIONS_ROOT/.spawn/game@t.seed"
+    touch "$FAKE_TMUX_DIR/session-exists" "$FAKE_TMUX_DIR/full"
+    echo 1 > "$FAKE_TMUX_DIR/managed"
+    "$CS_BIN" -spawn game@t --task one >/dev/null 2>&1 || rc=$?
+    assert_eq 1 "$rc" "failed window exit" || return 1
+    assert_not_exists "$seed" "plain failure retires its seed" || return 1
+    unlink "$FAKE_TMUX_DIR/full" || return 1
+    "$CS_BIN" -spawn game@t --task one >/dev/null && assert_file_exists "$seed" "retry stages a seed"
 }
 
 test_spawn_writes_seed_and_opens_window() {
@@ -1183,6 +1195,7 @@ run_test test_base_can_brief_its_existing_mixed_case_feature
 
 run_test test_spawn_rejects_bad_names_and_missing_tmux
 run_test test_spawn_rejects_live_target
+run_test test_spawn_retry_failed_window
 run_test test_spawn_writes_seed_and_opens_window
 run_test test_a_task_shaped_like_a_job_leaves_seed_line_2_the_bare_spawner
 run_test test_a_spawn_never_takes_its_token_from_the_environment

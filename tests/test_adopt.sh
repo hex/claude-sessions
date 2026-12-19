@@ -937,6 +937,7 @@ _ensure_gitignore() {  # dir
 
 # Every entry cs keeps in a project's .gitignore, one per line, in its order.
 CS_GITIGNORE_ENTRIES='.cs/local/
+.cs/group-requests/
 .cs/private/
 .cs/archives/
 .cs/vault-mnt/
@@ -2047,5 +2048,23 @@ run_test test_readme_frontmatter_has_created_date
 run_test test_readme_frontmatter_has_tags
 run_test test_readme_frontmatter_has_aliases
 run_test test_readme_objective_still_extractable
+
+test_group_slot_ignored() (
+    local root="$TEST_TMPDIR/studio"
+    git init -q "$root" || return 1
+    source "$SCRIPT_DIR/../lib/85-adopt-uninstall.sh"
+    create_session_gitignore "$root" || return 1
+    assert_eq .cs/group-requests/x "$(git -C "$root" check-ignore .cs/group-requests/x)" "fresh slot ignored"
+)
+
+test_group_slot_upgrade() (
+    local root="$TEST_TMPDIR/studio"
+    git init -q "$root" || return 1
+    printf '%s' "$CS_GITIGNORE_ENTRIES" | grep -vxF .cs/group-requests/ > "$root/.gitignore"
+    _ensure_gitignore "$root" >/dev/null || return 1
+    assert_eq .cs/group-requests/ "$(tail -1 "$root/.gitignore")" "append slot rule"
+)
+run_test test_group_slot_ignored
+run_test test_group_slot_upgrade
 
 report_results

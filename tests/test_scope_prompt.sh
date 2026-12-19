@@ -555,6 +555,32 @@ test_failed_emission_leaves_the_digest_cursor_unspent() {
 }
 
 
+test_fenced_prompt_skips_clarify() (
+    local prompt="Review the art" ordinary fenced
+    export CS_SESSIONS_ROOT="$TEST_TMPDIR" CLAUDE_SESSION_NAME=game
+    mv "$CLAUDE_SESSION_DIR" "$TEST_TMPDIR/game" || return 1
+    export CLAUDE_SESSION_DIR="$TEST_TMPDIR/game" CLAUDE_SESSION_META_DIR="$TEST_TMPDIR/game/.cs"
+    export CS_LEAD_PID=$$ CLAUDE_PID=$$ CS_CLARIFY_DISABLE=0 CS_NARRATIVE_PROMPT_DISABLE=0
+    ordinary=$(run_hook "$prompt") || return 1
+    assert_output_contains "$(additional_context "$ordinary")" "## Clarify" "An ordinary prompt gets Clarify" || return 1
+    local SESSIONS_ROOT="$CS_SESSIONS_ROOT"
+    # shellcheck source=../lib/54-checkouts.sh
+    source "$SCRIPT_DIR/../lib/54-checkouts.sh"
+    export CS_FENCE_TOP CS_FENCE_WRITES=art/ CS_FENCE_CLAIM="$TEST_TMPDIR/claim"
+    export CS_FENCE_GENERATION=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    CS_FENCE_TOP=$(cd -P "$CLAUDE_SESSION_DIR" && /bin/pwd -P) || return 1
+    printf '%s\0' "$CS_FENCE_WRITES" > "$TEST_TMPDIR/writes"
+    _claim_descriptor "$CS_FENCE_TOP" studio art "$CLAUDE_SESSION_NAME" "$CS_FENCE_GENERATION" \
+        "$TEST_TMPDIR/writes" > "$CS_FENCE_CLAIM" || return 1
+    # Verify the claim without exporting the pin's Git settings to the hook.
+    # shellcheck source=../hooks/fence-guard.sh
+    ( source "$SCRIPT_DIR/../hooks/fence-guard.sh" && _fence_pin ) || return 1
+    fenced=$(run_hook "$prompt") || return 1
+    assert_output_contains "$(additional_context "$fenced")" "append it to your own narrative" "The fenced prompt ran" || return 1
+    assert_output_not_contains "$fenced" "## Clarify" "A fenced prompt skips Clarify"
+)
+
+run_test test_fenced_prompt_skips_clarify
 run_test test_prompt_clears_attention_marker
 run_test test_a_code_work_prompt_gets_no_scope_block
 run_test test_noop_outside_cs_session

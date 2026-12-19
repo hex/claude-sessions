@@ -2243,4 +2243,29 @@ run_test test_a_write_through_a_hand_made_vault_link_names_gits_error_when_git_c
 run_test test_narrative_rotate_through_a_hand_made_vault_names_gits_error_when_git_cannot_answer
 run_test test_global_msg_refuses_a_target_linked_out_of_the_session
 
+_slot_open_refusal() {
+    local out rc=0
+    _make_launch_sentinel
+    out=$("$CS_BIN" studio <<< "" 2>&1) || rc=$?
+    assert_eq "$1" "$out" "slot open diagnostic" && assert_eq 1 "$rc" "refuse slot on open" &&
+        assert_file_not_exists "$TEST_TMPDIR/launched" "claude must not launch"
+}
+
+test_group_slot_linked() (
+    local root="$CS_SESSIONS_ROOT/studio"
+    "$CS_BIN" studio <<< "" >/dev/null 2>&1 || return 1
+    mkdir "$root/notes" && ln -s ../notes "$root/.cs/group-requests" || return 1
+    _slot_open_refusal "Error: .cs/group-requests is a symlink to ../notes (cs state must be a real directory inside the session). Delete .cs/local/pre-open unless you wrote it, replace the link with the directory, then reopen."
+)
+
+test_group_slot_tracked() (
+    local root="$CS_SESSIONS_ROOT/studio"
+    "$CS_BIN" studio <<< "" >/dev/null 2>&1 || return 1
+    mkdir "$root/.cs/group-requests" && touch "$root/.cs/group-requests/x" || return 1
+    git -C "$root" add -f .cs/group-requests/x && git -C "$root" commit -qm "track request" || return 1
+    _slot_open_refusal "Error: .cs/group-requests/x is tracked in git (per-actor state must stay local). Fix with: git -C $root --literal-pathspecs rm -r --cached -- .cs/group-requests && git -C $root commit -m 'stop tracking .cs/group-requests'"
+)
+run_test test_group_slot_linked
+run_test test_group_slot_tracked
+
 report_results

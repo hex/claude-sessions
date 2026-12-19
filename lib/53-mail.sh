@@ -118,9 +118,9 @@ EOF
 _MAIL_JOB_ID=""
 _MAIL_SENT_ID=""
 
-_mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
-    local target="$1"; shift
-    local kind="text" body="" reply_thread="" reply_parent=""
+# The caller owns kind, reply_thread and body. Resolve stdin only once,
+# in the process that received the command.
+_mail_parse() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --kind|-k)   [ $# -ge 2 ] || error "--kind needs a value"; shift; kind="$1";;
@@ -129,6 +129,27 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         esac
         shift
     done
+    body="$(_trim "$body")"
+    # A lone '-' body reads the real body from stdin: a multi-KB handoff does
+    # not belong in argv, and this is what makes the larger cap reachable.
+    if [ "$body" = "-" ]; then
+        body="$(cat)"
+        body="$(_trim "$body")"
+    fi
+}
+
+_mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
+    local target="$1"; shift
+    local kind="text" body="" reply_thread="" reply_parent=""
+    # A worker report has one literal argument, even for "-" or "--reply".
+    # Typed group sends also carry a literal body.
+    if [ -n "${_MAIL_GROUP_LITERAL:-}" ]; then
+        kind="$1" reply_thread="$2" body="$3"
+    elif [ -n "$_MAIL_JOB_ID" ] && [ "$#" = 3 ] && [ "$1" = -k ] && [ "$2" = result ]; then
+        kind="$2" body="$3"
+    else
+        _mail_parse "$@"
+    fi
     if [ -n "$target" ]; then
         validate_session_ref "$target"
         target=$(_on_disk_session_name "$target")
@@ -182,13 +203,6 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         error "Refusing to send mail to the current session"
     fi
     case "$kind" in notify|task|text|result) : ;; *) error "Unknown kind: $kind (notify|task|text|result)";; esac
-    body="$(_trim "$body")"
-    # A lone '-' body reads the real body from stdin: a multi-KB handoff does
-    # not belong in argv, and this is what makes the larger cap reachable.
-    if [ "$body" = "-" ]; then
-        body="$(cat)"
-        body="$(_trim "$body")"
-    fi
     [ -n "$body" ] || error "cs -msg needs a non-empty body"
     # Resolved before anything is written: a locked recipient gets nothing at
     # all, neither its queue task nor a plaintext mailbox beside the vault.
@@ -287,9 +301,12 @@ _mail_print_files() {  # file...
           elif (.from // "") == "" then (.actor // "?")
           else .from end) | if type == "string" then . else tostring end
           | gsub("[\n\r]"; " "))[0:60] as $peer |
-        (.ts | if type == "number" then strflocaltime("%H:%M") else "--:--" end) + "  " +
-        $dir + " " + $peer + "  [" + (.kind // "text") + "]  (" + (.thread // "------") + ")  " +
-        ((.body // "") | gsub("[\n\r]"; " ")) +
+        # Limit epoch seconds to UTC years 1 through 9999. Extreme values
+        # can abort jq inside strflocaltime before it can report an error.
+        (.ts | if type == "number" and . >= -62135596800 and . < 253402300800
+               then strflocaltime("%H:%M") else "--:--" end) + "  " +
+        $dir + " " + $peer + "  [" + ((.kind | strings) // "text") + "]  (" + ((.thread | strings) // "------") + ")  " +
+        (((.body | strings) // "") | gsub("[\n\r]"; " ")) +
         # Only an id cs -queue accept takes whole: 1 to 40 of A-Z a-z 0-9 . _ -.
         # Judged by what is left once those are deleted, since a regex "$"
         # also matches before a final newline.
@@ -317,7 +334,53 @@ _mail_read() {
     # The mail wake tells an unattended agent to run this, so the listing
     # carries the same framing as the prompt digest.
     echo "$MAIL_READ_NOTE"
-    _mail_print_files "${files[@]}"
+    if [ "${1:-}" = bounded ]; then
+        # Reserve the final count before printing the next whole message.
+        local left="${#files[@]}" used line bytes footer reserve note full=""
+        local -a shown=()
+        used=$(printf '%s\n' "$MAIL_READ_NOTE" | wc -c) || return 1
+        note=$used
+        for f in "${files[@]}"; do
+            line=$(_mail_print_files "$f") || return 1
+            if [ -z "$line" ]; then
+                shown+=("$f")
+                left=$((left-1))
+                continue
+            fi
+            [ -z "$full" ] || continue
+            bytes=$(printf '%s\n' "$line" | wc -c) || return 1
+            footer="$((left-1)) more unread; run cs -msg again"
+            reserve=0
+            if [ "$left" -gt 1 ]; then reserve=$(printf '%s\n' "$footer" | wc -c) || return 1; fi
+            # A fresh read cannot fit this line either. Keep the reference
+            # on one line even when a mailbox contains forged metadata.
+            if [ "$((note+bytes+reserve))" -gt 8192 ]; then
+                line=$(jq -rn --rawfile doc "$f" --argjson n "$bytes" '
+                    def field: (. // "?") | tostring | gsub("[\r\n]"; " ") | .[0:256];
+                    ($doc | split("\n") | map(fromjson? | objects) | first) |
+                    "mail \(.id|field) from \(.from|field) is \($n) bytes, too long to list here; " +
+                    (if (.thread | strings | test("\\A[A-Za-z0-9._-]{1,40}\\z")) // false
+                     then "read it with cs -msg thread \(.thread)"
+                     else "it names no thread cs can show" end)
+                ' | _scrub_controls) || return 1
+                bytes=$(printf '%s\n' "$line" | wc -c) || return 1
+            fi
+            if [ "$((used+bytes+reserve))" -gt 8192 ]; then
+                full=yes
+                continue
+            fi
+            printf '%s\n' "$line" || return 1
+            shown+=("$f")
+            left=$((left-1))
+            used=$((used+bytes))
+        done
+        [ "$left" = 0 ] || printf '%s more unread; run cs -msg again\n' "$left"
+        [ "${#shown[@]}" -gt 0 ] || return 0
+        files=("${shown[@]}")
+    else
+        _mail_print_files "${files[@]}"
+    fi
+    # Unprintable files retire too, so they cannot keep the mailbox awake.
     # Exactly what was printed moves to cur/; a message landing between the
     # glob and here stays unread for the next read. One mv for the batch:
     # filenames carry the sender's pid, so a basename cannot collide in cur/.

@@ -14,6 +14,18 @@ there, and the worker commits only the paths of the write set, with
 Run every command below in this session. `cs -group` reads the group's
 name from the session it runs in, and refuses to run anywhere else.
 
+In the sandbox, `cs -group jobs --porcelain` and `cs -msg log` run directly.
+The sandbox refuses `cs -commit-paths`, including `--job`. Run it from a terminal.
+Receipt commands run directly. Every other cs command in this skill queues
+a request, including `cs -group list --porcelain`, and prints
+`request <operation> queued; its result comes back after this command`.
+The receipt arrives after the command. Its `job` field holds the job's id
+and its `output` field holds the command's output. If a sub-agent ran the
+command, the receipt went to that sub-agent. Read it with `cs -request-status`.
+Relay any refusal or uncertain operation to the user word for word.
+Acknowledge the receipt with `cs -request-ack <operation>` before the next
+queued command. When asked to relay what cs printed, use the receipt's `output`.
+
 ## /job new <member> "<goal>"
 
 1. Write the brief to a file in this session's `.cs/local/`. The worker has
@@ -28,15 +40,18 @@ name from the session it runs in, and refuses to run anywhere else.
    cs refuses a path under `.cs/`: a job never commits a session's records.
 4. Run:
    `cs -group job-new --member <member> --mode write|read [--write <path>]... --brief <file>`
-   It prints the job's id. When cs refuses, relay its message word for
-   word: it names a member that is not on the roster, a write-set path cs
+   In the sandbox, read the job's id from the receipt's `job` field.
+   Outside the sandbox, the command prints the id directly.
+   When cs refuses, relay its message word for word. It names a member
+   that is not on the roster, a write-set path cs
    cannot take, or a checkout another job holds.
 5. Send it with `/job send <id>` below, unless the user asked to wait.
 
 An edit this group's own claude makes in a member's checkout is a job too:
 add `--self` to job-new. It holds the checkout at once, refusing if any
 session writes there now, and the group's claude does the work and
-commits with `cs -commit-paths --job <group>/<id>`.
+commits with `cs -commit-paths --job <group>/<id>`. In the sandbox,
+ask the user to run this command from a terminal.
 
 ## /job send <id>
 
@@ -72,7 +87,9 @@ route of its last send (`spawn`, `mail`, `self` or `-`), and the outcome
 (`-` while open). Show them as a short table with each job's write set,
 which `.cs/local/jobs/<id>/job` lists as `write:` lines.
 
-Run `cs -group list --porcelain` too, and show beside each job its
+Run `cs -group list --porcelain` too. In the sandbox, read the member
+porcelain lines from the receipt's `output` field. The job lines above
+print directly. Show beside each job its
 member's live state, the fourth field of the member's line (fields
 separated by `\037`): `busy`, `waiting` or `idle` as Claude Code reports
 the member's claude, `running` when it runs with another state or none, or

@@ -267,7 +267,7 @@ _spawn_attach_hint() {
     printf '%s %s -t cs' "$program" "$action"
 }
 
-_spawn_window() {  # name, token
+_spawn_window() {  # name, token, optional published seed token
     local name="$1" token="$2" cmd
     # The token proves to the launch that this window is the spawn's own, so
     # only it consumes the seed unasked (see the seed consumer in
@@ -276,7 +276,9 @@ _spawn_window() {  # name, token
     # `env` rather than a VAR=value prefix, which tmux's default-shell need
     # not understand.
     cmd="env $(_sq "CS_SPAWN_TOKEN=$token") $(_sq "$(_cs_self)") $(_sq "$name")"
-    _cs_tmux_window "$name" "$cmd"
+    _group_step begun window
+    _cs_tmux_window "$name" "$cmd" "${3:-}"
+    _group_step "done" window "$_CS_TMUX_WID"
     info "spawned $name in tmux session cs (window $_CS_TMUX_WID). Attach: $(_spawn_attach_hint)"
 }
 
@@ -288,15 +290,16 @@ _spawn_window() {  # name, token
 # ask before creating a new session (_confirm_new_session), either question
 # holding it at that window for good.
 _CS_TMUX_WID=""
-_cs_tmux_window() {  # window, cmd
-    _cs_tmux_new_window "$1" "env CS_UNATTENDED=1 $2"
+_cs_tmux_window() {  # window, cmd, optional published seed token
+    _cs_tmux_new_window "$1" "env CS_UNATTENDED=1 $2" "${3:-}"
 }
 
 # Open a window named <window> running <cmd> as it is given in the cs-owned
 # tmux session, and leave its id in _CS_TMUX_WID, as _cs_tmux_window does. A
 # group's window (cs <group> --panes) opens its first pane through it, since
 # the group's own open there is one a person sits at.
-_cs_tmux_new_window() {  # window, cmd
+_cs_tmux_new_window() {  # window, cmd, optional published seed token
+    local rc
     # Try to create the cs session outright: tmux rejects a duplicate -s name,
     # so "already exists" and "a concurrent spawner just created it" collapse
     # into the same fallthrough to new-window.
@@ -305,9 +308,22 @@ _cs_tmux_new_window() {  # window, cmd
         # exact 'cs' was just created by new-session, so this cannot misfire.
         _tmux set-option -t cs @cs_managed 1
         return 0
+    else
+        rc=$?
+        # A signalled new-session may already have created its window.
+        if [ -n "${_GROUP_STEPS:-}" ] && [ "$rc" -ge 128 ]; then
+            _group_tmux_failure window "tmux new-session failed for $1" "$rc"
+        fi
     fi
-    _CS_TMUX_WID=$(_tmux new-window -t =cs -n "$1" -P -F '#{window_id}' "$2") \
-        || error "tmux new-window failed for $1"
+    _CS_TMUX_WID=$(_tmux new-window -t =cs -n "$1" -P -F '#{window_id}' "$2") || {
+        rc=$?
+        # Retire our seed before publishing a retryable failure. A signalled
+        # tmux may have opened a window that still needs the seed.
+        if [ "$rc" -lt 128 ] && [ -n "${3:-}" ]; then
+            _spawn_take_back_seed "$1" "$3" || error "cannot take back the spawn seed for $1"
+        fi
+        _group_tmux_failure window "tmux new-window failed for $1" "$rc"
+    }
 }
 
 # The sections a feature's brief carries, the feature skill's shape: the
@@ -349,6 +365,16 @@ EOF
 
 run_spawn() {
     local name="" brief="" unattended="" job=""
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        local arg quoted
+        for arg in "$@"; do
+            if [ "$arg" = --unattended ]; then
+                printf -v quoted ' %q' "$@"
+                _request_error "$_GROUP_NAME" "an unattended spawn needs your approval; type: !cs -spawn$quoted"
+                return 1
+            fi
+        done
+    fi
     local usage='Usage: cs -spawn <name> [--brief <file> [--unattended]] [--task "..."] ...'
     local tasks
     tasks=()
@@ -387,6 +413,10 @@ run_spawn() {
         shift
     done
     [ -n "$name" ] || error "$usage"
+    if [ -n "${_GROUP_SUBMIT:-}" ] && [ -n "$job" ]; then
+        _request_error "$_GROUP_NAME" "cs -spawn --job is job-send's own step; send the job with cs -group job-send $job"
+        return 1
+    fi
     # A job (lib/54-groups.sh) is a group's work for a base session on its
     # roster, carried by the job's brief; its id rides on line 2 of the seed.
     if [ -n "$job" ]; then
@@ -409,6 +439,10 @@ run_spawn() {
         validate_session_name "$name"
     fi
     name=$(_on_disk_session_name "$name")
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        _group_submit spawn "$brief" "$name" ${tasks[@]+"${tasks[@]}"}
+        return
+    fi
     if [ -n "$unattended" ]; then
         _require_unattended_brief "$brief" "$name"
         _unattended_spawn_precheck "$name"
@@ -447,7 +481,7 @@ run_spawn() {
     # launch consumes the seed unasked only when the two match. A group's
     # job-send draws it first (_SPAWN_GIVEN_TOKEN), as its sent file records
     # it before the spawn.
-    local token="$_SPAWN_GIVEN_TOKEN"
+    local token="$_SPAWN_GIVEN_TOKEN" published=""
     if [ -z "$token" ]; then
         token=$(_spawn_new_token) || error "cs -spawn: could not read 16 random bytes from /dev/urandom"
     fi
@@ -488,8 +522,9 @@ $spawner${job:+$_tab$job}
             [ ! -e "$seed" ] || error "A pending spawn for $name exists: $seed"
             error "cs -spawn: cannot publish the seed in $sdir (ln failed; the filesystem may not support hard links)"
         fi
+        published=$token
         rm -f "$staged" || warn "cs -spawn: could not remove the staging file $staged"
     fi
     [ -z "$unattended" ] || info "$_CS_UNATTENDED_SUMMARY"
-    _spawn_window "$name" "$token"
+    _spawn_window "$name" "$token" "$published"
 }

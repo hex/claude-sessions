@@ -60,6 +60,49 @@ guard_failure() {
     printf 'fence guard: %s\n' "$1" >&2
     exit 2
 }
+
+group_drain() {
+    local mode=$1 sessions=$2 group=$3 nonce=$4
+    local meta="$sessions/$group/.cs" request input errors result rc=0 op event=PostToolUse
+    [ ! -L "$meta" ] && [ ! -L "$meta/group-requests" ] || exit 1
+    for request in "$meta/group-requests/$nonce."*; do
+        [ -e "$request" ] || [ -L "$request" ] || continue
+        command -v jq >/dev/null 2>&1 || guard_failure "jq unavailable"
+        input=$(cat) || guard_failure "unreadable callback"
+        errors=$(mktemp "${TMPDIR:-/tmp}/fence-errors.XXXXXX") || guard_failure "cannot capture runner diagnostic"
+        result=$(CS_SESSIONS_ROOT="$sessions" cs -group-requests "$group" "$nonce" 2>"$errors") || rc=$?
+        if [ "$rc" != 0 ] && [ -s "$errors" ]; then
+            result=$(head -c 2048 "$errors")
+        fi
+        unlink "$errors" || guard_failure "cannot remove runner diagnostic"
+        if [ "$mode" = group-stop ] && jq -e '.stop_hook_active == true' <<< "$input" >/dev/null; then return 0; fi
+        if [ "$rc" != 0 ]; then
+            [ "$result" != pending ] || return 0
+            [ -n "$result" ] || result="$group request ${request##*/}: runner failed with exit $rc"
+            result=$(jq -nc --arg why "${result:0:2048}" '{state:"refused",diagnostic:$why}')
+        else
+            [ -n "$result" ] || return 0
+            if [ "$mode" = group-stop ] && jq -e '.state=="completed" and .exit==0' <<< "$result" >/dev/null; then return 0; fi
+            op=$(jq -er .operation <<< "$result") || guard_failure "invalid group receipt"
+            result="cs request $op: $result
+Acknowledge it with cs -request-ack $op; until then cs refuses the next request."
+        fi
+        if [ "$mode" = group-stop ]; then
+            jq -nc --arg receipt "$result" '{decision:"block",reason:$receipt}'
+        else
+            [ "$mode" != group-failure ] || event=PostToolUseFailure
+            jq -nc --arg event "$event" --arg receipt "$result" '{hookSpecificOutput:{hookEventName:$event,additionalContext:$receipt}}'
+        fi
+        return 0
+    done
+}
+
+case "${1:-}" in
+    group-post|group-failure|group-stop)
+        [ "$#" = 4 ] || guard_failure "invalid callback arguments"
+        group_drain "$@"
+        exit 0 ;;
+esac
 [ "$#" = 10 ] || guard_failure "invalid callback arguments"
 command -v jq >/dev/null 2>&1 || guard_failure "jq unavailable"
 mode=$1 session=$2 requests=$3 claim=$4

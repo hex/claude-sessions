@@ -6707,6 +6707,84 @@ test_stop_questions_lock() {
     return "$failed"
 }
 
+# Use the same claim fields as a launched worker. Each test runs in a
+# subshell so the fence and the lead identity stay inside the fixture.
+_fenced_worker_setup() {
+    session_start_setup
+    export CLAUDE_SESSION_NAME=game@art
+    mv "$CLAUDE_SESSION_DIR" "$CS_SESSIONS_ROOT/$CLAUDE_SESSION_NAME" || return 1
+    export CLAUDE_SESSION_DIR="$CS_SESSIONS_ROOT/$CLAUDE_SESSION_NAME"
+    export CLAUDE_SESSION_META_DIR="$CLAUDE_SESSION_DIR/.cs"
+    export CS_OTHER_SESSIONS_DISABLE=0 CS_CLARIFY_DISABLE=0 CS_NARRATIVE_PROMPT_DISABLE=0
+    create_sibling_session studio "Review the art"
+    _question_setup
+    local SESSIONS_ROOT="$CS_SESSIONS_ROOT"
+    # shellcheck source=../lib/54-checkouts.sh
+    source "$SCRIPT_DIR/../lib/54-checkouts.sh"
+    export CS_FENCE_TOP CS_FENCE_WRITES=art/ CS_FENCE_CLAIM="$TEST_TMPDIR/claim"
+    export CS_FENCE_GENERATION=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    CS_FENCE_TOP=$(cd -P "$CLAUDE_SESSION_DIR" && /bin/pwd -P) || return 1
+    printf '%s\0' "$CS_FENCE_WRITES" > "$TEST_TMPDIR/writes"
+    _claim_descriptor "$CS_FENCE_TOP" studio art "$CLAUDE_SESSION_NAME" "$CS_FENCE_GENERATION" \
+        "$TEST_TMPDIR/writes" > "$CS_FENCE_CLAIM" || return 1
+}
+
+_unfence_worker() {
+    unset CS_FENCE_TOP CS_FENCE_WRITES CS_FENCE_CLAIM CS_FENCE_GENERATION
+}
+
+test_fenced_hooks_omit_denied_tools() (
+    local start prompt stop denied
+    _fenced_worker_setup || return 1
+    start=$(_routing_context startup) || return 1
+    assert_output_contains "$start" "You are working in a managed Claude Code session: game@art" "The fenced start passed the pin" || return 1
+    prompt=$(bash "$HOOKS_DIR/scope-prompt.sh" <<< '{"hook_event_name":"UserPromptSubmit","session_id":"test","prompt":"Review the art"}') || return 1
+    assert_output_contains "$prompt" "append it to your own narrative" "The fenced prompt ran" || return 1
+    stop=$(_question_stop "Which file? Which branch?" test) || return 1
+    assert_output_contains "$stop" '"decision"' "The fenced Stop ran" || return 1
+    denied=$(printf '%s\n' "$start" "$prompt" "$stop" | grep -Eow 'AskUserQuestion|SendMessage|ListAgents|Agent|Skill|TaskCreate|TaskUpdate|TaskList|WebFetch|WebSearch|EnterPlanMode|ExitPlanMode|TodoWrite' | sort -u)
+    assert_eq "" "$denied" "Fenced hooks must omit denied tools"
+)
+
+run_test test_fenced_hooks_omit_denied_tools
+_compare_worker_starts() {  # fills fenced and ordinary in the caller
+    _fenced_worker_setup || return 1
+    fenced=$(_routing_context startup) || return 1
+    _unfence_worker
+    ordinary=$(_routing_context startup) || return 1
+    assert_output_contains "$fenced" "You are working in a managed Claude Code session: game@art" "The fenced start passed the pin" || return 1
+    assert_output_contains "$ordinary" "You are working in a managed Claude Code session: game@art" "The ordinary start ran" || return 1
+}
+
+test_fenced_start_skips_other_sessions() (
+    local fenced ordinary
+    _compare_worker_starts || return 1
+    assert_output_contains "$ordinary" "Other Sessions" "An ordinary lead gets the routing question" || return 1
+    assert_output_contains "$ordinary" "  studio: Review the art" "The sibling qualifies" || return 1
+    assert_output_not_contains "$fenced" "Other Sessions" "A fenced lead skips Other Sessions"
+)
+
+run_test test_fenced_start_skips_other_sessions
+test_fenced_start_skips_feature_note() (
+    local fenced ordinary tool
+    _compare_worker_starts || return 1
+    assert_output_contains "$ordinary" "ListAgents, SendMessage) know this session as game+art" "An ordinary feature keeps its address" || return 1
+    for tool in ListAgents SendMessage; do
+        assert_output_not_contains "$fenced" "$tool" "A fenced feature skips $tool" || return 1
+    done
+)
+
+run_test test_fenced_start_skips_feature_note
+test_fenced_stop_allows_prose_questions() (
+    local msg="Which file? Which branch?" out
+    _fenced_worker_setup || return 1
+    out=$(_question_stop "$msg" fenced) || return 1
+    _unfence_worker
+    _question_expect block "$msg" ordinary || return 1
+    assert_eq '{"decision": "approve"}' "$out" "A fenced Stop approves prose questions"
+)
+
+run_test test_fenced_stop_allows_prose_questions
 run_test test_stop_questions_spans
 run_test test_stop_questions_lock
 run_test test_stop_questions_limits

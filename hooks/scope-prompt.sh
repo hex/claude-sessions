@@ -330,7 +330,8 @@ CS_RUN_STATE=""
 _run_going=""
 case "$CS_RUN_STATE" in running|verifying) _run_going=1 ;; esac
 CLARIFY=""
-if [ "${CS_CLARIFY_DISABLE:-}" != "1" ] && [ -n "$PROMPT" ] && [ -z "$_run_going" ]; then
+if [ "${CS_CLARIFY_DISABLE:-}" != "1" ] && [ -n "$PROMPT" ] && [ -z "$_run_going" ] \
+    && [ -z "${CS_FENCE_TOP:-}" ]; then
     # Fork-free leading-whitespace strip, so " ~foo" still reads as opted out.
     _clarify_lead=${PROMPT#"${PROMPT%%[![:space:]]*}"}
     # Slash commands and shell passthrough carry their own instructions, which a

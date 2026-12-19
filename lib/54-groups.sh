@@ -72,6 +72,7 @@ run_group() {
         job-send) _group_require_current; _job_send "$@" ;;
         jobs) _group_require_current jobs; _job_list "$@" ;;
         job-close) _group_require_current jobs; _job_close_verb "$@" ;;
+        reconcile) _group_require_current; _group_reconcile "$@" ;;
         open) _group_require_current; _group_open_pane "$@" ;;
         *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned | open <member>" ;;
     esac
@@ -363,6 +364,11 @@ _group_add() {  # member --consent yes|no
         yes | no) ;;
         *) error "Usage: cs -group add <member> --consent yes|no" ;;
     esac
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        [ "$consent" = no ] || { _request_error "$_GROUP_NAME" "add needs your approval; type: !cs -group add $m --consent yes"; return 1; }
+        _group_submit add "$m" "$consent"
+        return
+    fi
     ! _unattended_session_encrypted "$_GROUP_DIR" \
         || error "cs -group add: $_GROUP_NAME is encrypted; an encrypted session is no group, as its jobs' briefs would be kept in plaintext"
     if same=$(_group_holding "$_GROUP_DIR"); then
@@ -411,7 +417,11 @@ _group_add() {  # member --consent yes|no
     fi
     _group_rewrite add "$roster" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $roster"; }
     _cs_unlock "$lock"
-    info "$_GROUP_NAME: added $m (consent to be spawned with a job: $consent). It is attached at $_GROUP_NAME's next start."
+    _group_added "$m" "$consent"
+}
+
+_group_added() {
+    info "$_GROUP_NAME: added $1 (consent to be spawned with a job: $2). It is attached at $_GROUP_NAME's next start."
 }
 
 # True when the job whose folder is <job dir> is closed: its outcome is a
@@ -504,6 +514,7 @@ _group_open_job_for() {  # member
 _group_rm() {  # member
     local m="${1:-}" roster consent_file lock open lock_rc=0 lock_why
     [ $# -eq 1 ] && [ -n "$m" ] || error "Usage: cs -group rm <member>"
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit rm "$m"; return; fi
     roster="$_GROUP_DIR/.cs/local/group/members"
     consent_file="$SESSIONS_ROOT/.groups/consent/$_GROUP_NAME"
     lock="$_GROUP_DIR/.cs/local/group/roster.lock"
@@ -528,7 +539,11 @@ _group_rm() {  # member
     _group_rewrite rm "$roster" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $roster"; }
     _group_rewrite rm "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $consent_file"; }
     _cs_unlock "$lock"
-    info "$_GROUP_NAME: removed $m. A claude of $_GROUP_NAME that runs keeps its folder until its next start."
+    _group_removed "$m"
+}
+
+_group_removed() {
+    info "$_GROUP_NAME: removed $1. A claude of $_GROUP_NAME that runs keeps its folder until its next start."
 }
 
 # The live state of member <member>, one word. A Claude Code session record
@@ -558,6 +573,7 @@ _group_member_state() {  # member, states, ps output
 _group_list() {  # --porcelain
     local members m consent out states ps_out
     [ $# -eq 1 ] && [ "$1" = --porcelain ] || error "Usage: cs -group list --porcelain"
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit list; return; fi
     members=$(_group_members "$_GROUP_DIR") || return 0
     states=$(agent_states)
     ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null || true)
@@ -756,6 +772,15 @@ _job_new() {
         write | read) ;;
         *) error "$usage" ;;
     esac
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        [ -f "$brief" ] && [ -r "$brief" ] || error "cs -group job-new: cannot read the brief $brief"
+        [ "$mode" != read ] || [ ${#writes[@]} = 0 ] || error "cs -group job-new: a read job has no write set; drop --write"
+        for w in ${writes[@]+"${writes[@]}"}; do
+            why=$(_job_write_path_why "$w") || error "cs -group job-new: $why"
+        done
+        _group_submit job-new "$brief" "$member" "$mode" "$self" "$fenced" ${writes[@]+"${writes[@]}"}
+        return
+    fi
     _group_has_member "$member" || error "cs -group job-new: $member is not a member of $_GROUP_NAME"
     folder=$(_group_member_folder "$member") || error "cs -group job-new: $member cannot take a job: $folder"
     [ -f "$brief" ] && [ -r "$brief" ] || error "cs -group job-new: cannot read the brief $brief"
@@ -806,7 +831,7 @@ _job_new() {
     fi
 
     now=$(date +%s)
-    id="$now-$$-$RANDOM"
+    id="${_GROUP_GIVEN_JOB:-$now-$$-$RANDOM}"
     _job_id_ok "$id" || error "cs -group job-new: cs made a job id of the wrong shape: $id"
     jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
     # The roster lock, held from the membership check to the job record, as
@@ -895,6 +920,7 @@ _job_publish_fenced() (  # key, top, group, id, member, writes...
 _job_send() {  # id
     local id="${1:-}" jobdir state rc=0 folder writer wrc=0 spawn="" held="" rec key top token
     [ $# -eq 1 ] && _job_id_ok "$id" || error "Usage: cs -group job-send <id>"
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit job-send "$id"; return; fi
     _job_record "$_GROUP_DIR" "$id" || error "cs -group job-send: $_GROUP_NAME has no job $id"
     jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
     state=$(_job_state "$_GROUP_DIR" "$id") || rc=$?
@@ -972,12 +998,14 @@ _job_send() {  # id
         _job_send_unpublish "$held" "$folder" "$key" "$id" "$generation"
         error "cs -group job-send: cs cannot write $jobdir/sent; job $id is not sent"
     fi
-    if ! ( _SPAWN_GIVEN_TOKEN="$token"
+    ( _SPAWN_GIVEN_TOKEN="$token"
            export CLAUDE_SESSION_NAME="$_GROUP_NAME"
-           run_spawn "$_JOB_MEMBER" --job "$id" --brief "$jobdir/brief.md" ); then
+           run_spawn "$_JOB_MEMBER" --job "$id" --brief "$jobdir/brief.md" ) || {
+        rc=$?
+        if [ -n "${_GROUP_STEPS:-}" ] && [ "$rc" -ge 128 ]; then exit "$rc"; fi
         _job_send_unpublish "$held" "$folder" "$key" "$id" "$generation"
         error "cs -group job-send: the spawn of $_JOB_MEMBER failed; job $id is not taken, and job-send $id sends it again"
-    fi
+    }
     info "$_GROUP_NAME: job $id sent to $_JOB_MEMBER by spawn."
     _job_send_address "$_JOB_MEMBER"
 }
@@ -996,7 +1024,9 @@ _job_send_mail() {  # job dir, id
     fi
     _MAIL_SENT_ID=""
     _MAIL_JOB_ID="$2"
+    _group_step begun mail
     CLAUDE_SESSION_NAME="$_GROUP_NAME" _mail_send "$_JOB_MEMBER" --kind task "$body"
+    _group_step "done" mail "$_MAIL_SENT_ID"
     _MAIL_JOB_ID=""
     [ -n "$_MAIL_SENT_ID" ] || error "cs -group job-send: the mail to $_JOB_MEMBER named no id; job $2 is not sent"
     cs_append_inside "$1/sent" printf '%s\t%s\t%s\n' "$(date +%s)" mail "$_MAIL_SENT_ID" \
@@ -1134,6 +1164,11 @@ _job_close_verb() {  # <id> --as done|failed|abandoned
         done | failed | abandoned) ;;
         *) error "$usage" ;;
     esac
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        _job_id_ok "$id" || error "cs -group job-close: $_GROUP_NAME has no job $id"
+        _group_submit job-close "$id" "$asked"
+        return
+    fi
     _job_id_ok "$id" && _job_record "$_GROUP_DIR" "$id" \
         || error "cs -group job-close: $_GROUP_NAME has no job $id"
     _job_close "$_GROUP_NAME" "$id" "$asked"

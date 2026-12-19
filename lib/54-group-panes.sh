@@ -35,16 +35,21 @@ _group_member_pane_command() {  # member
 }
 
 # A detached window can still have room in its other panes when the
-# target has become too short. Redistribute that space and try once more.
+# target has become too short. Redistribute that space and try once more,
+# except inside a request after a split tmux died on (a signal): that split
+# may already have made its pane.
 _group_split_member() {  # target, folder, member
-    local target="$1" reason
+    local target="$1" reason rc
     set -- -d -t "$1" -c "$2" "$(_group_member_pane_command "$3")"
     reason=$(_tmux split-window "$@" < /dev/null 2>&1) && return 0
-    if [[ "$reason" == *"no space for "*pane* ]] && _tmux select-layout -t "$target" tiled < /dev/null > /dev/null; then
+    rc=$?
+    if { [ -z "${_GROUP_STEPS:-}" ] || [ "$rc" -lt 128 ]; } &&
+        [[ "$reason" == *"no space for "*pane* ]] && _tmux select-layout -t "$target" tiled < /dev/null > /dev/null; then
         reason=$(_tmux split-window "$@" < /dev/null 2>&1) && return 0
+        rc=$?
     fi
     printf 'tmux split-window failed%s' "${reason:+: $reason}"
-    return 1
+    return "$rc"
 }
 
 # Whether this open of <name> builds a group's window: --panes (on) says yes
@@ -129,6 +134,7 @@ _group_open_window() {  # group
 _group_open_pane() {  # member
     local m="${1:-}" members line found="" pane="" id name folder reason
     [ $# -eq 1 ] && [ -n "$m" ] || error "Usage: cs -group open <member>"
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit open "$m"; return; fi
     members=$(_group_members "$_GROUP_DIR") || members=""
     while IFS= read -r line; do
         [ "$line" != "$m" ] || found=1
@@ -145,7 +151,9 @@ _group_open_pane() {  # member
     [ -n "$pane" ] \
         || error "cs -group open: $_GROUP_NAME has no pane in tmux; open the group with cs $_GROUP_NAME --panes"
     folder=$(_group_member_folder "$m") || error "cs -group open: no pane for $m: $folder"
-    reason=$(_group_split_member "$pane" "$folder" "$m") || error "cs -group open: no pane for $m: $reason"
+    _group_step begun pane
+    reason=$(_group_split_member "$pane" "$folder" "$m") || _group_tmux_failure pane "cs -group open: no pane for $m: $reason" "$?"
+    _group_step "done" pane
     _tmux select-layout -t "$pane" tiled < /dev/null \
         || warn "cs -group open: tmux could not tile the window of pane $pane; its panes keep the sizes they were split at"
     info "$m opens in a pane beside $_GROUP_NAME"

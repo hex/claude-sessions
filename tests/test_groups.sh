@@ -3074,10 +3074,11 @@ test_job_send_again_replaces_its_own_seed_and_a_failed_spawn_releases_its_claim(
 }
 
 # A spawn that fails once its seed is staged (a tmux that opens no window)
-# leaves its attempt in sent, with the seed's token, and releases the claim
-# the call published: the job is sent and not taken. The send again the
-# error names takes that seed back by its token and spawns once more, and
-# the window of that spawn takes the job (architecture 4.3, 4.6).
+# leaves its attempt in sent, with the seed's token, takes that seed back
+# by its token, and releases the claim the call published: the job is sent
+# and not taken. The send again the error names stages a seed of its own
+# and spawns once more, and the window of that spawn takes the job
+# (architecture 4.3, 4.6).
 test_job_send_again_follows_a_spawn_that_failed_after_staging_its_seed() {
     local id game seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tab=$'\t' tok1 tok2 out rc=0
     _studio_with_consenting_game || return 1
@@ -3087,7 +3088,8 @@ test_job_send_again_follows_a_spawn_that_failed_after_staging_its_seed() {
     cat > "$TEST_TMPDIR/tmux-no-window" << 'FAKE'
 #!/usr/bin/env bash
 case "$1" in
-    has-session | new-session | new-window) exit 1 ;;
+    has-session | new-session) exit 1 ;;
+    new-window) head -1 "$CS_SESSIONS_ROOT/.spawn/game.seed" > "$FAKE_TMUX_DIR/attempt"; exit 1 ;;
 esac
 exit 0
 FAKE
@@ -3107,8 +3109,9 @@ FAKE
     assert_eq "1" "$rc" "a send whose window does not open exits 1: $out" || return 1
     assert_eq "$(printf 'Error: tmux new-window failed for game\nError: cs -group job-send: the spawn of game failed; job %s is not taken, and job-send %s sends it again' "$id" "$id")" \
         "$out" "it says the job is not taken and how to send it again" || return 1
-    assert_eq "studio${tab}$id" "$(sed -n 2p "$seed")" "the failed spawn left its seed staged" || return 1
-    tok1=$(sed -n 1p "$seed")
+    assert_not_exists "$seed" "failed job spawn retires its seed" || return 1
+    tok1=$(cat "$FAKE_TMUX_DIR/attempt") || return 1
+    [ -n "$tok1" ] || return 1
     assert_eq "spawn${tab}$tok1" "$(cut -f 2,3 "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent")" "sent holds the attempt and its seed's token" || return 1
     assert_not_exists "$(_claim_dir "$game")" "the claim the send published is released" || return 1
     assert_eq "$(printf '%s\037game\037sent\037spawn\037-' "$id")" "$(_in_group studio jobs --porcelain)" "the job is sent, by spawn, and not taken" || return 1
@@ -3964,5 +3967,1228 @@ test_fenced_send_damaged_identity() (
 )
 
 run_test test_fenced_send_damaged_identity
+
+_coordinator() {
+    _studio_with_game || return 1
+    export CS_GROUP_LAUNCH=0123456789abcdef0123456789abcdef
+    export CLAUDE_SESSION_NAME=studio CLAUDE_SESSION_DIR="$CS_SESSIONS_ROOT/studio"
+    export CLAUDE_SESSION_META_DIR="$CLAUDE_SESSION_DIR/.cs"
+    launch_dir="$CS_SESSIONS_ROOT/.groups/launch/studio"
+    slot="$CLAUDE_SESSION_META_DIR/group-requests"
+    journal="$CS_SESSIONS_ROOT/.groups/requests/studio"
+    op="$CS_GROUP_LAUNCH.1"
+    mkdir -p "$launch_dir" || return 1
+    echo "$CS_GROUP_LAUNCH" > "$launch_dir/launch"
+    trap 'chmod 755 "$launch_dir"' EXIT
+    chmod 555 "$launch_dir"
+}
+
+_group_codec() {
+    _request_codec "$1" "$slot" "$CLAUDE_SESSION_DIR" "$CS_GROUP_LAUNCH" "" 1 group "${@:2}"
+}
+
+_group_bad_envelope() (
+    _coordinator || return 1
+    source "$SCRIPT_DIR/../lib/54-requests.sh"
+    mkdir -p "$slot" "$journal" || return 1
+    local out rc=0
+    printf '{"action":"group","fields":{},"launch":"%s","sequence":1,"verb":"list","version":1}' "$CS_GROUP_LAUNCH" |
+        perl -0777 -pe "$1" > "$slot/$op" || return 1
+    out=$(_group_codec accept "$journal" 2>&1) || rc=$?
+    assert_eq "$op: $2" "$out" "reject $3" || return 1
+    assert_eq 1 "$rc" "refusal status" || return 1
+    assert_not_exists "$journal/$op" "no journal entry" || return 1
+)
+
+test_group_envelope() (
+    _coordinator || return 1
+    source "$SCRIPT_DIR/../lib/54-requests.sh"
+    mkdir -p "$slot" "$journal" || return 1
+    assert_eq queued "$(_group_codec submit list 2>&1)" "canonical group submission" || return 1
+    assert_eq "$op" "$(_group_codec accept "$journal")" "accepted group request" || return 1
+    cmp "$slot/$op" "$journal/$op/request"
+)
+run_test test_group_envelope
+test_group_bad_verb() { _group_bad_envelope 's/list/jobs/' 'invalid group request' verb; }
+run_test test_group_bad_verb
+test_group_bad_extra() { _group_bad_envelope 's/1}$/1,"x":1}/' 'invalid group request' extra; }
+run_test test_group_bad_extra
+test_group_bad_missing() { _group_bad_envelope 's/"fields":{},//' 'invalid group request' missing; }
+run_test test_group_bad_missing
+test_group_bad_field() { _group_bad_envelope 's/{}/{"x":1}/' 'invalid group request' field; }
+run_test test_group_bad_field
+test_group_bad_required() { _group_bad_envelope 's/list/rm/' 'invalid group request' required; }
+run_test test_group_bad_required
+test_group_bad_duplicate() { _group_bad_envelope 's/1}$/1,"version":1}/' 'invalid group request' duplicate; }
+run_test test_group_bad_duplicate
+test_group_bad_trailing() { _group_bad_envelope 's/$/ /' 'invalid group request' trailing; }
+run_test test_group_bad_trailing
+test_group_bad_version() { _group_bad_envelope 's/1}$/2}/' 'invalid group request' version; }
+run_test test_group_bad_version
+test_group_bad_nul() { _group_bad_envelope 's/list/rm/;s/{}/{"member":"\\u0000"}/' 'invalid group request' nul; }
+run_test test_group_bad_nul
+test_group_bad_consent() { _group_bad_envelope 's/list/add/;s/{}/{"consent":"yes","member":"game"}/' 'invalid group request' consent; }
+run_test test_group_bad_consent
+test_group_bad_size() { _group_bad_envelope '$_="x"x1048577' 'oversized request' size; }
+run_test test_group_bad_size
+test_group_bad_body() { _group_bad_envelope 's/list/msg/;s/{}/qq|{"body":"|.("x"x8193).qq|","kind":"text","reply":"","to":"game"}|/e' 'invalid group request' body; }
+run_test test_group_bad_body
+test_group_bad_brief() { _group_bad_envelope 's/list/job-new/;s/{}/qq|{"brief":"|.("x"x65537).qq|","fenced":false,"member":"game","mode":"read","self":false,"writes":[]}|/e' 'invalid group request' brief; }
+run_test test_group_bad_brief
+test_group_bad_utf8() { _group_bad_envelope 's/list/\xff/' 'invalid request JSON' utf8; }
+run_test test_group_bad_utf8
+
+test_group_worker_action() (
+    _coordinator || return 1
+    source "$SCRIPT_DIR/../lib/54-requests.sh"
+    mkdir -p "$slot" "$journal" || return 1
+    echo '{"action":"commit"}' > "$slot/$op"
+    local out rc=0
+    out=$(_group_codec accept "$journal" 2>&1) || rc=$?
+    assert_eq "$op: unsupported action \"commit\"" "$out" "group rejects worker action" || return 1
+    assert_eq 1 "$rc" "wrong runner" || return 1
+    assert_not_exists "$journal/$op" "no accepted worker request" || return 1
+)
+run_test test_group_worker_action
+
+_drain() { "$BASH" "$CS_BIN" -group-requests studio "$CS_GROUP_LAUNCH"; }
+
+_group_refusal() {
+    local expected="$1" out rc=0
+    shift
+    out=$("$@" 2>&1) || rc=$?
+    assert_eq "$expected" "$out" "group refusal" || return 1
+    assert_eq 1 "$rc" "refusal exit" || return 1
+}
+
+_stage_group() {
+    source "$SCRIPT_DIR/../lib/54-requests.sh"
+    mkdir -p "$slot" || return 1
+    _group_codec submit "$@" >/dev/null
+}
+
+test_group_superseded() (
+    _coordinator || return 1
+    _stage_group list || return 1
+    CS_GROUP_LAUNCH=fedcba9876543210fedcba9876543210
+    _group_refusal "studio request $CS_GROUP_LAUNCH.1: superseded launch" _drain || return 1
+    assert_not_exists "$journal" "no stale journal" || return 1
+)
+
+test_group_drain_wrong_action() (
+    _coordinator || return 1
+    mkdir "$slot"
+    echo '{"action":"commit"}' > "$slot/$op"
+    _group_refusal "$op: unsupported action \"commit\"" _drain || return 1
+    assert_not_exists "$journal/$op" "no worker operation" || return 1
+)
+
+_lock_group_op() {
+    exec 7< "$journal/$op"
+    perl -e 'open my $d,"<&=7" or die; flock $d,6 or die'
+}
+
+test_group_drain_lock() (
+    _coordinator || return 1
+    _stage_group list || return 1
+    mkdir -p "$journal/$op" || return 1
+    _lock_group_op || return 1
+    _group_refusal pending _drain 7<&- || return 1
+    assert_not_exists "$journal/$op/request" "no acceptance while locked" || return 1
+    assert_not_exists "$journal/$op/receipt" "no locked receipt" || return 1
+    exec 7<&-
+    _drain | jq -e '.exit==0 and (.output|startswith("game"))' >/dev/null || return 1
+    assert_file_exists "$journal/$op/receipt" "group journal" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.checkouts/.operations" "no worker journal" || return 1
+)
+
+run_test test_group_superseded
+run_test test_group_drain_wrong_action
+run_test test_group_drain_lock
+
+_load_runner() {
+    sed '$d' "$CS_BIN" > "$TEST_TMPDIR/runner.sh" || return 1
+    source "$TEST_TMPDIR/runner.sh"
+}
+
+_stage_new() {
+    printf 'paint\n\n' > "$TEST_TMPDIR/brief.md"
+    _stage_group job-new "$TEST_TMPDIR/brief.md" game write no no art/ notes
+}
+
+test_group_request_new() (
+    _coordinator && _stage_new || return 1
+    local receipt id jobdir created
+    cp "$TEST_TMPDIR/brief.md" "$TEST_TMPDIR/original"
+    echo changed > "$TEST_TMPDIR/brief.md"
+    receipt=$(_drain) || return 1
+    id=$(jq -r .job <<< "$receipt")
+    assert_eq "$(jq -cn --arg id "$id" --arg op "$op" '{operation:$op,state:"completed",exit:0,head:"-",diagnostic:"",output:($id+"\n"),job:$id}')" "$receipt" "created job receipt" || return 1
+    jobdir="$CLAUDE_SESSION_META_DIR/local/jobs/$id"
+    created=$(sed -n 's/^created: //p' "$jobdir/job")
+    assert_eq "$(printf 'member: game\nmode: write\nself: no\nwrite: art/\nwrite: notes\ncreated: %s' "$created")" "$(cat "$jobdir/job")" "job and grants" || return 1
+    cmp "$TEST_TMPDIR/original" "$jobdir/brief.md"
+)
+
+test_group_request_retry_new() (
+    _coordinator && _stage_new || return 1
+    local rc=0 id
+    (
+        _load_runner || exit 1
+        _job_new() { exit 143; }
+        _group_request_run studio "$CS_GROUP_LAUNCH"
+    ) || rc=$?
+    assert_eq 143 "$rc" "stop before job creation" || return 1
+    assert_not_exists "$journal/$op/receipt" "signal leaves no receipt" || return 1
+    id=$(cat "$journal/$op/intent")
+    assert_eq "$id" "$(_drain | jq -er .job)" "retry uses reserved id" || return 1
+    assert_eq "$id" "$(ls "$CLAUDE_SESSION_META_DIR/local/jobs")" "one job" || return 1
+)
+run_test test_group_request_new
+run_test test_group_request_retry_new
+
+_submit_guard() {
+    local guard="$TEST_TMPDIR/guard"
+    mkdir -p "$guard" || return 1
+    cat > "$guard/ps" <<'STUB'
+#!/bin/sh
+: > "$CS_SUBMIT_SENTINEL"
+exit 1
+STUB
+    chmod +x "$guard/ps" || return 1
+    cp "$guard/ps" "$guard/tmux" || return 1
+}
+
+_coordinator_submit() {
+    local id="$CS_GROUP_LAUNCH.$1" out rc=0
+    shift
+    find "$CS_SESSIONS_ROOT" "$HOME" | sort > "$TEST_TMPDIR/before"
+    local guard="$TEST_TMPDIR/guard"
+    _submit_guard || return 1
+    out=$(PATH="$guard:$PATH" CS_PS_BIN="$guard/ps" CS_TMUX_BIN="$guard/tmux" \
+        CS_SUBMIT_SENTINEL="$guard/called" "$@" 2>&1) || rc=$?
+    assert_not_exists "$guard/called" "submission never calls ps or tmux" || return 1
+    assert_eq "request $id queued; its result comes back after this command" "$out" "queue $id" || return 1
+    assert_eq 0 "$rc" "submission exit" || return 1
+    find "$CS_SESSIONS_ROOT" "$HOME" | grep -Fxv "$slot/$id" | sort > "$TEST_TMPDIR/after"
+    if [ "$id" = "$op" ]; then
+        grep -Fxv "$slot" "$TEST_TMPDIR/after" > "$TEST_TMPDIR/first"
+        mv "$TEST_TMPDIR/first" "$TEST_TMPDIR/after"
+    fi
+    diff "$TEST_TMPDIR/before" "$TEST_TMPDIR/after" || return 1
+    assert_file_exists "$slot/$id" "only the slot" || return 1
+    _group_refusal "slot occupied" "$CS_BIN" -msg game hi || return 1
+    assert_eq submitted "$("$CS_BIN" -request-status)" "awaiting drain" || return 1
+    out=$(_drain) || return 1
+    assert_eq 0 "$(jq -r .exit <<< "$out")" "completed $out" || return 1
+    assert_eq "$out" "$("$CS_BIN" -request-status "$id")" "receipt lookup" || return 1
+    "$CS_BIN" -request-ack "$id" >/dev/null && _drain || return 1
+    assert_not_exists "$slot/$id" "retired request" || return 1
+}
+
+_lookup_refusal() {
+    local rc=0 out
+    out=$("$CS_BIN" -request-status "$1" 2>"$TEST_TMPDIR/diagnostic") || rc=$?
+    assert_eq "cs -request-status: $2" "$(cat "$TEST_TMPDIR/diagnostic")" "lookup diagnostic" &&
+        assert_eq "" "$out" "no receipt output" && assert_eq 1 "$rc" "lookup exit"
+}
+
+test_group_lookup_pending() (
+    _coordinator && "$CS_BIN" -msg game hi >/dev/null || return 1
+    _lookup_refusal "$op" "no receipt for $op yet"
+)
+test_group_lookup_bad_id() (
+    _coordinator || return 1
+    _lookup_refusal nope "nope is not an operation id" &&
+        _lookup_refusal $'no\npe\t' "no?pe? is not an operation id"
+)
+test_group_lookup_linked_receipt() (
+    _coordinator && mkdir -p "$journal/$op" || return 1
+    jq -cn --arg op "$op" '{operation:$op,state:"completed"}' > "$TEST_TMPDIR/notes"
+    ln -s "$TEST_TMPDIR/notes" "$journal/$op/receipt" || return 1
+    _lookup_refusal "$op" "cannot verify receipt for $op"
+)
+run_test test_group_lookup_linked_receipt
+
+test_group_lookup_invalid_receipt() (
+    _coordinator && mkdir -p "$journal/$op" || return 1
+    echo '{}' > "$journal/$op/receipt"
+    _lookup_refusal "$op" "cannot read receipt for $op"
+)
+test_group_lookup_duplicate() (
+    _coordinator && mkdir -p "$journal/$op" "$CS_SESSIONS_ROOT/.groups/requests/art/$op" || return 1
+    touch "$journal/$op/receipt" "$CS_SESSIONS_ROOT/.groups/requests/art/$op/receipt"
+    _lookup_refusal "$op" "multiple receipts for $op"
+)
+run_test test_group_lookup_pending
+run_test test_group_lookup_bad_id
+run_test test_group_lookup_invalid_receipt
+run_test test_group_lookup_duplicate
+
+test_group_submit_sequence() (
+    _coordinator || return 1
+    create_test_session notes >/dev/null || return 1
+    echo paint > "$TEST_TMPDIR/brief.md"
+    _coordinator_submit 1 _in_group studio job-new --member game --mode read --brief "$TEST_TMPDIR/brief.md" || return 1
+    _coordinator_submit 2 "$CS_BIN" -msg game hi || return 1
+    _coordinator_submit 3 _in_group studio add notes --consent no || return 1
+    grep -Fxq notes "$CLAUDE_SESSION_META_DIR/local/group/members" || return 1
+    jq -e '.body=="hi" and .from=="studio"' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null
+)
+
+test_group_submit_consent() (
+    _coordinator || return 1
+    create_test_session notes >/dev/null || return 1
+    _group_refusal "studio: add needs your approval; type: !cs -group add notes --consent yes" _in_group studio add notes --consent yes || return 1
+    assert_eq game "$(cat "$CLAUDE_SESSION_META_DIR/local/group/members")" "unchanged roster" || return 1
+    assert_not_exists "$slot" "no consent request" || return 1
+)
+
+_bad_brief() (
+    _coordinator || return 1
+    perl -e "$1" > "$TEST_TMPDIR/brief.md"
+    _group_refusal "$op: $2" _in_group studio job-new --member game --mode read --brief "$TEST_TMPDIR/brief.md" || return 1
+    assert_not_exists "$journal/$op" "no bad brief" || return 1
+    assert_not_exists "$slot/$op" "no submission" || return 1
+)
+test_group_brief_size() { _bad_brief 'print "x"x65537' 'brief exceeds 65536 bytes'; }
+test_group_brief_utf8() { _bad_brief 'print "\xff"' 'brief is not UTF-8'; }
+
+run_test test_group_submit_sequence
+run_test test_group_submit_consent
+run_test test_group_brief_size
+run_test test_group_brief_utf8
+
+test_group_message_literal() (
+    _coordinator || return 1
+    _stage_group msg game text "" --reply || return 1
+    assert_eq 0 "$(_drain | jq -r .exit)" "message body stays data" || return 1
+    jq -e '.body=="--reply"' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null
+)
+run_test test_group_message_literal
+
+_interrupt_group_mail() (
+    _load_runner || exit 1
+    _group_request_finish() { exit 143; }
+    _group_request_run studio "$CS_GROUP_LAUNCH"
+)
+
+test_group_reconcile() (
+    _coordinator || return 1
+    local rc=0 first="$op" expected receipt
+    "$CS_BIN" -msg game hi >/dev/null || return 1
+    _interrupt_group_mail || rc=$?
+    assert_eq 143 "$rc" "stop after mail" || return 1
+    _group_refusal "uncertain operation $first requires review; type: !cs -group reconcile $first" _drain || return 1
+    jq -es 'length==1 and .[0].body=="hi"' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null || return 1
+    CS_GROUP_LAUNCH=fedcba9876543210fedcba9876543210
+    echo "$CS_GROUP_LAUNCH" > "$launch_dir/launch"
+    _in_group studio list --porcelain >/dev/null || return 1
+    _group_refusal "uncertain operation $first requires review; type: !cs -group reconcile $first" _drain || return 1
+    assert_not_exists "$journal/$CS_GROUP_LAUNCH.1/intent" "no other intent" || return 1
+    _group_refusal "studio: reconcile needs your approval; type: !cs -group reconcile $first" _in_group studio reconcile "$first" || return 1
+    assert_not_exists "$journal/$first/receipt" "no sandboxed review" || return 1
+    chmod 755 "$launch_dir"
+    expected=$(jq -cn --arg op "$first" '{operation:$op,state:"reviewed-uncertain",head:"-",reviewer:"user",found:"msg"}')
+    receipt=$(_in_group studio reconcile "$first") || return 1
+    assert_eq "$expected" "$receipt" "reviewed intent" || return 1
+    assert_eq "$expected" "$(cat "$journal/$first/receipt")" "durable review" || return 1
+    _group_refusal "cs -group reconcile: operation $first has a receipt; nothing to reconcile" _in_group studio reconcile "$first" || return 1
+    _drain | jq -e '.exit==0' >/dev/null
+)
+
+test_group_reconcile_lock() (
+    _coordinator || return 1
+    chmod 755 "$launch_dir"
+    _group_refusal "cs -group reconcile: studio has no operation $op" _in_group studio reconcile "$op" || return 1
+    mkdir -p "$journal/$op"
+    echo msg > "$journal/$op/intent"
+    _lock_group_op || return 1
+    _group_refusal "cs -group reconcile: operation $op is running; nothing to reconcile" _in_group studio reconcile "$op" 7<&- || return 1
+    assert_not_exists "$journal/$op/receipt" "no review while running" || return 1
+)
+run_test test_group_reconcile
+run_test test_group_reconcile_lock
+
+_retry_close() (
+    _coordinator || return 1
+    local id claim rc=0 receipt
+    chmod 755 "$launch_dir"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$CS_SESSIONS_ROOT/game")
+    chmod 555 "$launch_dir"
+    _in_group studio job-close "$id" --as abandoned >/dev/null || return 1
+    (
+        _load_runner || exit 1
+        if [ "$1" = release ]; then _job_close_release_all() { exit 143; }
+        else _group_request_finish() { exit 143; }; fi
+        _group_request_run studio "$CS_GROUP_LAUNCH"
+    ) || rc=$?
+    assert_eq 143 "$rc" "stop before $1" || return 1
+    assert_file_exists "$CLAUDE_SESSION_META_DIR/local/jobs/$id/outcome" "outcome before retry" || return 1
+    if [ "$1" = release ]; then assert_file_exists "$claim/claim" "claim still held" || return 1; fi
+    receipt=$(_drain) || return 1
+    assert_eq 0 "$(jq -r .exit <<< "$receipt")" "retry close before $1" || return 1
+    assert_eq "$id" "$(jq -r .job <<< "$receipt")" "closed job" || return 1
+    assert_not_exists "$claim" "release finished" || return 1
+)
+test_group_close_release() { _retry_close release; }
+test_group_close_receipt() { _retry_close receipt; }
+run_test test_group_close_release
+run_test test_group_close_receipt
+
+test_group_direct_message() (
+    _coordinator || return 1
+    chmod 755 "$launch_dir"
+    "$CS_BIN" -msg game hi >/dev/null || return 1
+    assert_not_exists "$slot" "direct send has no slot" || return 1
+    assert_eq launch "$(ls -A "$launch_dir")" "no leftover probe" || return 1
+    jq -es 'length==1 and .[0].body=="hi"' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null
+)
+run_test test_group_direct_message
+
+test_group_probe_under_sandbox_exec() (
+    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 0
+    _coordinator || return 1
+    chmod 755 "$launch_dir"
+    printf '(version 1)(allow default)(deny file-write* (subpath "%s"))\n' "$launch_dir" > "$TEST_TMPDIR/group.sb"
+    /usr/bin/sandbox-exec -f "$TEST_TMPDIR/group.sb" "$BASH" "$CS_BIN" -msg game hi >/dev/null || return 1
+    assert_eq "$op" "$(ls -A "$slot")" "one sandbox request" || return 1
+    jq -e '.verb=="msg" and .fields.to=="game" and .fields.body=="hi"' "$slot/$op" >/dev/null || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/game/.cs/local/mail" "mail awaits drain" || return 1
+)
+run_test test_group_probe_under_sandbox_exec
+
+test_group_steps() (
+    _coordinator || return 1
+    _load_runner || return 1
+    local _GROUP_STEPS="$TEST_TMPDIR/steps"
+    _spawn_window game paint >/dev/null || return 1
+    assert_eq $'begun window\ndone window @0' "$(cat "$_GROUP_STEPS")" "window boundaries" || return 1
+    _GROUP_STEPS="$TEST_TMPDIR/missing/steps"
+    local rc=0
+    ( _spawn_window game paint ) >/dev/null 2>&1 || rc=$?
+    assert_eq 1 "$rc" "failed append stops spawn" || return 1
+    assert_eq 1 "$(grep -c '^new-session ' "$FAKE_TMUX_DIR/log")" "one window" || return 1
+)
+run_test test_group_steps
+
+_request_tmux() {
+    # Force the existing-session path so the log names the window creation.
+    sed '/^case "\$1" in$/a\
+    new-session) exit 1 ;;\
+    list-panes) echo "%1 studio"; exit 0 ;;
+' "$CS_TMUX_BIN" > "$TEST_TMPDIR/request-tmux" || return 1
+    chmod +x "$TEST_TMPDIR/request-tmux" || return 1
+    export CS_TMUX_BIN="$TEST_TMPDIR/request-tmux"
+}
+
+_send_fixture() {
+    _coordinator || return 1
+    chmod 755 "$launch_dir"
+    if [ "$1" = window ]; then
+        _request_tmux || return 1
+        _in_group studio rm game >/dev/null || return 1
+        _in_group studio add game --consent yes >/dev/null || return 1
+    fi
+    echo paint > "$TEST_TMPDIR/brief.md"
+    send_id=$(_in_group studio job-new --member game --mode write --brief "$TEST_TMPDIR/brief.md") || return 1
+    chmod 555 "$launch_dir"
+}
+
+_stop_step() (
+    local stop="$1"
+    _load_runner || exit 1
+    _group_step() {
+        [ "$1 $2" != "$stop" ] || exit 143
+        printf '%s %s%s\n' "$1" "$2" "${3:+ $3}" >> "$_GROUP_STEPS" || exit 1
+        [ "after $1 $2" != "$stop" ] || exit 143
+    }
+    _group_request_run studio "$CS_GROUP_LAUNCH"
+)
+
+_check_stop() {
+    local rc=0
+    _stop_step "$1" || rc=$?
+    assert_eq 143 "$rc" "interrupted $1" || return 1
+    assert_not_exists "$journal/$op/receipt" "no interrupted receipt" || return 1
+}
+
+_check_uncertain() {
+    _group_refusal "uncertain operation $op requires review; type: !cs -group reconcile $op" _drain || return 1
+    chmod 755 "$launch_dir"
+    _in_group studio reconcile "$op" | jq -e '.state=="reviewed-uncertain"' >/dev/null || return 1
+}
+
+_check_sent_mail() {
+    local mid
+    mid=$(jq -esr --arg job "$send_id" 'select(length==1 and .[0].job==$job and .[0].to=="game") | .[0].id' \
+        "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json) ||
+        { echo "  FAIL: game received one job mail"; return 1; }
+    assert_eq "mail"$'\t'"$mid" "$(cut -f2- "$CLAUDE_SESSION_META_DIR/local/jobs/$send_id/sent")" "single matching sent line" || return 1
+}
+
+test_group_send_request() (
+    _send_fixture mail || return 1
+    _coordinator_submit 1 _in_group studio job-send "$send_id" || return 1
+    assert_eq "$send_id" "$(jq -r .job "$journal/$op/receipt")" "job-send receipt" || return 1
+    _check_sent_mail || return 1
+)
+
+_send_stop() (
+    _send_fixture "$1" || return 1
+    local mid
+    assert_eq "request $op queued; its result comes back after this command" "$(_in_group studio job-send "$send_id")" "submit before $2" || return 1
+    _check_stop "$2" || return 1
+    if [ "$2" = "after done mail" ]; then
+        _drain | jq -e '.exit==0' >/dev/null || return 1
+        mid=$(jq -r .id "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json)
+        assert_eq "mail"$'\t'"$mid" "$(cut -f2- "$CLAUDE_SESSION_META_DIR/local/jobs/$send_id/sent")" "repair sent once" || return 1
+    else
+        _check_uncertain || return 1
+    fi
+    if [ "$1" = mail ]; then
+        jq -es 'length==1' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null
+    else
+        assert_eq 1 "$(grep -c '^new-window ' "$FAKE_TMUX_DIR/log")" "one job window"
+    fi
+)
+test_group_send_mail_begun() { _send_stop mail "done mail"; }
+test_group_send_mail_done() { _send_stop mail "after done mail"; }
+test_group_send_window_begun() { _send_stop window "done window"; }
+run_test test_group_send_request
+run_test test_group_send_mail_begun
+run_test test_group_send_mail_done
+run_test test_group_send_window_begun
+
+test_group_spawn_approval() (
+    _coordinator || return 1
+    _group_refusal "studio: an unattended spawn needs your approval; type: !cs -spawn game@t --unattended" "$CS_BIN" -spawn game@t --unattended || return 1
+    _group_refusal "studio: cs -spawn --job is job-send's own step; send the job with cs -group job-send paint" "$CS_BIN" -spawn game --job paint || return 1
+    assert_not_exists "$slot" "no gated submission" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn" "no seed staged" || return 1
+)
+
+test_group_spawn_fields() (
+    _coordinator || return 1
+    mkdir "$slot" || return 1
+    local field
+    for field in job unattended; do
+        jq -cnSj --arg launch "$CS_GROUP_LAUNCH" --arg field "$field" \
+            '{action:"group",version:1,launch:$launch,sequence:1,verb:"spawn",fields:{name:"game",brief:"",tasks:[],($field):"paint"}}' > "$slot/$op" || return 1
+        _group_refusal "$op: invalid group request" _drain || return 1
+        assert_not_exists "$journal/$op" "no $field accepted" || return 1
+    done
+    jq -cSj 'del(.fields.unattended)' "$slot/$op" > "$TEST_TMPDIR/plain" || return 1
+    mv "$TEST_TMPDIR/plain" "$slot/$op" || return 1
+    assert_eq 0 "$(_drain | jq -r .exit)" "plain spawn accepted" || return 1
+)
+
+test_group_spawn_submit() (
+    _coordinator && _request_tmux || return 1
+    _coordinator_submit 1 "$CS_BIN" -spawn game@t --task one || return 1
+    assert_eq 1 "$(grep -c '^new-window ' "$FAKE_TMUX_DIR/log")" "one spawn" || return 1
+)
+
+_spawn_interrupted() (
+    _coordinator && _request_tmux || return 1
+    local seed="$CS_SESSIONS_ROOT/.spawn/game@t.seed"
+    assert_eq "request $op queued; its result comes back after this command" "$("$CS_BIN" -spawn game@t --task one)" "queue before $1" || return 1
+    _check_stop "$1" || return 1
+    if [ "$1" = "begun window" ]; then
+        assert_eq "$(cat "$journal/$op/intent")" "$(head -1 "$seed")" "seed staged" || return 1
+        _drain | jq -e '.exit==0' >/dev/null || return 1
+        assert_eq game@t.seed "$(ls -A "$CS_SESSIONS_ROOT/.spawn")" "only one seed" || return 1
+        assert_eq "$(cat "$journal/$op/intent")" "$(head -1 "$seed")" "same token" || return 1
+    else
+        _check_uncertain || return 1
+    fi
+    assert_eq 1 "$(grep -c '^new-window ' "$FAKE_TMUX_DIR/log")" "spawn once" || return 1
+)
+test_group_spawn_seed() { _spawn_interrupted "begun window"; }
+test_group_spawn_window() { _spawn_interrupted "done window"; }
+run_test test_group_spawn_approval
+run_test test_group_spawn_fields
+run_test test_group_spawn_submit
+run_test test_group_spawn_seed
+run_test test_group_spawn_window
+
+test_group_open_request() (
+    _coordinator && _request_tmux || return 1
+    _coordinator_submit 1 _in_group studio open game || return 1
+    assert_eq 1 "$(grep -c '^split-window ' "$FAKE_TMUX_DIR/log")" "one split" || return 1
+)
+
+test_group_open_interrupted() (
+    _coordinator && _request_tmux || return 1
+    assert_eq "request $op queued; its result comes back after this command" "$(_in_group studio open game)" "queue before pane" || return 1
+    _check_stop "done pane" || return 1
+    _check_uncertain || return 1
+    assert_eq 1 "$(grep -c '^split-window ' "$FAKE_TMUX_DIR/log")" "never repeat split" || return 1
+)
+run_test test_group_open_request
+run_test test_group_open_interrupted
+
+_check_group_send() (
+    local kind="$1" body="$2"
+    shift 2
+    _coordinator || return 1
+    _coordinator_submit 1 "$CS_BIN" -msg game "$@" || return 1
+    assert_eq "$body" "$(jq -r .body "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json)" "submitted mail body" || return 1
+    jq -es --arg kind "$kind" --arg body "$body" 'length==1 and .[0].kind==$kind and .[0].body==$body' \
+        "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null
+)
+test_group_msg_words() { _check_group_send text 'hello world' hello world; }
+test_group_msg_task() { _check_group_send task 'one two' -k task one two; }
+test_group_msg_stdin() { printf ' x \n' | _check_group_send text x -; }
+
+_mail_studio() {
+    CLAUDE_SESSION_NAME=game CLAUDE_SESSION_DIR="$CS_SESSIONS_ROOT/game" \
+        CLAUDE_SESSION_META_DIR="$CS_SESSIONS_ROOT/game/.cs" CS_GROUP_LAUNCH="" \
+        "$CS_BIN" -msg studio "$1" >/dev/null
+}
+
+test_group_msg_reply() (
+    _coordinator && _mail_studio paint || return 1
+    local thread parent
+    thread=$(jq -r .thread "$CLAUDE_SESSION_META_DIR/local/mail/new/"*.json)
+    parent=$(jq -r .id "$CLAUDE_SESSION_META_DIR/local/mail/new/"*.json)
+    _coordinator_submit 1 "$CS_BIN" -msg --reply "$thread" ok || return 1
+    jq -e --arg t "$thread" --arg p "$parent" \
+        '.to=="game" and .from=="studio" and .thread==$t and .in_reply_to==$p and .body=="ok"' \
+        "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null
+)
+
+test_group_mail_read() (
+    _coordinator || return 1
+    local word
+    for word in paint art notes; do _mail_studio "$word" || return 1; done
+    _coordinator_submit 1 "$CS_BIN" -msg || return 1
+    jq -e '.output | startswith("Mail from other sessions") and contains("paint") and contains("art") and contains("notes")' "$journal/$op/receipt" >/dev/null || return 1
+    assert_eq "" "$(ls -A "$CLAUDE_SESSION_META_DIR/local/mail/new")" "all three read" || return 1
+)
+
+test_group_mail_bound() (
+    _coordinator || return 1
+    local i remaining body out
+    for i in 1 2 3 4; do
+        body=$(printf 'paint%s%03000d' "$i" 0)
+        _mail_studio "$body" || return 1
+    done
+    _coordinator_submit 1 "$CS_BIN" -msg || return 1
+    out="$journal/$op/receipt"
+    jq -e '.output | utf8bytelength<=8192 and endswith("2 more unread; run cs -msg again\n") and
+        (split("\n") | map(select(contains("paint"))) | length==2 and all(length>3000))' "$out" >/dev/null || return 1
+    remaining="$CLAUDE_SESSION_META_DIR/local/mail/new"
+    jq -es --slurpfile receipt "$out" 'length==2 and all(.body as $b | $receipt[0].output | contains($b) | not)' "$remaining/"*.json >/dev/null
+)
+
+test_group_msg_log() (
+    _coordinator && _mail_studio paint || return 1
+    "$CS_BIN" -msg log >/dev/null || return 1
+    assert_not_exists "$slot" "log stays direct" || return 1
+)
+run_test test_group_msg_words
+run_test test_group_msg_task
+run_test test_group_msg_stdin
+run_test test_group_msg_reply
+run_test test_group_mail_read
+run_test test_group_mail_bound
+run_test test_group_msg_log
+
+test_group_reconcile_missing_launch() (
+    _coordinator || return 1
+    chmod 755 "$launch_dir"
+    mv "$launch_dir" "$TEST_TMPDIR/launch" || return 1
+    launch_dir="$TEST_TMPDIR/launch"
+    mkdir -p "$journal/$op"
+    echo msg > "$journal/$op/intent"
+    local rc=0 out
+    out=$(_in_group studio reconcile "$op" 2>&1) || rc=$?
+    assert_eq 0 "$rc" "review without launch ($out)" || return 1
+    jq -e '.state=="reviewed-uncertain" and .found=="msg"' "$journal/$op/receipt" >/dev/null
+)
+
+test_group_runner_usage() (
+    _coordinator || return 1
+    _group_refusal "Usage: cs -group-requests <group> <nonce>" "$CS_BIN" -group-requests studio || return 1
+)
+test_group_runner_nonce() (
+    _coordinator || return 1
+    _group_refusal "cs -group-requests: paint is not a launch nonce" "$CS_BIN" -group-requests studio paint || return 1
+)
+run_test test_group_reconcile_missing_launch
+run_test test_group_runner_usage
+run_test test_group_runner_nonce
+
+test_group_large_mail_progress() (
+    _coordinator || return 1
+    local mail="$CLAUDE_SESSION_META_DIR/local/mail" expected output
+    _mail_studio "$(printf '%09000d' 0)" || return 1
+    mv "$mail/new/"*.json "$mail/new/0000000000-paint.json" || return 1
+    _mail_studio notes || return 1
+    expected=$(
+        _load_runner || exit 1
+        local first="$mail/new/0000000000-paint.json" n
+        n=$(_mail_print_files "$first" | wc -c) || exit 1
+        echo "$MAIL_READ_NOTE"
+        jq -r --argjson n "$n" '"mail \(.id) from \(.from) is \($n) bytes, too long to list here; read it with cs -msg thread \(.thread)"' "$first"
+        _mail_print_files "$mail/new/"[1-9]*.json
+    ) || return 1
+    _coordinator_submit 1 "$CS_BIN" -msg || return 1
+    output=$(jq -r .output "$journal/$op/receipt")
+    assert_eq "$expected" "$output" "oversized mail and next line" || return 1
+    assert_eq "" "$(ls -A "$mail/new")" "no stuck mail" || return 1
+    jq -es 'length==2' "$mail/cur/"*.json >/dev/null
+)
+
+_group_unusable_thread() (
+    _coordinator && _mail_studio "$(printf '%09000d' 0)" || return 1
+    local mail="$CLAUDE_SESSION_META_DIR/local/mail" expected output file
+    for file in "$mail/new/"*.json; do
+        jq -c "$1" "$file" > "$TEST_TMPDIR/message" && mv "$TEST_TMPDIR/message" "$file" || return 1
+    done
+    expected=$(
+        _load_runner || exit 1
+        local n
+        n=$(_mail_print_files "$file" | wc -c) || { echo "  FAIL: format $2" >&2; exit 1; }
+        echo "$MAIL_READ_NOTE"
+        jq -r --argjson n "$n" '"mail \(.id) from \(.from) is \($n) bytes, too long to list here; it names no thread cs can show"' "$file"
+    ) || return 1
+    _coordinator_submit 1 "$CS_BIN" -msg || return 1
+    output=$(jq -r .output "$journal/$op/receipt")
+    assert_eq "$expected" "$output" "no thread command for $2" || return 1
+    assert_eq "" "$(ls -A "$mail/new")" "no stuck mail" || return 1
+    assert_file_exists "$mail/cur/$(basename "$file")" "mail retired"
+)
+test_group_thread_40() (
+    _coordinator && _mail_studio "$(printf '%09000d' 0)" || return 1
+    local thread=0123456789012345678901234567890123456789 file
+    for file in "$CLAUDE_SESSION_META_DIR/local/mail/new/"*.json; do
+        jq -c --arg thread "$thread" '.thread=$thread' "$file" > "$TEST_TMPDIR/message" &&
+            mv "$TEST_TMPDIR/message" "$file" || return 1
+    done
+    _coordinator_submit 1 "$CS_BIN" -msg || return 1
+    assert_eq true "$(jq --arg t "$thread" '.output | endswith("read it with cs -msg thread " + $t + "\n")' "$journal/$op/receipt")" "40-character thread"
+)
+test_group_thread_41() { _group_unusable_thread '.thread="01234567890123456789012345678901234567890"' "41 characters"; }
+test_group_thread_empty() { _group_unusable_thread '.thread=""' "empty thread"; }
+test_group_thread_newline() { _group_unusable_thread '.thread="abc\n"' "trailing newline"; }
+run_test test_group_thread_40
+run_test test_group_thread_41
+run_test test_group_thread_empty
+run_test test_group_thread_newline
+
+test_group_unsafe_thread() { _group_unusable_thread '.thread="x; touch /tmp/p #"' "unsafe thread"; }
+test_group_missing_thread() { _group_unusable_thread 'del(.thread)' "missing thread"; }
+run_test test_group_unsafe_thread
+run_test test_group_missing_thread
+
+test_group_numeric_thread() { _group_unusable_thread '.thread=123' "numeric thread"; }
+run_test test_group_numeric_thread
+
+test_group_mail_prefix() (
+    _coordinator && _mail_studio paint || return 1
+    local mail="$CLAUDE_SESSION_META_DIR/local/mail" expected
+    mv "$mail/new/"*.json "$mail/new/1.json" || return 1
+    expected=$(
+        _load_runner || exit 1
+        local overhead
+        # The note, the middle line with an empty body and the reserved
+        # footer use this many bytes, including all three newlines.
+        # Pad to exactly 8192 so even one preceding line forces a stop.
+        jq -c '.body=""' "$mail/new/1.json" > "$mail/new/2.json" || exit 1
+        overhead=$( { echo "$MAIL_READ_NOTE"; _mail_print_files "$mail/new/2.json"; echo "1 more unread; run cs -msg again"; } | wc -c)
+        jq -c --arg body "$(printf '%0*d' "$((8192-overhead))" 0)" '.body=$body' "$mail/new/1.json" > "$mail/new/2.json" || exit 1
+        jq -c '.body="notes"' "$mail/new/1.json" > "$mail/new/3.json" || exit 1
+        echo "$MAIL_READ_NOTE"
+        _mail_print_files "$mail/new/1.json"
+        echo "2 more unread; run cs -msg again"
+    ) || return 1
+    _coordinator_submit 1 "$CS_BIN" -msg || return 1
+    assert_eq "$expected" "$(jq -r .output "$journal/$op/receipt")" "stop at first non-fitting line" &&
+        assert_eq $'2.json\n3.json' "$(ls -A "$mail/new")" "later messages stay unread"
+)
+run_test test_group_mail_prefix
+
+_group_mail_field() (
+    _coordinator || return 1
+    local mail="$CLAUDE_SESSION_META_DIR/local/mail" output
+    mkdir -p "$mail/new" || return 1
+    jq -cn "{from:\"game\",body:\"paint\"} | $1" > "$mail/new/1.json" || return 1
+    echo '{"from":"game","body":"notes"}' > "$mail/new/2.json"
+    _coordinator_submit 1 "$CS_BIN" -msg || return 1
+    output=$(jq -r .output "$journal/$op/receipt")
+    assert_eq "--:--  <- game  [text]  (------)  $2
+--:--  <- game  [text]  (------)  notes" "$(tail -n 2 <<< "$output")" "read past $1" &&
+        assert_eq "" "$(ls -A "$mail/new")" "no stuck mail"
+)
+test_group_numeric_kind() { _group_mail_field '.kind=5' paint; }
+test_group_object_body() { _group_mail_field '.body={"a":1}' ""; }
+run_test test_group_numeric_kind
+run_test test_group_object_body
+
+test_group_bad_mail_progress() (
+    _coordinator && _mail_studio paint || return 1
+    local mail="$CLAUDE_SESSION_META_DIR/local/mail"
+    echo 'not json' > "$mail/new/0000000000-1-2-3.json"
+    _coordinator_submit 1 "$CS_BIN" -msg || return 1
+    assert_eq true "$(jq '.output | contains("paint") and (contains("more unread")|not)' "$journal/$op/receipt")" "no phantom unread count" || return 1
+    assert_eq "" "$(ls -A "$mail/new")" "unprintable mail retired" || return 1
+    assert_file_exists "$mail/cur/0000000000-1-2-3.json" "preserve malformed mail" || return 1
+)
+run_test test_group_large_mail_progress
+run_test test_group_bad_mail_progress
+
+_fail_done_append() (
+    _load_runner || exit 1
+    # Retain the real effects and deny only the write that follows them.
+    eval "$(declare -f _mail_send | sed '1s/_mail_send/_deliver_mail/')"
+    eval "$(declare -f _cs_tmux_window | sed '1s/_cs_tmux_window/_make_window/')"
+    _mail_send() { _deliver_mail "$@" && chmod 444 "$_GROUP_STEPS"; }
+    _cs_tmux_window() { _make_window "$@" && chmod 444 "$_GROUP_STEPS"; }
+    _group_request_run studio "$CS_GROUP_LAUNCH"
+)
+
+_unrecorded_send() (
+    _send_fixture "$1" || return 1
+    _in_group studio job-send "$send_id" >/dev/null || return 1
+    local runner
+    for runner in _fail_done_append _drain; do
+        _group_refusal "uncertain operation $op requires review; type: !cs -group reconcile $op" "$runner" || return 1
+        assert_not_exists "$journal/$op/receipt" "no $1 receipt" || return 1
+        assert_eq "begun $1" "$(cat "$journal/$op/steps")" "missing done $1" || return 1
+        if [ "$1" = mail ]; then
+            jq -es 'length==1' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null || return 1
+        else
+            assert_eq 1 "$(grep -c '^new-window ' "$FAKE_TMUX_DIR/log")" "one window despite append failure" || return 1
+        fi
+    done
+    chmod 600 "$journal/$op/steps"
+)
+
+test_group_unrecorded_mail() { _unrecorded_send mail; }
+test_group_unrecorded_window() { _unrecorded_send window; }
+test_group_invalid_mail_detail() (
+    _send_fixture mail || return 1
+    _in_group studio job-send "$send_id" >/dev/null || return 1
+    _check_stop "after done mail" || return 1
+    printf 'begun mail\ndone mail 17\n' > "$journal/$op/steps"
+    _group_refusal "uncertain operation $op requires review; type: !cs -group reconcile $op" _drain || return 1
+    assert_not_exists "$journal/$op/receipt" "no invalid detail receipt" || return 1
+)
+run_test test_group_unrecorded_mail
+run_test test_group_unrecorded_window
+run_test test_group_invalid_mail_detail
+
+test_group_read_replay() (
+    _coordinator && _mail_studio paint || return 1
+    "$CS_BIN" -msg >/dev/null || return 1
+    local rc=0 first
+    _interrupt_group_mail || rc=$?
+    assert_eq 143 "$rc" "stop between move and receipt" || return 1
+    assert_not_exists "$journal/$op/receipt" "no receipt yet" || return 1
+    assert_eq "" "$(ls -A "$CLAUDE_SESSION_META_DIR/local/mail/new")" "mail moved" || return 1
+    first=$(cat "$journal/$op/out") || return 1
+    grep -q paint "$journal/$op/out" || return 1
+    assert_eq "$first" "$(_drain | jq -er 'select(.exit==0) | .output')" "replay preserves first listing" || return 1
+)
+run_test test_group_read_replay
+
+test_group_message_size() (
+    _coordinator || return 1
+    perl -e 'print "x"x9000' | _group_refusal "cs -msg: the body is 9000 bytes; a sandboxed group sends at most 8192" "$CS_BIN" -msg game - || return 1
+    assert_not_exists "$slot/$op" "no oversized submission" || return 1
+)
+run_test test_group_message_size
+
+test_group_steps_ignored() (
+    _coordinator && _request_tmux || return 1
+    chmod 755 "$launch_dir"
+    _GROUP_STEPS="$TEST_TMPDIR/steps" "$CS_BIN" -spawn game@t >/dev/null || return 1
+    assert_not_exists "$TEST_TMPDIR/steps" "direct spawn ignores inherited steps" || return 1
+)
+
+test_group_sent_replay() (
+    _send_fixture mail || return 1
+    _in_group studio job-send "$send_id" >/dev/null || return 1
+    local rc=0
+    _interrupt_group_mail || rc=$?
+    assert_eq 143 "$rc" "stop after sent" || return 1
+    _check_sent_mail || return 1
+    assert_eq 0 "$(_drain | jq -r .exit)" "already recorded mail" || return 1
+    _check_sent_mail || return 1
+)
+
+_replay_finished_effect() (
+    local step=window call=new-window
+    if [ "$1" = job-send ]; then
+        _send_fixture window || return 1
+        _in_group studio job-send "$send_id" >/dev/null || return 1
+    else
+        _coordinator && _request_tmux || return 1
+        if [ "$1" = spawn ]; then
+            "$CS_BIN" -spawn game@t --task one >/dev/null || return 1
+        else
+            step=pane call=split-window
+            _in_group studio open game >/dev/null || return 1
+        fi
+    fi
+    _check_stop "after done $step" || return 1
+    assert_eq 1 "$(grep -c "^$call " "$FAKE_TMUX_DIR/log")" "$1 happened before replay" || return 1
+    assert_eq 0 "$(_drain | jq -r .exit)" "$1 replay completed" || return 1
+    assert_eq 1 "$(grep -c "^$call " "$FAKE_TMUX_DIR/log")" "$1 effect not repeated" || return 1
+)
+test_group_sent_window_replay() { _replay_finished_effect job-send; }
+test_group_spawn_window_replay() { _replay_finished_effect spawn; }
+test_group_open_pane_replay() { _replay_finished_effect open; }
+
+_failed_tmux_request() (
+    local step=window call=new-window count=1 expected out working="$CS_TMUX_BIN"
+    if [ "$1" = job-send ]; then
+        _send_fixture window || return 1
+        _in_group studio job-send "$send_id" >/dev/null || return 1
+        expected="no space for new window
+Error: tmux new-window failed for game
+Error: cs -group job-send: the spawn of game failed; job $send_id is not taken, and job-send $send_id sends it again"
+    else
+        _coordinator && _request_tmux || return 1
+        if [ "$1" = spawn ]; then
+            "$CS_BIN" -spawn game@t --task one >/dev/null || return 1
+            expected="no space for new window
+Error: tmux new-window failed for game@t"
+        else
+            # A full pane gets one retry after tiling.
+            step=pane call=split-window count=2
+            _in_group studio open game >/dev/null || return 1
+            expected="Error: cs -group open: no pane for game: tmux split-window failed: no space for new pane"
+        fi
+    fi
+    sed '/^case "\$1" in$/a\
+    new-session) if [ "$CS_TEST_TERM" = session ]; then kill -TERM $$; fi ;;\
+    new-window|split-window) if [ "$CS_TEST_TERM" = yes ]; then echo "@7"; kill -TERM $$; fi ;;\
+    esac\
+    case "$1" in\
+    split-window) echo "no space for new pane" >&2; exit 1 ;;\
+    new-window) echo "no space for new window" >&2; exit 1 ;;
+' "$CS_TMUX_BIN" > "$TEST_TMPDIR/full-tmux" || return 1
+    chmod +x "$TEST_TMPDIR/full-tmux" || return 1
+    export CS_TMUX_BIN="$TEST_TMPDIR/full-tmux" CS_TEST_TERM=""
+    case "${2:-}" in
+        signal | session-signal)
+            # A tmux killed by a signal may already have made its window or
+            # pane, whether the call was new-window, split-window or the
+            # new-session a window is tried with first.
+            if [ "$2" = signal ]; then export CS_TEST_TERM=yes; else export CS_TEST_TERM=session; call=new-session; fi
+            local rc=0
+            _drain >/dev/null || rc=$?
+            assert_eq 143 "$rc" "$1 preserves tmux signal" || return 1
+            if [ "$1" = spawn ]; then assert_file_exists "$CS_SESSIONS_ROOT/.spawn/game@t.seed" "keep uncertain seed" || return 1; fi
+            assert_eq "begun $step" "$(cat "$journal/$op/steps")" "$1 stays uncertain" || return 1
+            _group_refusal "uncertain operation $op requires review; type: !cs -group reconcile $op" _drain || return 1
+            assert_not_exists "$journal/$op/receipt" "$1 no signal receipt" || return 1
+            assert_eq 1 "$(grep -c "^$call " "$FAKE_TMUX_DIR/log")" "$1 no signal retry" || return 1
+            [ "$call" != new-session ] || assert_eq 0 "$(grep -c '^new-window ' "$FAKE_TMUX_DIR/log")" "$1 opens no window after a signalled new-session"
+            return ;;
+        before)
+            _check_stop "failed $step" || return 1
+            assert_eq "$expected" "$(cat "$journal/$op/err")" "diagnostic before failure record" || return 1
+            _check_uncertain
+            return ;;
+        after)
+            _check_stop "after failed $step" || return 1
+            # The stop precedes job-send's own explanation of the failed spawn.
+            if [ "$1" = job-send ]; then
+                expected="no space for new window
+Error: tmux new-window failed for game"
+            fi ;;
+    esac
+    out=$(_drain) || { echo "  FAIL: $1 failure needs a receipt"; return 1; }
+    assert_eq 1 "$(jq -r .exit <<< "$out")" "$1 failure exit" || return 1
+    assert_eq "$(printf '%s\n' "$expected" | jq -Rs .)" "$(jq -c .diagnostic <<< "$out")" "$1 diagnostic" || return 1
+    assert_eq "begun $step"$'\n'"failed $step" "$(cat "$journal/$op/steps")" "$1 failed step" || return 1
+    assert_eq "$out" "$(_drain)" "$1 same receipt" || return 1
+    assert_eq "$count" "$(grep -c "^$call " "$FAKE_TMUX_DIR/log")" "$1 no retry on drain" || return 1
+    if [ "$1" = spawn ]; then
+        assert_not_exists "$CS_SESSIONS_ROOT/.spawn/game@t.seed" "failed request retires its seed" || return 1
+        if [ -z "${2:-}" ]; then
+            "$CS_BIN" -request-ack "$op" >/dev/null && _drain || return 1
+            CS_TMUX_BIN="$working"
+            _coordinator_submit 2 "$CS_BIN" -spawn game@t --task one || return 1
+        fi
+    fi
+)
+test_group_spawn_signal() { _failed_tmux_request spawn signal; }
+test_group_send_signal() { _failed_tmux_request job-send signal; }
+test_group_open_signal() { _failed_tmux_request open signal; }
+test_group_spawn_session_signal() { _failed_tmux_request spawn session-signal; }
+run_test test_group_spawn_signal
+run_test test_group_send_signal
+run_test test_group_open_signal
+run_test test_group_spawn_session_signal
+
+test_group_open_failure() { _failed_tmux_request open; }
+test_group_spawn_failure() { _failed_tmux_request spawn; }
+test_group_send_failure() { _failed_tmux_request job-send; }
+test_group_spawn_failure_replay() { _failed_tmux_request spawn after; }
+test_group_send_failure_replay() { _failed_tmux_request job-send after; }
+run_test test_group_spawn_failure_replay
+run_test test_group_send_failure_replay
+
+test_group_pane_failure_replay() { _failed_tmux_request open after; }
+test_group_pane_failure_interrupted() { _failed_tmux_request open before; }
+run_test test_group_open_failure
+run_test test_group_spawn_failure
+run_test test_group_send_failure
+run_test test_group_pane_failure_replay
+run_test test_group_pane_failure_interrupted
+
+test_group_spawn_payload() (
+    _coordinator && _request_tmux || return 1
+    local brief="$TEST_TMPDIR/brief.md" seed="$CS_SESSIONS_ROOT/.spawn/game@t.seed"
+    printf '## Goal\npaint\n## Done when\n## Constraints\n## Context\n## Review\n## Report back\n\n' > "$brief"
+    _coordinator_submit 1 "$CS_BIN" -spawn game@t --task one --task two --brief "$brief" || return 1
+    { printf 'one\ntwo\n--- cs-spawn-brief ---\n'; cat "$brief"; } > "$TEST_TMPDIR/expected"
+    tail -n +3 "$seed" > "$TEST_TMPDIR/payload" || return 1
+    cmp -s "$TEST_TMPDIR/expected" "$TEST_TMPDIR/payload" || { echo "  FAIL: seed preserves tasks and brief bytes"; return 1; }
+)
+run_test test_group_steps_ignored
+run_test test_group_sent_replay
+run_test test_group_sent_window_replay
+run_test test_group_spawn_window_replay
+run_test test_group_open_pane_replay
+run_test test_group_spawn_payload
+
+_group_hook() {
+    local empty='{}'
+    PATH="${hook_bin:-$SCRIPT_DIR/../bin}:$PATH" "$BASH" "$SCRIPT_DIR/../hooks/fence-guard.sh" \
+        "group-$1" "$CS_SESSIONS_ROOT" studio "$CS_GROUP_LAUNCH" <<< "${2:-$empty}"
+}
+
+_hook_silent() {
+    local out rc=0
+    out=$(_group_hook "$2" "${3-}" 2>&1) || rc=$?
+    assert_eq "$1" "$rc" "$2 status" && assert_eq "" "$out" "$2 silent"
+}
+
+_hook_stub() {
+    hook_bin="$TEST_TMPDIR/hook"
+    mkdir "$hook_bin" || return 1
+    printf '#!/bin/sh\n: > "$0.called"\n' > "$hook_bin/cs"
+    chmod +x "$hook_bin/cs"
+}
+
+test_group_hook_idle() (
+    _coordinator && _hook_stub || return 1
+    mkdir "$slot" && touch "$slot/fedcba9876543210fedcba9876543210.1" || return 1
+    local mode
+    for mode in post failure stop; do _hook_silent 0 "$mode" || return 1; done
+    assert_not_exists "$hook_bin/cs.called" "idle callback starts no cs"
+)
+
+test_group_hook_link() (
+    _coordinator && _hook_stub || return 1
+    ln -s "$TEST_TMPDIR" "$slot" || return 1
+    local mode
+    for mode in post failure stop; do _hook_silent 1 "$mode" || return 1; done
+    assert_not_exists "$hook_bin/cs.called" "linked slot starts no cs"
+)
+
+test_group_hook_linked_meta() (
+    _coordinator && _hook_stub || return 1
+    mkdir "$slot" && touch "$slot/$op" || return 1
+    mv "$CLAUDE_SESSION_META_DIR" "$TEST_TMPDIR/notes" &&
+        ln -s "$TEST_TMPDIR/notes" "$CLAUDE_SESSION_META_DIR" || return 1
+    _hook_silent 1 post && assert_not_exists "$hook_bin/cs.called" "linked metadata starts no cs"
+)
+run_test test_group_hook_linked_meta
+
+test_group_hook_arguments() (
+    local out rc=0
+    out=$("$BASH" "$SCRIPT_DIR/../hooks/fence-guard.sh" group-post "$CS_SESSIONS_ROOT" studio 2>&1) || rc=$?
+    assert_eq 2 "$rc" "missing nonce" && assert_eq "fence guard: invalid callback arguments" "$out" "argument diagnostic"
+)
+
+_hook_text() {
+    printf 'cs request %s: %s\nAcknowledge it with cs -request-ack %s; until then cs refuses the next request.' \
+        "$op" "$("$CS_BIN" -request-status "$op")" "$op"
+}
+
+_hook_mail() (
+    _coordinator || return 1
+    "$CS_BIN" -msg game hi >/dev/null || return 1
+    local out
+    out=$(_group_hook "$1") || { echo "  FAIL: $1 callback"; return 1; }
+    assert_eq "$2" "$(jq -r .hookSpecificOutput.hookEventName <<< "$out")" "mail event" || return 1
+    assert_eq "$(_hook_text)" "$(jq -r .hookSpecificOutput.additionalContext <<< "$out")" "mail receipt" || return 1
+    local twice
+    for twice in no yes; do
+        if [ "$twice" = yes ]; then _hook_silent 0 stop || return 1; fi
+        jq -es 'length==1 and .[0].body=="hi"' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new/"*.json >/dev/null || return 1
+    done
+    "$CS_BIN" -request-ack "$op" >/dev/null && _hook_silent 0 post && assert_not_exists "$slot/$op" "ack drained"
+)
+test_group_hook_post() { _hook_mail post PostToolUse; }
+test_group_hook_failure() { _hook_mail failure PostToolUseFailure; }
+
+test_group_hook_pending() (
+    _coordinator && _stage_group list && mkdir -p "$journal/$op" && _lock_group_op || return 1
+    _hook_silent 0 post 7<&- && _hook_silent 0 stop 7<&-
+)
+
+test_group_hook_write() (
+    _coordinator && mkdir "$slot" || return 1
+    printf '{"action":"group","fields":{},"launch":"%s","sequence":1,"verb":"list","version":1}' "$CS_GROUP_LAUNCH" > "$slot/$op"
+    _hook_silent 0 stop && assert_file_exists "$journal/$op/receipt" "stop drained direct write"
+)
+
+test_group_hook_refusal() (
+    _coordinator && _in_group studio job-send paint >/dev/null || return 1
+    local out expected
+    out=$(_group_hook post) || { echo "  FAIL: refused post callback"; return 1; }
+    expected=$(_hook_text)
+    assert_eq "$expected" "$(jq -r .hookSpecificOutput.additionalContext <<< "$out")" "refusal receipt" || return 1
+    assert_eq "$expected" "$(_group_hook stop | jq -r 'select(.decision=="block").reason')" "stop blocks" || return 1
+    _hook_silent 0 stop '{"stop_hook_active":true}'
+)
+
+test_group_hook_uncertain() (
+    _coordinator && "$CS_BIN" -msg game hi >/dev/null || return 1
+    local rc=0
+    _interrupt_group_mail || rc=$?
+    assert_eq 143 "$rc" "interrupt" || return 1
+    assert_eq "{\"state\":\"refused\",\"diagnostic\":\"uncertain operation $op requires review; type: !cs -group reconcile $op\"}" \
+        "$(_group_hook post | jq -r .hookSpecificOutput.additionalContext)" "uncertain diagnostic"
+)
+run_test test_group_hook_idle
+run_test test_group_hook_link
+run_test test_group_hook_arguments
+run_test test_group_hook_post
+run_test test_group_hook_failure
+run_test test_group_hook_pending
+run_test test_group_hook_write
+run_test test_group_hook_refusal
+run_test test_group_hook_uncertain
+
+_sandbox_snapshot() {
+    find "$CS_SESSIONS_ROOT" "$HOME" -exec perl -e 'for (@ARGV) { print "$_ ", (lstat $_)[7], "\n" }' {} + | sort
+}
+
+_sandbox_fixture() {
+    _coordinator && _submit_guard || return 1
+    local guard="$TEST_TMPDIR/guard"
+    export PATH="$guard:$PATH" CS_PS_BIN="$guard/ps" CS_TMUX_BIN="$guard/tmux" CS_SUBMIT_SENTINEL="$guard/called"
+    export CS_ACTOR=studio
+    mkdir -p "$CLAUDE_SESSION_META_DIR/memory"
+    echo hello > "$CLAUDE_SESSION_META_DIR/memory/narrative.studio.md"
+}
+
+_sandbox_unchanged() {
+    assert_not_exists "$CS_SUBMIT_SENTINEL" "no ps or tmux for $*" || return 1
+    _sandbox_snapshot > "$TEST_TMPDIR/after"
+    diff "$TEST_TMPDIR/before" "$TEST_TMPDIR/after"
+}
+
+_local_form() {
+    local expected=0 rc=0
+    CS_GROUP_LAUNCH='' "$CS_BIN" "$@" >/dev/null 2>&1 || expected=$?
+    _sandbox_snapshot > "$TEST_TMPDIR/before"
+    "$BASH" "$TEST_TMPDIR/probed" "$@" >/dev/null 2>&1 || rc=$?
+    assert_eq "$expected" "$rc" "local $*" && assert_not_exists "$TEST_TMPDIR/probe" "no probe for $*" &&
+        _sandbox_unchanged "$@"
+}
+
+test_group_local_forms() (
+    _sandbox_fixture || return 1
+    sed '/^_group_request_sandboxed() {/a\
+    : > "$TEST_TMPDIR/probe"
+' "$CS_BIN" > "$TEST_TMPDIR/probed" || return 1
+    export TEST_TMPDIR
+    local flag
+    for flag in -h -help --help -v -version --version -whoami -conversations; do _local_form "$flag" || return 1; done
+    _local_form -vet-session "$CLAUDE_SESSION_DIR" && _local_form -search hello &&
+        _local_form -narrative rotate && _local_form -group jobs &&
+        _local_form -msg log && _local_form -msg thread &&
+        _local_form -queue list && _local_form -queue log &&
+        _local_form -config list && _local_form -config get CS_STATUSLINE_LAYOUT &&
+        _local_form -msg --help && _local_form -group -help && _local_form -spawn -h
+)
+
+_sandbox_refuses() (
+    _sandbox_fixture || return 1
+    local words="$1"
+    shift
+    _sandbox_snapshot > "$TEST_TMPDIR/before"
+    _group_refusal "cs${words:+ $words} writes outside studio's sandbox; run it from a terminal" "$CS_BIN" "$@" </dev/null &&
+        _sandbox_unchanged "$@"
+)
+
+test_group_refuse_bare() { _sandbox_refuses ""; }
+test_group_refuse_session() { _sandbox_refuses game game; }
+test_group_refuse_session_mail() { _sandbox_refuses game game -msg hello; }
+test_group_refuse_list() { _sandbox_refuses -list -list; }
+test_group_refuse_rm() { _sandbox_refuses -rm -rm game; }
+test_group_refuse_config() { _sandbox_refuses "-config set" -config set CS_QUEUE_MAX_CTX 55; }
+test_group_refuse_queue() { _sandbox_refuses "-queue accept" -queue accept 1; }
+test_group_refuse_who() { _sandbox_refuses -who -who; }
+test_group_refuse_history() { _sandbox_refuses -session-history-dirs -session-history-dirs; }
+test_group_refuse_paths() { _sandbox_refuses -commit-paths -commit-paths --job studio/x; }
+test_group_refuse_checkpoint() { _sandbox_refuses -checkpoint -checkpoint; }
+test_group_refuse_control() { _sandbox_refuses "-group a?b?" -group $'a\nb\t'; }
+
+test_group_secrets_help() (
+    _sandbox_fixture || return 1
+    # find_secrets_script checks the executable beside cs first.
+    local bin="$TEST_TMPDIR/bin"
+    mkdir "$bin" && cp "$CS_BIN" "$bin/cs" || return 1
+    printf '#!/bin/sh\n: > "$0.called"\n' > "$bin/cs-secrets" || return 1
+    chmod +x "$bin/cs-secrets" || return 1
+    _sandbox_snapshot > "$TEST_TMPDIR/before"
+    _group_refusal "cs -secrets writes outside studio's sandbox; run it from a terminal" "$bin/cs" -secrets --help &&
+        assert_not_exists "$bin/cs-secrets.called" "no secrets helper" && _sandbox_unchanged -secrets --help
+)
+run_test test_group_secrets_help
+
+test_group_terminal_list() (
+    _coordinator && chmod 755 "$launch_dir" || return 1
+    local expected out
+    expected=$(CS_GROUP_LAUNCH='' "$CS_BIN" -list) && out=$("$CS_BIN" -list) &&
+        assert_eq "$expected" "$out" "terminal list"
+)
+run_test test_group_local_forms
+run_test test_group_refuse_bare
+run_test test_group_refuse_session
+run_test test_group_refuse_session_mail
+run_test test_group_refuse_list
+run_test test_group_refuse_rm
+run_test test_group_refuse_config
+run_test test_group_refuse_queue
+run_test test_group_refuse_who
+run_test test_group_refuse_history
+run_test test_group_refuse_paths
+run_test test_group_refuse_checkpoint
+run_test test_group_refuse_control
+run_test test_group_terminal_list
+
+_group_skill_receipt() {
+    local token file="$SCRIPT_DIR/../skills/$1/SKILL.md"
+    for token in 'request <operation> queued; its result comes back after this command' \
+        'cs -request-ack <operation>' 'cs -request-status' '`job`' '`output`'; do
+        grep -Fq "$token" "$file" || { echo "  FAIL: /$1 missing $token"; return 1; }
+    done
+}
+
+test_group_skill_consent() {
+    local file="$SCRIPT_DIR/../skills/group/SKILL.md"
+    local line='<group>: add needs your approval; type: !cs -group add <member> --consent yes'
+    assert_eq 1 "$(sed '/^## /,$d' "$file" | grep -Fc "$line")" "sandbox approval line" &&
+        assert_eq 1 "$(sed -n '/^## \/group add /,/^## \/group remove /p' "$file" | grep -Fc "$line")" "add approval line"
+}
+run_test test_group_skill_consent
+
+test_group_skill_receipt() { _group_skill_receipt group; }
+test_job_skill_receipt() { _group_skill_receipt job; }
+run_test test_group_skill_receipt
+run_test test_job_skill_receipt
 
 report_results

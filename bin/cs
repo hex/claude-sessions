@@ -64,169 +64,170 @@ _CS_LOCAL_NAMES='
  agent ahead alias aliases all all_flag allow allow_unsigned
  allowed ancestor answer answer_file any apart_out apart_status append
  arch arch_dir arch_root archive archived_kb archived_only arg args
- arm artifacts_dir as aside ask asked asker asset
- assume_yes at attempt attempts attrs avail b b4
- b64 back backend_line backup bad_record bar_idx bar_w bare_value
- bars base base_branch base_dir base_dirty base_head base_index base_name
- bash_completion_dir beat before began behind below bg bin
- bin_mode bin_mode_from blanks blob blocked blocks body bookkeeping
- bound branch brew brief brief_kept broken bucket budget
- build by_hand byte bytes c cache cache_dir cache_fresh
- cache_time cached_version caller cand candidate candidate_file candidates cap
- capability capl capr caps caps_file capsgr captured card_w
- carried carried_paths carries cc5 cdir cells certified cfg
- ch chains changed changelog changes char chars check
- checked checkout checkpoint_path checkpoints_dir checksumfile child children chipbg
- chipfg choice chunk chunk_rel chunk_tmp ci_green claim claim_file
- claim_rc claims classic claude_dir claude_links_dir claude_local claude_md claude_md_p9
- claude_name claude_session_color claude_session_id clean cleanup close closed closing
- cmd code codes collisions color color_arg colours cols
- commands commands_bound commands_dir commit commits common compact compact_body
- complete config confirm confirmed conflict conflicts consent consent_file
- container content control_mode conversation copied copy count counts
- create_confirmed create_status created created_date creds crit critbg critchip
- critfg cs cs_base cs_bin cs_own csi ctop ctx
- ctx_crit ctx_heat ctx_pct ctx_warn cur current current_tokens cursor
- cut cwd cwds d d_real dangling dark dash
- data day_dir dead deadline declined decrypted default_name deferred
- delete_files delete_flag delete_source deleted deleted_count deleted_path delivered denies
- deny deploy_root deployed deployed_version depth derived desc dest
- dest_dev dest_space destination diag diagnostic diagrams_off die differing
- digest digits dim_esc dir dir_p direct dirs dirt
- disabled_all disc disc_body discard dispatch dispatcher do_redact dog
- done_len dotgit drifted drop drop_age_state dry_run dst dstlog
- due_at dump e earlier edits effect elapsed empty
- enc_dir enc_output enc_tmp encoded_path encrypt_to encrypted encryption_keys end
- endopts entries entry entry_real entry_seen env_count ep epoch
- err errors esc escaped escaping event everywhere ex
- except exclude exclude_note excluded existing existing_canon existing_content existing_link
- existing_name expected expected_sha exps ext extra f f1
- f2 f3 f4 fable fact facts facts_kept failed
- fails family feat feature feature_index features fenced fenced_job
- fetch fetched ff ff_err ff_status fields file file_had_secrets
- file_slug filename filepath files files_updated fill filled fillsgr
- filter finder fingerprint first first_head_line first_line first_sentinel fiveh
- fixed fixed_bytes flag flagged fmt fname fo fold
- fold_date folded folder folders force force_flag force_word forced
- foreign foreign_line foreign_listing fork format formatted found free
- from from_remote from_version fs full_cache g g4 ga
- gap gaps gate gate_dirt gate_head gate_skipped gating gdir
- gen generation gh_status gid git_cmd git_dir git_head git_raw
- git_slug git_status_lines gitdir gitignore gitlinks given glob glob_was_off
- glyph gold_esc gone got grace grants group group_gone
- group_rc growth gtop guard h h1 h2 h3
- had_e had_recipients handoff handoff_arg have havepat hdr head
- head_branch head_end head_ok head_text header headings heads_up healthy
- held held_at held_by helper here hex hidden hidden_archived
- history hits holder home_p hook hook_dir hooks_count hooks_dir
- hooks_parent_dir hops host hosts how hu i icon
- id id_file ident identity identity_args ids idx ignored
- import_dest import_notice import_record imported in5 in_l in_sum inbox
- inchip include_archived incoming indent index index_ok indicator_len info_dir
- initial_scan ink inner input input_dir inputs inq inside
- install_dir installed installer internal is_lib is_new is_upgrade island
- iso item item_ended items j job jobdir jobs
- join joined journal json k kc_new kc_old keep
- kept kept_hup kept_int kept_term key key_body key_type keydir
- keygen keygen_notes keys kib kind known l label
- lacks landed landing last launch launch_argv launch_dir_only launch_prompt
- launch_unattended layout lead leaf leave left leftover legacy
- len letter level lib light limit line line1
- line2 line_digest line_max line_path lineno lines lines_read lines_to_append
- link linked links list listed listing literal live
- live_pid live_sessions local_entry local_md local_owned local_path lock lock_file
- lock_meta lock_pid lock_rc lock_session lock_why locked log log_dir
- log_file log_files log_mtimes logdir logged logged_files logrel long_valued
- longer lost lower lum m m1 m2 m3
- machine_id made made_cs made_info made_local mail_secs maildir mailed
- major malformed managed manager mark marked marker markers
- marks matches max max_5h max_attempts max_ctx max_fail max_len
- mb mcps_count mdir measure mem mem_dir member member_id
- members memo memory_path merge merge_feature merge_kick merge_status merged
- merged_names meta meta_dir meta_real metadata metas mid migrated
- mine minor misplaced missing mlabel mnt mod mod_file
- mod_srcs mode model modified more mounted move_rc moved
- moves msg mtime mutex n n1 n2 n_after
- n_differing n_done n_inbox n_items n_merged n_open n_parked name
- named names namespace narrative narratives nc_esc nclaims near
- need nested new new_age new_canon new_content new_enc new_json
- new_uuid new_version newer newest newline next nl no_create_question
- no_hooks no_lock non_exec nonce not_integrated not_offered not_offered_file not_open
- not_utf8 note notes notes_cache notes_kept notice noun now
- now_kb nowref nsum number nver o occupied off
- offers_worktree offset oid old old_age old_c old_enc old_head
- old_ifs old_memory_dir old_sid old_tools old_tree old_uuid old_verdict old_window
- one op open opened opts order org origin
- origin_file original original_backend orphan orphans os other other_top
- others ours out out5 out_l out_sum outcome output
- outside over overwrites own own_key own_part own_rest owned_dir
- owner owns_base p pad pad_len padding page pair
- pane panes_flag panes_in_window parent parent_proj parents parsed part
- password past_frontmatter path paths paths_check pattern patterns payload
- pb pct peer peer_writes peers pending pending_handoff pending_ver
- perms_count person phys pid pidlist pinned pinned_keys placeholder_bytes
- placeholder_fill placeholder_open placeholders plain plan platform pointer porcelain
- pos pq pre prefix prefix_real prefs present preserved
- prev prev_org previous prior prior_binding prior_color private probe
- probe_rc probe_status profile prog program proj proj_dir project
- prompt prompted prune ps_out pubfile public_handoff publication_lock published
- purge_err purge_rc qdir qualified query question queued quoted
- r r4 ra ran ranges raw rc rc_file
- read_kc readable reader reading readme real real_dir real_path
- real_pwd real_root real_target reason reasons rec receipt recipient_args
- recipient_digest recipients_dir record record_path recorded recorded_head records redact_keys
- redact_values ref references refs refusal refuse refused regenerable
- registered rel relative releases_url relpath rem remaining remedy
- remote remote_flag remote_in_window remote_mode remote_version remove remove_err removed
- repair reply reply_parent reply_thread repo repo_name request rerun
- reset reset_epoch resolved response rest restore result results
- resume resume_flag resume_id retired review_id reviewer revocation_args rewrite
- rewritten rg rgb rgbs ro role root root_known
- root_p root_seen roots roster rot_id rotate rotations rounds
- route row rows rpath rule rules run runner
- runs s said salt salt_tmp same sample samples
- saved sb scope script script_dir scrub sdir sealed
- search_files search_globs sec second secret_count secret_counts secret_indicator secret_word
- secrets secrets_json secrets_script secs section sections seed seen
- seen_names seen_vars seg segments segs selected self self_bin
- sender sent sentence sep seq service service_word session
- session_color session_dir session_link session_name session_real session_reals sessions sessions_root
- set sets settings settings_file settings_lock settled sha sha7
- shadow shadow_sha shared shell shell_config shift should_store shown
- sid sig_tmp since size sizes skill skills_dir skip
- skipped slabel slot slrc slug snap snapshot snapshot_dir
- sorted source source_backend sources space span spare spawn
- spawn_dir spawn_kick spawner spec spelled spid split split_line
- sq src src_dev src_space src_version srclog srv stage
- staged staging stale stale_record stalls stamp stamped start
- start5 started startgone startref startw state state_file statements
- states status status_icon status_text statuses stayed staying stem
- step steps stop stops store store_real stored stored_names
- strip_name stripped stuck sub subbin subfolder submodules subrc
- suffix sum sums switched system sz t tab
- table tag tag_filter tags tail taken taken_ref taker
- tampered tarball target target_backend target_dir target_files targets task
- task_branch task_count tasks text them theme thread through
- tid tier timeline timeline_branch timeline_file timeout timer tip
- tips_rc title tmp tmpdir to todo tok token
- token_id tokens toks tool tools top total tracked
- tracked_tree_is_ours trailers transcript transcripts transport trash_cmd trash_err trash_paths
- trashed tree tries trimmed trip trusted try ts
- tty tui_bin tui_flags tui_output typed unattended unchanged uncopied
- unpinned unpinned_files unread unreadable unresolved unruled unsigned untargeted
- until untracked untracked_count untracked_listing untrusted unusable_age up update_arg
- update_cache_dir updated upper upto url usage use_age used
- user users_copies utf8_rc uuid v v1 v2 val
- value value_max valued var var_name vault vault_locked ver
- verb verdict version via via_tmux w w1 w2
- w3 w5 wait waited wakes want warn was
- weight what when where wholesale why wid width
- win window with_sig within witness witness_file wk woke
- word words wrap_w wrapper wrc writer writes written
- wt wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir
- wt_dirty wt_json wt_listing wt_name wt_real wt_root wt_shown wt_task
- wt_them wt_top wt_untracked x xy y y1 y2
- yes zsh_completion_dirs zsh_dir
+ argv arm artifacts_dir as aside ask asked asker
+ asset assume_yes at attempt attempts attrs avail b
+ b4 b64 back backend_line backup bad_record bar_idx bar_w
+ bare_value bars base base_branch base_dir base_dirty base_head base_index
+ base_name bash_completion_dir beat before began behind below bg
+ bin bin_mode bin_mode_from blanks blob blocked blocks body
+ bookkeeping bound branch brew brief brief_kept broken bucket
+ budget build by_hand byte bytes c cache cache_dir
+ cache_fresh cache_time cached_version caller cand candidate candidate_file candidates
+ cap capability capl capr caps caps_file capsgr captured
+ card_w carried carried_paths carries cc5 cdir cells certified
+ cfg ch chains changed changelog changes char chars
+ check checked checkout checkpoint_path checkpoints_dir checksumfile child children
+ chipbg chipfg choice chunk chunk_rel chunk_tmp ci_green claim
+ claim_file claim_rc claims claims_rc classic claude_dir claude_links_dir claude_local
+ claude_md claude_md_p9 claude_name claude_session_color claude_session_id clean cleanup close
+ closed closing cmd code codes collisions color color_arg
+ colours cols commands commands_bound commands_dir commit commits common
+ compact compact_body complete config confirm confirmed conflict conflicts
+ consent consent_file container content control_mode conversation copied copy
+ count counts create_confirmed create_status created created_date creds crit
+ critbg critchip critfg cs cs_base cs_bin cs_own csi
+ ctop ctx ctx_crit ctx_heat ctx_pct ctx_warn cur current
+ current_tokens cursor cut cwd cwds d d_real dangling
+ dark dash data day_dir dead deadline declined decrypted
+ default_name deferred delete_files delete_flag delete_source deleted deleted_count deleted_path
+ delivered denies deny deploy_root deployed deployed_version depth derived
+ desc dest dest_dev dest_space destination detail diag diagnostic
+ diagrams_off die differing digest digits dim_esc dir dir_p
+ direct dirs dirt disabled_all disc disc_body discard dispatch
+ dispatcher do_redact dog done_len dotgit drifted drop drop_age_state
+ dry_run dst dstlog due_at dump e earlier edits
+ effect elapsed empty enc_dir enc_output enc_tmp encoded_path encrypt_to
+ encrypted encryption_keys end endopts entries entry entry_real entry_seen
+ env_count ep epoch err errors esc escaped escaping
+ event everywhere ex except exclude exclude_note excluded existing
+ existing_canon existing_content existing_link existing_name expected expected_sha exps ext
+ extra f f1 f2 f3 f4 fable fact
+ facts facts_kept failed fails family feat feature feature_index
+ features fenced fenced_job fetch fetched ff ff_err ff_status
+ fields file file_had_secrets file_slug filename filepath files files_updated
+ fill filled fillsgr filter finder fingerprint first first_head_line
+ first_line first_sentinel fiveh fixed fixed_bytes flag flagged fmt
+ fname fo fold fold_date folded folder folders footer
+ force force_flag force_word forced foreign foreign_line foreign_listing fork
+ format formatted found free from from_remote from_version fs
+ full full_cache g g4 ga gap gaps gate
+ gate_dirt gate_head gate_skipped gating gdir gen generation gh_status
+ gid git_cmd git_dir git_head git_raw git_slug git_status_lines gitdir
+ gitignore gitlinks given glob glob_was_off glyph gold_esc gone
+ got grace grants group group_gone group_rc growth gtop
+ guard h h1 h2 h3 had_e had_recipients handoff
+ handoff_arg have havepat hdr head head_branch head_end head_ok
+ head_text header headings heads_up healthy held held_at held_by
+ helper here hex hidden hidden_archived history hits holder
+ home_p hook hook_dir hooks_count hooks_dir hooks_parent_dir hops host
+ hosts how hu i icon id id_file ident
+ identity identity_args ids idx ignored import_dest import_notice import_record
+ imported in5 in_l in_sum inbox inchip include_archived incoming
+ indent index index_ok indicator_len info_dir initial_scan ink inner
+ input input_dir inputs inq inside install_dir installed installer
+ intent internal is_lib is_new is_upgrade island iso item
+ item_ended items j job jobdir jobs join joined
+ journal json k kc_new kc_old keep kept kept_hup
+ kept_int kept_term key key_body key_type keydir keygen keygen_notes
+ keys kib kind known l label lacks landed
+ landing last launch launch_argv launch_dir_only launch_prompt launch_unattended layout
+ lead leaf leave left leftover legacy len letter
+ level lib light limit line line1 line2 line_digest
+ line_max line_path lineno lines lines_read lines_to_append link linked
+ links list listed listing literal live live_pid live_sessions
+ local_entry local_md local_owned local_path lock lock_file lock_meta lock_pid
+ lock_rc lock_session lock_why locked log log_dir log_file log_files
+ log_mtimes logdir logged logged_files logrel long_valued longer lost
+ lower lum m m1 m2 m3 machine_id made
+ made_cs made_info made_local mail_args mail_secs maildir mailed major
+ malformed managed manager mark marked marker markers marks
+ matches max max_5h max_attempts max_ctx max_fail max_len mb
+ mcps_count mdir measure mem mem_dir member member_id members
+ memo memory_path merge merge_feature merge_kick merge_status merged merged_names
+ meta meta_dir meta_real metadata metas mid migrated mine
+ minor misplaced missing mlabel mnt mod mod_file mod_srcs
+ mode model modified more mounted move_rc moved moves
+ msg mtime mutex n n1 n2 n_after n_differing
+ n_done n_inbox n_items n_merged n_open n_parked name named
+ names namespace narrative narratives nc_esc nclaims near need
+ nested new new_age new_canon new_content new_enc new_json new_uuid
+ new_version newer newest newline next nl no_create_question no_hooks
+ no_lock non_exec nonce not_integrated not_offered not_offered_file not_open not_utf8
+ note notes notes_cache notes_kept notice noun now now_kb
+ nowref nsum number nver o occupied off offers_worktree
+ offset oid old old_age old_c old_enc old_head old_ifs
+ old_memory_dir old_sid old_tools old_tree old_uuid old_verdict old_window one
+ op open opened opts order org origin origin_file
+ original original_backend orphan orphans os other other_top others
+ ours out out5 out_l out_sum outcome output outside
+ over overwrites own own_key own_part own_rest owned_dir owner
+ owns_base p pad pad_len padding page pair pane
+ panes_flag panes_in_window parent parent_proj parents parsed part password
+ past_frontmatter path paths paths_check pattern patterns payload pb
+ pct peer peer_writes peers pending pending_handoff pending_ver perms_count
+ person phys pid pidlist pinned pinned_keys placeholder_bytes placeholder_fill
+ placeholder_open placeholders plain plan platform pointer porcelain pos
+ pq pre prefix prefix_real prefs present preserved prev
+ prev_org previous prior prior_binding prior_color private probe probe_rc
+ probe_status profile prog program proj proj_dir project prompt
+ prompted prune ps_out pubfile public_handoff publication_lock published purge_err
+ purge_rc qdir qualified query question queued quoted r
+ r4 ra ran ranges raw rc rc_file read_kc
+ readable reader reading readme real real_dir real_path real_pwd
+ real_root real_target reason reasons rec receipt recipient_args recipient_digest
+ recipients_dir record record_path recorded recorded_head records redact_keys redact_values
+ ref references refs refusal refuse refused regenerable registered
+ rel relative releases_url relpath rem remaining remedy remote
+ remote_flag remote_in_window remote_mode remote_version remove remove_err removed repair
+ replay reply reply_parent reply_thread repo repo_name request rerun
+ reserve reset reset_epoch resolved response rest restore result
+ results resume resume_flag resume_id retired review_id reviewer revocation_args
+ rewrite rewritten rg rgb rgbs ro role root
+ root_known root_p root_seen roots roster rot_id rotate rotations
+ rounds route row rows rpath rule rules run
+ runner runs s said salt salt_tmp same sample
+ samples saved sb scope script script_dir scrub sdir
+ sealed search_files search_globs sec second secret_count secret_counts secret_indicator
+ secret_word secrets secrets_json secrets_script secs section sections seed
+ seen seen_names seen_vars seg segments segs selected self
+ self_bin sender sent sentence sep seq service service_word
+ session session_color session_dir session_link session_name session_real session_reals sessions
+ sessions_root set sets settings settings_file settings_lock settled sha
+ sha7 shadow shadow_sha shared shell shell_config shift should_store
+ shown sid sig_tmp since size sizes skill skills_dir
+ skip skipped slabel slot slrc slug snap snapshot
+ snapshot_dir sorted source source_backend sources space span spare
+ spawn spawn_args spawn_dir spawn_kick spawner spec spelled spid
+ split split_line sq src src_dev src_space src_version srclog
+ srv stage staged staging stale stale_record stalls stamp
+ stamped start start5 started startgone startref startw state
+ state_file statements states status status_icon status_text statuses stayed
+ staying stem step steps stop stops store store_real
+ stored stored_names strip_name stripped stuck sub subbin subfolder
+ submodules subrc suffix sum sums switched system sz
+ t tab table tag tag_filter tags tail taken
+ taken_ref taker tampered tarball target target_backend target_dir target_files
+ targets task task_branch task_count tasks text them theme
+ thread through tid tier timeline timeline_branch timeline_file timeout
+ timer tip tips_rc title tmp tmpdir to todo
+ tok token token_id tokens toks tool tools top
+ total tracked tracked_tree_is_ours trailers transcript transcripts transport trash_cmd
+ trash_err trash_paths trashed tree tries trimmed trip trusted
+ try ts tty tui_bin tui_flags tui_output typed unattended
+ unchanged uncopied unpinned unpinned_files unread unreadable unresolved unruled
+ unsigned untargeted until untracked untracked_count untracked_listing untrusted unusable_age
+ up update_arg update_cache_dir updated upper upto url usage
+ use_age used user users_copies utf8_rc uuid v v1
+ v2 val value value_max valued var var_name vault
+ vault_locked ver verb verdict version via via_tmux w
+ w1 w2 w3 w5 wait waited wakes want
+ warn was weight what when where wholesale why
+ wid width win window with_sig within witness witness_file
+ wk woke word words wrap_w wrapper wrc writer
+ writes written wt wt_base wt_base_dir wt_base_name wt_branch wt_common
+ wt_count wt_dir wt_dirty wt_json wt_listing wt_name wt_real wt_root
+ wt_shown wt_task wt_them wt_top wt_untracked x xy y
+ y1 y2 yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -12016,7 +12017,7 @@ _refuse_links_out_of_session() {  # dir
 # check below while the link resolves to it on disk.
 cs_assert_local_untracked() {
     local dir="$1" sub tracked
-    for sub in .cs .cs/local; do
+    for sub in .cs .cs/local .cs/group-requests; do
         [ -L "$dir/$sub" ] || continue
         error "$sub is a symlink to $(_cs_plain_name "$(readlink "$dir/$sub")" 160) (cs state must be a real directory inside the session). Delete .cs/local/pre-open unless you wrote it, replace the link with the directory, then reopen."
     done
@@ -12029,6 +12030,7 @@ cs_assert_local_untracked() {
     # about .cs/local before its links out are let through, so when git
     # cannot answer, git's own error is the one shown.
     ! tracked=$(cs_tracked_files_notice "$dir/.cs/local" "$dir") || error "$tracked"
+    ! tracked=$(cs_tracked_files_notice "$dir/.cs/group-requests" "$dir") || error "$tracked"
     _refuse_links_out_of_session "$dir"
     # .cs/private takes .cs/local's place for the queue, the mailbox and the
     # rotation marker (cs_private_dir), so nothing in it may come from git
@@ -14567,7 +14569,7 @@ _spawn_attach_hint() {
     printf '%s %s -t cs' "$program" "$action"
 }
 
-_spawn_window() {  # name, token
+_spawn_window() {  # name, token, optional published seed token
     local name="$1" token="$2" cmd
     # The token proves to the launch that this window is the spawn's own, so
     # only it consumes the seed unasked (see the seed consumer in
@@ -14576,7 +14578,9 @@ _spawn_window() {  # name, token
     # `env` rather than a VAR=value prefix, which tmux's default-shell need
     # not understand.
     cmd="env $(_sq "CS_SPAWN_TOKEN=$token") $(_sq "$(_cs_self)") $(_sq "$name")"
-    _cs_tmux_window "$name" "$cmd"
+    _group_step begun window
+    _cs_tmux_window "$name" "$cmd" "${3:-}"
+    _group_step "done" window "$_CS_TMUX_WID"
     info "spawned $name in tmux session cs (window $_CS_TMUX_WID). Attach: $(_spawn_attach_hint)"
 }
 
@@ -14588,15 +14592,16 @@ _spawn_window() {  # name, token
 # ask before creating a new session (_confirm_new_session), either question
 # holding it at that window for good.
 _CS_TMUX_WID=""
-_cs_tmux_window() {  # window, cmd
-    _cs_tmux_new_window "$1" "env CS_UNATTENDED=1 $2"
+_cs_tmux_window() {  # window, cmd, optional published seed token
+    _cs_tmux_new_window "$1" "env CS_UNATTENDED=1 $2" "${3:-}"
 }
 
 # Open a window named <window> running <cmd> as it is given in the cs-owned
 # tmux session, and leave its id in _CS_TMUX_WID, as _cs_tmux_window does. A
 # group's window (cs <group> --panes) opens its first pane through it, since
 # the group's own open there is one a person sits at.
-_cs_tmux_new_window() {  # window, cmd
+_cs_tmux_new_window() {  # window, cmd, optional published seed token
+    local rc
     # Try to create the cs session outright: tmux rejects a duplicate -s name,
     # so "already exists" and "a concurrent spawner just created it" collapse
     # into the same fallthrough to new-window.
@@ -14605,9 +14610,22 @@ _cs_tmux_new_window() {  # window, cmd
         # exact 'cs' was just created by new-session, so this cannot misfire.
         _tmux set-option -t cs @cs_managed 1
         return 0
+    else
+        rc=$?
+        # A signalled new-session may already have created its window.
+        if [ -n "${_GROUP_STEPS:-}" ] && [ "$rc" -ge 128 ]; then
+            _group_tmux_failure window "tmux new-session failed for $1" "$rc"
+        fi
     fi
-    _CS_TMUX_WID=$(_tmux new-window -t =cs -n "$1" -P -F '#{window_id}' "$2") \
-        || error "tmux new-window failed for $1"
+    _CS_TMUX_WID=$(_tmux new-window -t =cs -n "$1" -P -F '#{window_id}' "$2") || {
+        rc=$?
+        # Retire our seed before publishing a retryable failure. A signalled
+        # tmux may have opened a window that still needs the seed.
+        if [ "$rc" -lt 128 ] && [ -n "${3:-}" ]; then
+            _spawn_take_back_seed "$1" "$3" || error "cannot take back the spawn seed for $1"
+        fi
+        _group_tmux_failure window "tmux new-window failed for $1" "$rc"
+    }
 }
 
 # The sections a feature's brief carries, the feature skill's shape: the
@@ -14649,6 +14667,16 @@ EOF
 
 run_spawn() {
     local name="" brief="" unattended="" job=""
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        local arg quoted
+        for arg in "$@"; do
+            if [ "$arg" = --unattended ]; then
+                printf -v quoted ' %q' "$@"
+                _request_error "$_GROUP_NAME" "an unattended spawn needs your approval; type: !cs -spawn$quoted"
+                return 1
+            fi
+        done
+    fi
     local usage='Usage: cs -spawn <name> [--brief <file> [--unattended]] [--task "..."] ...'
     local tasks
     tasks=()
@@ -14687,6 +14715,10 @@ run_spawn() {
         shift
     done
     [ -n "$name" ] || error "$usage"
+    if [ -n "${_GROUP_SUBMIT:-}" ] && [ -n "$job" ]; then
+        _request_error "$_GROUP_NAME" "cs -spawn --job is job-send's own step; send the job with cs -group job-send $job"
+        return 1
+    fi
     # A job (lib/54-groups.sh) is a group's work for a base session on its
     # roster, carried by the job's brief; its id rides on line 2 of the seed.
     if [ -n "$job" ]; then
@@ -14709,6 +14741,10 @@ run_spawn() {
         validate_session_name "$name"
     fi
     name=$(_on_disk_session_name "$name")
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        _group_submit spawn "$brief" "$name" ${tasks[@]+"${tasks[@]}"}
+        return
+    fi
     if [ -n "$unattended" ]; then
         _require_unattended_brief "$brief" "$name"
         _unattended_spawn_precheck "$name"
@@ -14747,7 +14783,7 @@ run_spawn() {
     # launch consumes the seed unasked only when the two match. A group's
     # job-send draws it first (_SPAWN_GIVEN_TOKEN), as its sent file records
     # it before the spawn.
-    local token="$_SPAWN_GIVEN_TOKEN"
+    local token="$_SPAWN_GIVEN_TOKEN" published=""
     if [ -z "$token" ]; then
         token=$(_spawn_new_token) || error "cs -spawn: could not read 16 random bytes from /dev/urandom"
     fi
@@ -14788,10 +14824,11 @@ $spawner${job:+$_tab$job}
             [ ! -e "$seed" ] || error "A pending spawn for $name exists: $seed"
             error "cs -spawn: cannot publish the seed in $sdir (ln failed; the filesystem may not support hard links)"
         fi
+        published=$token
         rm -f "$staged" || warn "cs -spawn: could not remove the staging file $staged"
     fi
     [ -z "$unattended" ] || info "$_CS_UNATTENDED_SUMMARY"
-    _spawn_window "$name" "$token"
+    _spawn_window "$name" "$token" "$published"
 }
 # An unattended run is a feature session, <base>@<task>, that works its brief
 # to a verified done with nobody at the keyboard. It keeps two directories:
@@ -16917,9 +16954,9 @@ EOF
 _MAIL_JOB_ID=""
 _MAIL_SENT_ID=""
 
-_mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
-    local target="$1"; shift
-    local kind="text" body="" reply_thread="" reply_parent=""
+# The caller owns kind, reply_thread and body. Resolve stdin only once,
+# in the process that received the command.
+_mail_parse() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --kind|-k)   [ $# -ge 2 ] || error "--kind needs a value"; shift; kind="$1";;
@@ -16928,6 +16965,27 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         esac
         shift
     done
+    body="$(_trim "$body")"
+    # A lone '-' body reads the real body from stdin: a multi-KB handoff does
+    # not belong in argv, and this is what makes the larger cap reachable.
+    if [ "$body" = "-" ]; then
+        body="$(cat)"
+        body="$(_trim "$body")"
+    fi
+}
+
+_mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
+    local target="$1"; shift
+    local kind="text" body="" reply_thread="" reply_parent=""
+    # A worker report has one literal argument, even for "-" or "--reply".
+    # Typed group sends also carry a literal body.
+    if [ -n "${_MAIL_GROUP_LITERAL:-}" ]; then
+        kind="$1" reply_thread="$2" body="$3"
+    elif [ -n "$_MAIL_JOB_ID" ] && [ "$#" = 3 ] && [ "$1" = -k ] && [ "$2" = result ]; then
+        kind="$2" body="$3"
+    else
+        _mail_parse "$@"
+    fi
     if [ -n "$target" ]; then
         validate_session_ref "$target"
         target=$(_on_disk_session_name "$target")
@@ -16981,13 +17039,6 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         error "Refusing to send mail to the current session"
     fi
     case "$kind" in notify|task|text|result) : ;; *) error "Unknown kind: $kind (notify|task|text|result)";; esac
-    body="$(_trim "$body")"
-    # A lone '-' body reads the real body from stdin: a multi-KB handoff does
-    # not belong in argv, and this is what makes the larger cap reachable.
-    if [ "$body" = "-" ]; then
-        body="$(cat)"
-        body="$(_trim "$body")"
-    fi
     [ -n "$body" ] || error "cs -msg needs a non-empty body"
     # Resolved before anything is written: a locked recipient gets nothing at
     # all, neither its queue task nor a plaintext mailbox beside the vault.
@@ -17086,9 +17137,12 @@ _mail_print_files() {  # file...
           elif (.from // "") == "" then (.actor // "?")
           else .from end) | if type == "string" then . else tostring end
           | gsub("[\n\r]"; " "))[0:60] as $peer |
-        (.ts | if type == "number" then strflocaltime("%H:%M") else "--:--" end) + "  " +
-        $dir + " " + $peer + "  [" + (.kind // "text") + "]  (" + (.thread // "------") + ")  " +
-        ((.body // "") | gsub("[\n\r]"; " ")) +
+        # Limit epoch seconds to UTC years 1 through 9999. Extreme values
+        # can abort jq inside strflocaltime before it can report an error.
+        (.ts | if type == "number" and . >= -62135596800 and . < 253402300800
+               then strflocaltime("%H:%M") else "--:--" end) + "  " +
+        $dir + " " + $peer + "  [" + ((.kind | strings) // "text") + "]  (" + ((.thread | strings) // "------") + ")  " +
+        (((.body | strings) // "") | gsub("[\n\r]"; " ")) +
         # Only an id cs -queue accept takes whole: 1 to 40 of A-Z a-z 0-9 . _ -.
         # Judged by what is left once those are deleted, since a regex "$"
         # also matches before a final newline.
@@ -17116,7 +17170,53 @@ _mail_read() {
     # The mail wake tells an unattended agent to run this, so the listing
     # carries the same framing as the prompt digest.
     echo "$MAIL_READ_NOTE"
-    _mail_print_files "${files[@]}"
+    if [ "${1:-}" = bounded ]; then
+        # Reserve the final count before printing the next whole message.
+        local left="${#files[@]}" used line bytes footer reserve note full=""
+        local -a shown=()
+        used=$(printf '%s\n' "$MAIL_READ_NOTE" | wc -c) || return 1
+        note=$used
+        for f in "${files[@]}"; do
+            line=$(_mail_print_files "$f") || return 1
+            if [ -z "$line" ]; then
+                shown+=("$f")
+                left=$((left-1))
+                continue
+            fi
+            [ -z "$full" ] || continue
+            bytes=$(printf '%s\n' "$line" | wc -c) || return 1
+            footer="$((left-1)) more unread; run cs -msg again"
+            reserve=0
+            if [ "$left" -gt 1 ]; then reserve=$(printf '%s\n' "$footer" | wc -c) || return 1; fi
+            # A fresh read cannot fit this line either. Keep the reference
+            # on one line even when a mailbox contains forged metadata.
+            if [ "$((note+bytes+reserve))" -gt 8192 ]; then
+                line=$(jq -rn --rawfile doc "$f" --argjson n "$bytes" '
+                    def field: (. // "?") | tostring | gsub("[\r\n]"; " ") | .[0:256];
+                    ($doc | split("\n") | map(fromjson? | objects) | first) |
+                    "mail \(.id|field) from \(.from|field) is \($n) bytes, too long to list here; " +
+                    (if (.thread | strings | test("\\A[A-Za-z0-9._-]{1,40}\\z")) // false
+                     then "read it with cs -msg thread \(.thread)"
+                     else "it names no thread cs can show" end)
+                ' | _scrub_controls) || return 1
+                bytes=$(printf '%s\n' "$line" | wc -c) || return 1
+            fi
+            if [ "$((used+bytes+reserve))" -gt 8192 ]; then
+                full=yes
+                continue
+            fi
+            printf '%s\n' "$line" || return 1
+            shown+=("$f")
+            left=$((left-1))
+            used=$((used+bytes))
+        done
+        [ "$left" = 0 ] || printf '%s more unread; run cs -msg again\n' "$left"
+        [ "${#shown[@]}" -gt 0 ] || return 0
+        files=("${shown[@]}")
+    else
+        _mail_print_files "${files[@]}"
+    fi
+    # Unprintable files retire too, so they cannot keep the mailbox awake.
     # Exactly what was printed moves to cur/; a message landing between the
     # glob and here stays unread for the next read. One mv for the batch:
     # filenames carry the sender's pid, so a basename cannot collide in cur/.
@@ -21582,16 +21682,21 @@ _group_member_pane_command() {  # member
 }
 
 # A detached window can still have room in its other panes when the
-# target has become too short. Redistribute that space and try once more.
+# target has become too short. Redistribute that space and try once more,
+# except inside a request after a split tmux died on (a signal): that split
+# may already have made its pane.
 _group_split_member() {  # target, folder, member
-    local target="$1" reason
+    local target="$1" reason rc
     set -- -d -t "$1" -c "$2" "$(_group_member_pane_command "$3")"
     reason=$(_tmux split-window "$@" < /dev/null 2>&1) && return 0
-    if [[ "$reason" == *"no space for "*pane* ]] && _tmux select-layout -t "$target" tiled < /dev/null > /dev/null; then
+    rc=$?
+    if { [ -z "${_GROUP_STEPS:-}" ] || [ "$rc" -lt 128 ]; } &&
+        [[ "$reason" == *"no space for "*pane* ]] && _tmux select-layout -t "$target" tiled < /dev/null > /dev/null; then
         reason=$(_tmux split-window "$@" < /dev/null 2>&1) && return 0
+        rc=$?
     fi
     printf 'tmux split-window failed%s' "${reason:+: $reason}"
-    return 1
+    return "$rc"
 }
 
 # Whether this open of <name> builds a group's window: --panes (on) says yes
@@ -21676,6 +21781,7 @@ _group_open_window() {  # group
 _group_open_pane() {  # member
     local m="${1:-}" members line found="" pane="" id name folder reason
     [ $# -eq 1 ] && [ -n "$m" ] || error "Usage: cs -group open <member>"
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit open "$m"; return; fi
     members=$(_group_members "$_GROUP_DIR") || members=""
     while IFS= read -r line; do
         [ "$line" != "$m" ] || found=1
@@ -21692,7 +21798,9 @@ _group_open_pane() {  # member
     [ -n "$pane" ] \
         || error "cs -group open: $_GROUP_NAME has no pane in tmux; open the group with cs $_GROUP_NAME --panes"
     folder=$(_group_member_folder "$m") || error "cs -group open: no pane for $m: $folder"
-    reason=$(_group_split_member "$pane" "$folder" "$m") || error "cs -group open: no pane for $m: $reason"
+    _group_step begun pane
+    reason=$(_group_split_member "$pane" "$folder" "$m") || _group_tmux_failure pane "cs -group open: no pane for $m: $reason" "$?"
+    _group_step "done" pane
     _tmux select-layout -t "$pane" tiled < /dev/null \
         || warn "cs -group open: tmux could not tile the window of pane $pane; its panes keep the sizes they were split at"
     info "$m opens in a pane beside $_GROUP_NAME"
@@ -21768,6 +21876,7 @@ run_group() {
         job-send) _group_require_current; _job_send "$@" ;;
         jobs) _group_require_current jobs; _job_list "$@" ;;
         job-close) _group_require_current jobs; _job_close_verb "$@" ;;
+        reconcile) _group_require_current; _group_reconcile "$@" ;;
         open) _group_require_current; _group_open_pane "$@" ;;
         *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned | open <member>" ;;
     esac
@@ -22059,6 +22168,11 @@ _group_add() {  # member --consent yes|no
         yes | no) ;;
         *) error "Usage: cs -group add <member> --consent yes|no" ;;
     esac
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        [ "$consent" = no ] || { _request_error "$_GROUP_NAME" "add needs your approval; type: !cs -group add $m --consent yes"; return 1; }
+        _group_submit add "$m" "$consent"
+        return
+    fi
     ! _unattended_session_encrypted "$_GROUP_DIR" \
         || error "cs -group add: $_GROUP_NAME is encrypted; an encrypted session is no group, as its jobs' briefs would be kept in plaintext"
     if same=$(_group_holding "$_GROUP_DIR"); then
@@ -22107,7 +22221,11 @@ _group_add() {  # member --consent yes|no
     fi
     _group_rewrite add "$roster" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $roster"; }
     _cs_unlock "$lock"
-    info "$_GROUP_NAME: added $m (consent to be spawned with a job: $consent). It is attached at $_GROUP_NAME's next start."
+    _group_added "$m" "$consent"
+}
+
+_group_added() {
+    info "$_GROUP_NAME: added $1 (consent to be spawned with a job: $2). It is attached at $_GROUP_NAME's next start."
 }
 
 # True when the job whose folder is <job dir> is closed: its outcome is a
@@ -22200,6 +22318,7 @@ _group_open_job_for() {  # member
 _group_rm() {  # member
     local m="${1:-}" roster consent_file lock open lock_rc=0 lock_why
     [ $# -eq 1 ] && [ -n "$m" ] || error "Usage: cs -group rm <member>"
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit rm "$m"; return; fi
     roster="$_GROUP_DIR/.cs/local/group/members"
     consent_file="$SESSIONS_ROOT/.groups/consent/$_GROUP_NAME"
     lock="$_GROUP_DIR/.cs/local/group/roster.lock"
@@ -22224,7 +22343,11 @@ _group_rm() {  # member
     _group_rewrite rm "$roster" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $roster"; }
     _group_rewrite rm "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $consent_file"; }
     _cs_unlock "$lock"
-    info "$_GROUP_NAME: removed $m. A claude of $_GROUP_NAME that runs keeps its folder until its next start."
+    _group_removed "$m"
+}
+
+_group_removed() {
+    info "$_GROUP_NAME: removed $1. A claude of $_GROUP_NAME that runs keeps its folder until its next start."
 }
 
 # The live state of member <member>, one word. A Claude Code session record
@@ -22254,6 +22377,7 @@ _group_member_state() {  # member, states, ps output
 _group_list() {  # --porcelain
     local members m consent out states ps_out
     [ $# -eq 1 ] && [ "$1" = --porcelain ] || error "Usage: cs -group list --porcelain"
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit list; return; fi
     members=$(_group_members "$_GROUP_DIR") || return 0
     states=$(agent_states)
     ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null || true)
@@ -22452,6 +22576,15 @@ _job_new() {
         write | read) ;;
         *) error "$usage" ;;
     esac
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        [ -f "$brief" ] && [ -r "$brief" ] || error "cs -group job-new: cannot read the brief $brief"
+        [ "$mode" != read ] || [ ${#writes[@]} = 0 ] || error "cs -group job-new: a read job has no write set; drop --write"
+        for w in ${writes[@]+"${writes[@]}"}; do
+            why=$(_job_write_path_why "$w") || error "cs -group job-new: $why"
+        done
+        _group_submit job-new "$brief" "$member" "$mode" "$self" "$fenced" ${writes[@]+"${writes[@]}"}
+        return
+    fi
     _group_has_member "$member" || error "cs -group job-new: $member is not a member of $_GROUP_NAME"
     folder=$(_group_member_folder "$member") || error "cs -group job-new: $member cannot take a job: $folder"
     [ -f "$brief" ] && [ -r "$brief" ] || error "cs -group job-new: cannot read the brief $brief"
@@ -22502,7 +22635,7 @@ _job_new() {
     fi
 
     now=$(date +%s)
-    id="$now-$$-$RANDOM"
+    id="${_GROUP_GIVEN_JOB:-$now-$$-$RANDOM}"
     _job_id_ok "$id" || error "cs -group job-new: cs made a job id of the wrong shape: $id"
     jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
     # The roster lock, held from the membership check to the job record, as
@@ -22591,6 +22724,7 @@ _job_publish_fenced() (  # key, top, group, id, member, writes...
 _job_send() {  # id
     local id="${1:-}" jobdir state rc=0 folder writer wrc=0 spawn="" held="" rec key top token
     [ $# -eq 1 ] && _job_id_ok "$id" || error "Usage: cs -group job-send <id>"
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit job-send "$id"; return; fi
     _job_record "$_GROUP_DIR" "$id" || error "cs -group job-send: $_GROUP_NAME has no job $id"
     jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
     state=$(_job_state "$_GROUP_DIR" "$id") || rc=$?
@@ -22668,12 +22802,14 @@ _job_send() {  # id
         _job_send_unpublish "$held" "$folder" "$key" "$id" "$generation"
         error "cs -group job-send: cs cannot write $jobdir/sent; job $id is not sent"
     fi
-    if ! ( _SPAWN_GIVEN_TOKEN="$token"
+    ( _SPAWN_GIVEN_TOKEN="$token"
            export CLAUDE_SESSION_NAME="$_GROUP_NAME"
-           run_spawn "$_JOB_MEMBER" --job "$id" --brief "$jobdir/brief.md" ); then
+           run_spawn "$_JOB_MEMBER" --job "$id" --brief "$jobdir/brief.md" ) || {
+        rc=$?
+        if [ -n "${_GROUP_STEPS:-}" ] && [ "$rc" -ge 128 ]; then exit "$rc"; fi
         _job_send_unpublish "$held" "$folder" "$key" "$id" "$generation"
         error "cs -group job-send: the spawn of $_JOB_MEMBER failed; job $id is not taken, and job-send $id sends it again"
-    fi
+    }
     info "$_GROUP_NAME: job $id sent to $_JOB_MEMBER by spawn."
     _job_send_address "$_JOB_MEMBER"
 }
@@ -22692,7 +22828,9 @@ _job_send_mail() {  # job dir, id
     fi
     _MAIL_SENT_ID=""
     _MAIL_JOB_ID="$2"
+    _group_step begun mail
     CLAUDE_SESSION_NAME="$_GROUP_NAME" _mail_send "$_JOB_MEMBER" --kind task "$body"
+    _group_step "done" mail "$_MAIL_SENT_ID"
     _MAIL_JOB_ID=""
     [ -n "$_MAIL_SENT_ID" ] || error "cs -group job-send: the mail to $_JOB_MEMBER named no id; job $2 is not sent"
     cs_append_inside "$1/sent" printf '%s\t%s\t%s\n' "$(date +%s)" mail "$_MAIL_SENT_ID" \
@@ -22830,6 +22968,11 @@ _job_close_verb() {  # <id> --as done|failed|abandoned
         done | failed | abandoned) ;;
         *) error "$usage" ;;
     esac
+    if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        _job_id_ok "$id" || error "cs -group job-close: $_GROUP_NAME has no job $id"
+        _group_submit job-close "$id" "$asked"
+        return
+    fi
     _job_id_ok "$id" && _job_record "$_GROUP_DIR" "$id" \
         || error "cs -group job-close: $_GROUP_NAME has no job $id"
     _job_close "$_GROUP_NAME" "$id" "$asked"
@@ -23207,7 +23350,7 @@ _request_codec() {
     "${runner[@]}" -Mstrict -Mwarnings -MJSON::PP -MDigest::SHA -MFcntl=:DEFAULT,:mode -MCwd=realpath -MFile::Temp=tempfile -MEncode=decode,encode,FB_CROAK -e '
         my ($mode,$slot,$top,$launch,$gen,$seq,$action,@args)=@ARGV;
         my $limit=1048576;
-        my $json=JSON::PP->new->utf8->canonical->max_depth(5);
+        my $json=JSON::PP->new->utf8->canonical->allow_nonref->max_depth(5);
         # Do not let an earlier syscall errno become the validation exit.
         sub reject { print STDERR $_[0]; exit 255 }
         sub bounded {
@@ -23314,6 +23457,37 @@ _request_codec() {
         die "invalid slot\n" unless $mode =~ /\A(?:cleanup|verify|progress)\z/ || (-d $slot && realpath($slot) eq $slot);
         my $dest="$slot/$id";
         my %r=(version=>1,launch=>$launch,generation=>$gen,sequence=>0+$seq,action=>$action);
+        delete $r{generation} if $action eq "group";
+        # Both directions use the same schema. The caller supplies the launch
+        # and sequence, so a canonical comparison also binds the slot name.
+        sub group_fields {
+            my ($verb,$f)=@_;
+            my %schema=(
+                "job-new"=>[qw(member mode writes self fenced brief)],
+                spawn=>[qw(name tasks brief)], "job-send"=>["id"], "job-close"=>[qw(id as)], add=>[qw(member consent)],
+                open=>["member"], rm=>["member"], list=>[], "mail-read"=>[], msg=>[qw(to kind reply body)]
+            );
+            my $bad="invalid group request\n";
+            die $bad unless defined $verb && !ref($verb) && $schema{$verb} &&
+                ref($f) eq "HASH" && keys(%$f)==@{$schema{$verb}};
+            my $string=sub { defined $_[0] && !ref($_[0]) &&
+                $json->encode($_[0]) =~ /^"/ && $_[0] !~ /\0/ };
+            for my $k (@{$schema{$verb}}) {
+                my $v=$f->{$k};
+                if ($k eq "writes" || $k eq "tasks") {
+                    die $bad unless ref($v) eq "ARRAY" && !grep { !$string->($_) } @$v;
+                } elsif ($k eq "self" || $k eq "fenced") {
+                    die $bad unless JSON::PP::is_bool($v);
+                } else {
+                    die $bad unless $string->($v);
+                    die $bad if $k eq "consent" && $v ne "no";
+                    die $bad if $k eq "body" && length(encode("UTF-8",$v))>8192;
+                    die $bad if $k eq "brief" && length(encode("UTF-8",$v))>65536;
+                }
+            }
+            die $bad if $verb eq "msg" && !length($f->{to}) && !length($f->{reply});
+            @r{qw(verb fields)}=($verb,$f);
+        }
         sub snapshot {
             my ($ref,$oid,$verb)=@_;
             die "invalid snapshot identity\n" unless
@@ -23684,49 +23858,104 @@ _request_codec() {
             my $op="$journal/$id";
             {
                 my $in=eval { $json->decode($bytes) };
-                reject("invalid request JSON\n") unless ref($in) eq "HASH";
-                reject("foreign request\n") unless $in->{job} eq $job;
-                if ($in->{action} eq "recover") {
+                if ($action eq "group") {
+                    die "invalid request JSON\n" unless ref($in) eq "HASH";
+                    die "unsupported action ".$json->encode($in->{action})."\n"
+                        unless ($in->{action} // "") eq "group";
+                    group_fields(@$in{qw(verb fields)});
+                    die "invalid group request\n" unless $json->encode(\%r) eq $bytes;
+                } elsif (ref($in) ne "HASH") {
+                    reject("invalid request JSON\n");
+                } elsif (($in->{action} // "") !~ /\A(?:commit|recover|report)\z/) {
+                    die "unsupported action ".$json->encode($in->{action})."\n";
+                } elsif (($in->{job} // "") ne $job) {
+                    reject("foreign request\n");
+                } elsif (($in->{action} // "") eq "report") {
+                    @r{qw(action job message)}=("report",$job,$in->{message});
+                    die "invalid report\n" unless defined $r{message} && !ref($r{message}) &&
+                        $json->encode($r{message}) =~ /^"/ && length($r{message}) &&
+                        $r{message} !~ /\0/ && length(encode("UTF-8",$r{message})) <= 2048 &&
+                        $json->encode(\%r) eq $bytes;
+                } elsif (($in->{action} // "") eq "recover") {
                     @r{qw(action job ref oid verb digest)}=@$in{qw(action job ref oid verb digest)};
                     snapshot(@r{qw(ref oid verb)});
                     die "invalid recovery\n" unless $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
                 } else {
-                $r{action}="commit";
-                for my $field (qw(paths leave dirty)) {
-                    my $list=$in->{$field};
-                    die "bad list\n" unless ref($list) eq "ARRAY";
-                    for (@$list) {
-                        die "bad path\n" if ref || !defined || m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+                    $r{action}="commit";
+                    for my $field (qw(paths leave dirty)) {
+                        my $list=$in->{$field};
+                        die "bad list\n" unless ref($list) eq "ARRAY";
+                        for (@$list) {
+                            die "bad path\n" if ref || !defined || m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+                        }
+                        $r{$field}=$list;
                     }
-                    $r{$field}=$list;
-                }
-                for my $field (qw(shared head)) {
-                    die "bad decision\n" unless JSON::PP::is_bool($in->{$field});
-                    $r{$field}=$in->{$field};
-                }
-                $r{job}=$job;
-                $r{message}=$in->{message};
-                $r{digest}=$in->{digest};
-                reject("invalid envelope\n") unless defined $r{message} && !ref($r{message}) &&
-                    $r{message} !~ /\0/ && (length($r{message}) || $r{head}) &&
-                    $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
+                    for my $field (qw(shared head)) {
+                        die "bad decision\n" unless JSON::PP::is_bool($in->{$field});
+                        $r{$field}=$in->{$field};
+                    }
+                    $r{job}=$job;
+                    $r{message}=$in->{message};
+                    $r{digest}=$in->{digest};
+                    reject("invalid envelope\n") unless defined $r{message} && !ref($r{message}) &&
+                        $r{message} !~ /\0/ && (length($r{message}) || $r{head}) &&
+                        $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
                 }
                 mkdir($op,0700) or -d $op && !-l $op or die;
-                my ($fh,$stage)=tempfile(".accept.XXXXXXXX",DIR=>$op,UNLINK=>1);
-                print {$fh} $bytes or die;
-                close $fh or die;
                 open my $owner,"<",$op or die;
-                flock($owner,2) or die;
+                if ($action eq "group") { flock($owner,6) or reject("pending\n") }
+                else { flock($owner,2) or die }
                 if (-e "$op/request") {
                     reject("conflicting duplicate\n") unless bounded(regular("$op/request")) eq $bytes;
                 } else {
+                    my ($fh,$stage)=tempfile(".accept.XXXXXXXX",DIR=>$op,UNLINK=>1);
+                    print {$fh} $bytes or die;
+                    close $fh or die;
                     rename($stage,"$op/request") or die;
                 }
             }
             print "$id\n";
             exit;
         }
-        if ($action eq "recover") {
+        if ($action eq "group") {
+            my $verb=shift @args;
+            my %f;
+            if ($verb eq "spawn" && !length($args[0])) {
+                shift @args;
+                $f{brief}="";
+            } elsif ($verb eq "job-new" || $verb eq "spawn") {
+                my $file=shift @args;
+                open my $fh,"<",$file or die "cannot read brief\n";
+                my $buf="";
+                while (length($buf)<=65536) {
+                    my $n=sysread $fh,$buf,65537-length($buf),length($buf);
+                    die "cannot read brief\n" unless defined $n;
+                    last unless $n;
+                }
+                die "brief exceeds 65536 bytes\n" if length($buf)>65536;
+                $f{brief}=eval { decode("UTF-8",$buf,FB_CROAK) };
+                die "brief is not UTF-8\n" unless defined $f{brief};
+            }
+            @args=map { decode("UTF-8",$_,FB_CROAK) } @args;
+            if ($verb eq "job-new") {
+                @f{qw(member mode)}=splice(@args,0,2);
+                for (qw(self fenced)) {
+                    $f{$_}=shift(@args) eq "yes" ? JSON::PP::true : JSON::PP::false;
+                }
+                $f{writes}=\@args;
+            } elsif ($verb eq "spawn") {
+                $f{name}=shift @args;
+                $f{tasks}=\@args;
+            } elsif ($verb eq "job-close") { @f{qw(id as)}=@args }
+            elsif ($verb eq "job-send") { $f{id}=$args[0] }
+            elsif ($verb eq "add") { @f{qw(member consent)}=@args }
+            elsif ($verb eq "rm" || $verb eq "open") { $f{member}=$args[0] }
+            elsif ($verb eq "msg") { @f{qw(to kind reply body)}=@args }
+            group_fields($verb,\%f);
+        } elsif ($action eq "report") {
+            die "invalid report arguments\n" unless @args==2 && length($args[1]) && length($args[1]) <= 2048;
+            @r{qw(job message)}=map { decode("UTF-8",$_,FB_CROAK) } @args;
+        } elsif ($action eq "recover") {
             die "invalid recovery arguments\n" unless @args==6;
             @r{qw(job verb ref oid)}=@args;
             snapshot(@r{qw(ref oid verb)});
@@ -23885,6 +24114,16 @@ _request_cli() {
     slot="$CLAUDE_SESSION_DIR/.cs/local/job/requests"
     case "$1" in
         -commit-paths) shift; _request_submit "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" commit "$@" ;;
+        -msg)
+            local group job
+            IFS=$'\037' read -r group job <<< "$(_claim_names "$dir/claim")"
+            if [ "$#" != 5 ] || [ -z "$group" ] || [ "$2" != "$group" ] ||
+                { [ "$3" != -k ] && [ "$3" != --kind ]; } || [ "$4" != result ] ||
+                ! perl -MEncode=decode,FB_CROAK -e 'exit 1 unless length($ARGV[0]) && length($ARGV[0]) <= 2048; decode("UTF-8",$ARGV[0],FB_CROAK)' -- "$5" 2>/dev/null; then
+                _request_error -msg "use cs -msg $group -k result \"<text>\" (1 to 2048 bytes)"
+                return 1
+            fi
+            _request_submit "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" report "$group/$job" "$5" ;;
         -recover)
             [ "$#" = 4 ] || { _request_error "$id" "recovery needs action, ref and object ID"; return 1; }
             local group job
@@ -23917,15 +24156,21 @@ _request_cli() {
 
 # Receipt lookup after claim retirement needs no checkout, lock or startup.
 _request_lookup() {
-    local journal found="" root="$SESSIONS_ROOT/.checkouts/.operations"
-    [[ "$1" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
-    for journal in "$root"/*/requests; do
-        [ -f "$journal/$1/receipt" ] || continue
-        [ -z "$found" ] && _claim_listable "$journal" && _claim_listable "$journal/$1" &&
-            _claim_has "$journal/$1" receipt || return 1
+    local journal found="" root="$SESSIONS_ROOT/.checkouts/.operations" receipt
+    [[ "$1" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] ||
+        { _request_error "cs -request-status" "${1//[[:cntrl:]]/?} is not an operation id"; return 1; }
+    for journal in "$root"/*/requests "$SESSIONS_ROOT/.groups/requests"/*; do
+        [ -e "$journal/$1/receipt" ] || [ -L "$journal/$1/receipt" ] || continue
+        [ -z "$found" ] ||
+            { _request_error "cs -request-status" "multiple receipts for $1"; return 1; }
+        _claim_listable "$journal" && _claim_listable "$journal/$1" && _claim_has "$journal/$1" receipt ||
+            { _request_error "cs -request-status" "cannot verify receipt for $1"; return 1; }
         found="$journal"
     done
-    [ -n "$found" ] && _request_status "$found" "${1%.*}" "${1##*.}"
+    [ -n "$found" ] || { _request_error "cs -request-status" "no receipt for $1 yet"; return 1; }
+    receipt=$(_request_status "$found" "${1%.*}" "${1##*.}" 2>/dev/null) ||
+        { _request_error "cs -request-status" "cannot read receipt for $1"; return 1; }
+    printf '%s\n' "$receipt"
 }
 
 # A missing delivery copy is never authority to run the helper again.
@@ -24155,7 +24400,11 @@ _request_run() (
     local current
     current=$(_request_sequence "$journal" "$launch") || _request_abort "invalid journal sequence"
     [ "$seq" = "$current" ] || exit 0
-    if [ -f "$store/recovering" ]; then
+    local action=""
+    if [ -f "$_request_current/request" ]; then
+        action=$(jq -er .action "$_request_current/request") || _request_abort "invalid request"
+    fi
+    if [ "$action" != report ] && [ -f "$store/recovering" ]; then
         _request_replay_recovery "$store" || {
             [ "$(<"$store/recovering")" = "$id" ] || _request_abort "blocked by recovery $(cat "$store/recovering")"
         }
@@ -24173,7 +24422,10 @@ _request_run() (
             _request_codec retire "$slot" "$_request_top" "$launch" "$gen" "$seq" ack || _request_abort "invalid acknowledgement or slot cleanup failed"
         exit 0
     fi
-    active=$(_claim_active_operation "$key") || _request_abort "invalid active operation"
+    active=""
+    if [ "$action" != report ]; then
+        active=$(_claim_active_operation "$key") || _request_abort "invalid active operation"
+    fi
     if [ -n "$active" ] && [ -f "$active/request-id" ]; then
         _request_bind_active "$active" || _request_abort "cannot bind active operation"
     fi
@@ -24200,7 +24452,16 @@ _request_run() (
     fi
     printf '%s\0' "${_JOB_WRITES[@]}" > "$_request_current/grants" &&
         _claim_matches_take "$_request_claim" "$gen" "$group" "$job" "$member" "$_request_top" "$_request_current/grants" || _request_abort "claim or grants changed"
-    if [ "$(jq -er .action "$_request_current/request")" = recover ]; then
+    if [ "$action" = report ]; then
+        local text
+        IFS= read -r -d '' text < <(jq -j '.message, "\u0000"' "$_request_current/request") || _request_abort "invalid report"
+        # Delivery cannot be reconstructed from a mailbox the recipient may drain.
+        _request_begin "$_request_current" report || _request_abort "cannot record report intent"
+        CLAUDE_SESSION_NAME="$member" CLAUDE_SESSION_META_DIR="" _MAIL_JOB_ID="$job" \
+            _mail_send "$group" -k result "$text" >/dev/null || _request_abort "report delivery failed"
+        head=$(head -1 "${_request_claim%/*}/head") || head=-
+        _request_finish "$_request_current" 0 - "$head" "" || _request_abort "cannot publish receipt"
+    elif [ "$action" = recover ]; then
         [ -z "$(_claim_active_operation "$key")" ] || _request_abort "active operation prevents recovery"
         _request_restore "$SESSIONS_ROOT/$member" 2>"$_request_current/err" || rc=1
     elif _request_codec prepare "$slot" "$_request_top" "$launch" "$gen" "$seq" commit "$_request_current" 2>"$_request_current/err"; then
@@ -24324,6 +24585,342 @@ _request_restore() {
     git --git-dir="$_request_top/.git" --work-tree="$_request_top" update-ref -d "$shadow" "$oid" 9>&- &&
         _request_once "$op/recovered" "$oid $recorded_head"
 }
+
+_group_launch_matches() {
+    local file="$SESSIONS_ROOT/.groups/launch/$1/launch"
+    [[ "$2" =~ ^[0-9a-f]{32}$ ]] && [ -f "$file" ] && [ ! -L "$file" ] &&
+        printf '%s\n' "$2" | cmp -s - "$file"
+}
+
+_group_request_lock() {
+    _claim_listable "$1" && exec 8< "$1" || return 1
+    perl -e 'open my $d,"<&=8" or die; flock($d,6) or exit 1' ||
+        { echo pending >&2; return 1; }
+}
+
+_group_uncertain() {
+    echo "uncertain operation $1 requires review; type: !cs -group reconcile $1" >&2
+    return 1
+}
+
+# Serialize the scan and first intent across launches. Never wait for another
+# operation. Closing the subshell drops the journal lock before any verb runs.
+_group_request_intent() (
+    local other
+    exec 7< "$journal" || exit 1
+    perl -e 'open my $d,"<&=7" or die; flock($d,6) or exit 1' || { echo pending >&2; exit 1; }
+    for other in "$journal"/*; do
+        [ "$other" != "$dir" ] && [ -f "$other/intent" ] && [ ! -e "$other/receipt" ] || continue
+        _group_request_lock "$other" || exit 1
+        [ -e "$other/receipt" ] || { _group_uncertain "${other##*/}"; exit 1; }
+    done
+    [ -f "$dir/intent" ] || _request_begin "$dir" "$intent"
+)
+
+_group_request_finish() {
+    local result
+    result=$(jq -cn --arg id "${1##*/}" --argjson rc "$2" --arg job "$3" \
+        --rawfile out <(head -c 8192 "$1/out") --rawfile err <(head -c 2048 "$1/err") '
+        {operation:$id,state:"completed",exit:$rc,head:"-",diagnostic:$err,output:$out}
+        + (if $job=="" then {} else {job:$job} end)') || return 1
+    _request_once "$1/receipt" "$result"
+}
+
+# Only the trusted verb subprocess records effects. A partial write must
+# leave the operation for review rather than authorize another attempt.
+_group_step() {
+    [ -n "${_GROUP_STEPS:-}" ] || return 0
+    printf '%s %s%s\n' "$1" "$2" "${3:+ $3}" >> "$_GROUP_STEPS" ||
+        error "cannot record $1 $2 in $_GROUP_STEPS"
+}
+
+# Publish the diagnostic before the failure marker so replay can use it
+# even if the runner stops before writing the receipt.
+_group_tmux_failure() {
+    [ -n "${_GROUP_STEPS:-}" ] || error "$2"
+    printf "${RED}Error: %s${NC}\n" "$2" >&2 || exit 1
+    [ "$3" -lt 128 ] || exit "$3"
+    _group_step failed "$1"
+    exit 1
+}
+
+# Each of these verbs performs one recorded effect. A begun line by
+# itself, or a torn completion, cannot authorize a receipt or a retry.
+_group_step_complete() {
+    local record="$2" detail="${2##* }"
+    case "$1:$record" in
+        job-send:$'begun mail\ndone mail '"$detail")
+            [[ "$detail" =~ ^[0-9]+-[0-9]+-[0-9]+$ ]] ;;
+        open:$'begun pane\ndone pane'|open:$'begun pane\nfailed pane') return 0 ;;
+        job-send:$'begun window\nfailed window'|spawn:$'begun window\nfailed window') return 0 ;;
+        job-send:$'begun window\ndone window '"$detail"|spawn:$'begun window\ndone window '"$detail")
+            [ -n "$detail" ] ;;
+        *) return 1 ;;
+    esac
+}
+
+_group_request_execute() (
+    exec 8<&-
+    local _GROUP_STEPS="$dir/steps"
+    local member
+    case "$verb" in
+        job-new)
+            local -a argv=()
+            local arg
+            if [ -n "$replay" ] && [ -d "$jobdir" ]; then
+                printf '%s\n' "$job"
+                exit 0
+            fi
+            jq -j '.fields | ("--member",.member,"--mode",.mode,
+                (.writes[] | "--write",.), (if .self then "--self" else empty end),
+                (if .fenced then "--fenced" else empty end)) | ., "\u0000"' "$dir/request" > "$dir/args" || exit 1
+            while IFS= read -r -d '' arg; do argv+=("$arg"); done < "$dir/args"
+            _GROUP_GIVEN_JOB="$job" run_group job-new "${argv[@]}" --brief "$dir/brief.md" ;;
+        spawn)
+            local name task
+            local -a spawn_args=()
+            name=$(jq -er .fields.name "$dir/request") || exit 1
+            cs_split_worktree_name "$name" || validate_session_name "$name"
+            spawn_args=("$name")
+            jq -j '.fields.tasks[] | ., "\u0000"' "$dir/request" > "$dir/args" || exit 1
+            while IFS= read -r -d '' task; do spawn_args+=(--task "$task"); done < "$dir/args"
+            jq -j .fields.brief "$dir/request" > "$dir/brief.md" || exit 1
+            [ ! -s "$dir/brief.md" ] || spawn_args+=(--brief "$dir/brief.md")
+            if [ -n "$replay" ]; then _spawn_take_back_seed "$name" "$intent" || exit 1; fi
+            _SPAWN_GIVEN_TOKEN="$intent" run_spawn "${spawn_args[@]}" ;;
+        job-send) run_group job-send "$job" ;;
+        job-close)
+            local outcome claims_rc=0
+            if [ -n "$replay" ] && _job_id_ok "$job" && _job_closed "$top/.cs/local/jobs/$job"; then
+                _claim_naming_job "$group" "$job" >/dev/null || claims_rc=$?
+                [ "$claims_rc" != 1 ] || exit 0
+            fi
+            outcome=$(jq -er .fields.as "$dir/request") || exit 1
+            run_group job-close "$job" --as "$outcome" ;;
+        open)
+            member=$(jq -er .fields.member "$dir/request") || exit 1
+            run_group open "$member" ;;
+        list) run_group list --porcelain ;;
+        add|rm)
+            member=$(jq -er .fields.member "$dir/request") || exit 1
+            _group_require_current
+            if [ "$verb" = add ]; then
+                if [ -n "$replay" ] && _group_has_member "$member"; then
+                    _group_added "$member" no
+                else
+                    _group_add "$member" --consent no
+                fi
+            elif [ -n "$replay" ] && ! _group_has_member "$member"; then
+                _group_removed "$member"
+            else
+                _group_rm "$member"
+            fi ;;
+        mail-read) _vet_current_session; _mail_read bounded ;;
+        msg)
+            local value
+            local -a mail_args=()
+            while IFS= read -r -d '' value; do mail_args+=("$value"); done \
+                < <(jq -j '.fields | (.to,.kind,.reply,.body) | .,"\u0000"' "$dir/request")
+            [ "${#mail_args[@]}" = 4 ] || exit 1
+            _vet_current_session
+            _MAIL_GROUP_LITERAL=yes _mail_send "${mail_args[@]}" ;;
+        *) exit 1 ;;
+    esac
+)
+
+_group_request_run() (
+    [ "$#" = 2 ] || { echo "Usage: cs -group-requests <group> <nonce>" >&2; exit 1; }
+    local group="$1" launch="$2" top slot journal seq id dir parent verb intent replay="" rc=0 job=""
+    validate_session_name "$group"
+    [[ "$launch" =~ ^[0-9a-f]{32}$ ]] ||
+        { _request_error "cs -group-requests" "$launch is not a launch nonce"; exit 1; }
+    journal="$SESSIONS_ROOT/.groups/requests/$group"
+    seq=$(_request_sequence "$journal" "$launch") || exit 1
+    id="$launch.$seq"
+    dir="$journal/$id"
+    _group_launch_matches "$group" "$launch" || { _request_error "$group request $id" "superseded launch"; exit 1; }
+    top=$(cd -P -- "$SESSIONS_ROOT/$group" && pwd -P) || exit 1
+    slot="$top/.cs/group-requests"
+    if [ "$seq" -gt 1 ]; then
+        _request_codec retire "$slot" "$top" "$launch" "" "$((seq-1))" group || exit 1
+    fi
+    [ -e "$slot/$id" ] || [ -L "$slot/$id" ] || [ -d "$dir" ] || exit 0
+    for parent in "$SESSIONS_ROOT/.groups" "$SESSIONS_ROOT/.groups/requests" "$journal"; do
+        [ -d "$parent" ] || mkdir -m 700 "$parent" || exit 1
+        _claim_listable "$parent" || exit 1
+    done
+    if [ -e "$slot/$id" ] || [ -L "$slot/$id" ]; then
+        _request_codec accept "$slot" "$top" "$launch" "" "$seq" group "$journal" >/dev/null || exit 1
+    fi
+    _group_request_lock "$dir" || exit 1
+    _group_launch_matches "$group" "$launch" || { _request_error "$group request $id" "superseded launch"; exit 1; }
+    [ "$(_request_sequence "$journal" "$launch")" = "$seq" ] || exit 0
+    if [ -e "$slot/$id.ack" ] || [ -L "$slot/$id.ack" ]; then
+        _request_codec check-ack "$slot" "$top" "$launch" "" "$seq" group "$journal" &&
+            _request_ack "$journal" "$launch" "$seq" &&
+            _request_codec retire "$slot" "$top" "$launch" "" "$seq" group || exit 1
+        exit 0
+    fi
+    if [ -f "$dir/receipt" ]; then _request_status "$journal" "$launch" "$seq"; exit; fi
+    verb=$(jq -er .verb "$dir/request") || exit 1
+    intent="$verb"
+    if [ -f "$dir/intent" ]; then
+        replay=yes
+        [ "$verb" != msg ] || { _group_uncertain "$id"; exit 1; }
+    fi
+    local jobdir state
+    if [ "$verb" = job-new ]; then
+        if [ -n "$replay" ]; then job=$(cat "$dir/intent") || exit 1
+        else job="$(date +%s)-$$-$RANDOM"; fi
+        _job_id_ok "$job" || exit 1
+        intent="$job"
+        jobdir="$SESSIONS_ROOT/$group/.cs/local/jobs/$job"
+        jq -j .fields.brief "$dir/request" > "$dir/brief.md" || exit 1
+        if [ -n "$replay" ] && { [ -e "$jobdir" ] || [ -L "$jobdir" ]; }; then
+            state=$(jq -r 'if .fields.self then "taken" else "new" end' "$dir/request")
+            _claim_listable "$jobdir" && _claim_has "$jobdir" brief.md &&
+                cmp -s "$dir/brief.md" "$jobdir/brief.md" &&
+                [ "$(_job_state "$SESSIONS_ROOT/$group" "$job")" = "$state" ] ||
+                { _group_uncertain "$id"; exit 1; }
+        fi
+    elif [ "$verb" = spawn ]; then
+        if [ -n "$replay" ]; then intent=$(cat "$dir/intent") || exit 1
+        else intent=$(_spawn_new_token) || exit 1; fi
+        [[ "$intent" =~ ^[0-9a-f]{32}$ ]] || exit 1
+    elif [ "$verb" = job-close ] || [ "$verb" = job-send ]; then
+        job=$(jq -er .fields.id "$dir/request") || exit 1
+    fi
+    if [ -n "$replay" ] && [ -s "$dir/steps" ]; then
+        local steps detail sent
+        steps=$(cat "$dir/steps") && _group_step_complete "$verb" "$steps" ||
+            { _group_uncertain "$id"; exit 1; }
+        if [[ "$steps" = "begun mail"* ]]; then
+            _job_id_ok "$job" || exit 1
+            detail=${steps##* }
+            sent="$top/.cs/local/jobs/$job/sent"
+            if ! awk -F '\t' -v id="$detail" '$2=="mail" && $3==id {found=1} END {exit !found}' "$sent" 2>/dev/null; then
+                cs_append_inside "$sent" printf '%s\t%s\t%s\n' "$(date +%s)" mail "$detail" || exit 1
+            fi
+        fi
+        if [[ "$steps" = *$'\nfailed '* ]]; then rc=1; fi
+        _group_request_finish "$dir" "$rc" "$job" && _request_status "$journal" "$launch" "$seq"
+        exit
+    fi
+    _group_request_intent || exit 1
+    export CLAUDE_SESSION_NAME="$group" CLAUDE_SESSION_DIR="$top" CLAUDE_SESSION_META_DIR="$top/.cs"
+    # Reading moves the listed files to cur/. A second read would replace
+    # their listing with an empty inbox or newly arrived mail.
+    if [ "$verb" != mail-read ] || [ -z "$replay" ] || [ ! -s "$dir/out" ]; then
+        _group_request_execute > "$dir/out" 2> "$dir/err" || rc=$?
+    fi
+    [ "$rc" -lt 128 ] || exit "$rc"
+    if [ -s "$dir/steps" ] && ! _group_step_complete "$verb" "$(<"$dir/steps")"; then
+        _group_uncertain "$id"
+        exit 1
+    fi
+    _group_request_finish "$dir" "$rc" "$job" || exit 1
+    _request_status "$journal" "$launch" "$seq"
+)
+
+_group_request_handles() {
+    case "${1:-}" in
+        -spawn|-request-status|-request-resume|-request-ack) return 0 ;;
+        -group) case "${2:-}" in job-new|job-close|job-send|open|list|add|rm|reconcile) return 0 ;; esac ;;
+        -msg) case "${2:-}" in log|thread) return 1 ;; *) return 0 ;; esac ;;
+    esac
+    return 1
+}
+
+_group_request_sandboxed() {
+    local group="${CLAUDE_SESSION_NAME:-}"
+    ( validate_session_name "$group" ) >/dev/null 2>&1 &&
+        _group_launch_matches "$group" "$CS_GROUP_LAUNCH" || return 1
+    _group_probe_denied "$group"
+}
+
+_group_probe_denied() {
+    local probe="$SESSIONS_ROOT/.groups/launch/$1/.probe.$$"
+    [ -d "${probe%/*}" ] || return 1
+    if ( set -C; : > "$probe" ) 2>/dev/null; then
+        unlink "$probe" || exit 1
+        return 1
+    fi
+    return 0
+}
+
+_group_submit() {
+    local top="${slot%/.cs/group-requests}" id="$launch.$seq"
+    [ -d "$top/.cs" ] && [ ! -L "$top/.cs" ] || return 1
+    [ -d "$slot" ] || mkdir -m 700 "$slot" || return 1
+    _request_submit "$slot" "$top" "$launch" "" "$seq" group "$@" >/dev/null || return 1
+    printf 'request %s queued; its result comes back after this command\n' "$id"
+}
+
+_group_request_cli() {
+    local group="$CLAUDE_SESSION_NAME" launch="$CS_GROUP_LAUNCH" top slot journal seq id
+    local _GROUP_SUBMIT=yes
+    top=$(cd -P -- "$SESSIONS_ROOT/$group" && pwd -P) || return 1
+    slot="$top/.cs/group-requests"
+    journal="$SESSIONS_ROOT/.groups/requests/$group"
+    seq=$(_request_sequence "$journal" "$launch") || return 1
+    id="$launch.$seq"
+    case "$1" in
+        -spawn) shift; _group_require_current; run_spawn "$@" ;;
+        -group) shift; run_group "$@" ;;
+        -msg)
+            shift
+            local kind=text body="" reply_thread="" target="${1:-}"
+            case "$target" in
+                "") _group_submit mail-read; return ;;
+                --reply|-r) target="" ;;
+                *) validate_session_ref "$target"; shift ;;
+            esac
+            _mail_parse "$@"
+            case "$kind" in notify|task|text|result) ;; *) error "Unknown kind: $kind (notify|task|text|result)" ;; esac
+            [ -n "$body" ] || error "cs -msg needs a non-empty body"
+            local bytes
+            bytes=$(printf '%s' "$body" | wc -c | tr -d '[:space:]') || return 1
+            if [ "$bytes" -gt 8192 ]; then
+                _request_error "cs -msg" "the body is $bytes bytes; a sandboxed group sends at most 8192"
+                return 1
+            fi
+            _group_submit msg "$target" "$kind" "$reply_thread" "$body" ;;
+        -request-status)
+            if [ -f "$journal/$id/receipt" ]; then _request_status "$journal" "$launch" "$seq"
+            elif [ -f "$journal/$id/request" ]; then echo pending
+            elif [ -f "$slot/$id" ]; then echo submitted
+            elif [ -d "$journal/$id" ]; then _request_error "$id" "incomplete acceptance, missing request"
+            else echo idle; fi ;;
+        -request-ack)
+            [ "$#" = 2 ] && [ "$2" = "$id" ] ||
+                { _request_error "$id" "acknowledgement does not match ${2:-missing ID}"; return 1; }
+            [ -f "$journal/$id/receipt" ] || { _request_error "$id" "no receipt to acknowledge"; return 1; }
+            _request_codec ack "$slot" "$top" "$launch" "" "$seq" group "$journal" ;;
+        -request-resume)
+            [ -f "$slot/$id" ] || [ -f "$journal/$id/request" ] ||
+                { _request_error "$id" "no request to resume"; return 1; }
+            _request_codec resume "$slot" "$top" "$launch" "" "$seq" group ;;
+    esac
+}
+
+_group_reconcile() (
+    local op="${1:-}" label="cs -group reconcile" dir result
+    if [ -n "${_GROUP_SUBMIT:-}" ] || _group_probe_denied "$_GROUP_NAME"; then
+        _request_error "$_GROUP_NAME" "reconcile needs your approval; type: !cs -group reconcile $op"
+        exit 1
+    fi
+    dir="$SESSIONS_ROOT/.groups/requests/$_GROUP_NAME/$op"
+    [ "$#" = 1 ] && [[ "$op" =~ ^[0-9a-f]{32}\.[1-9][0-9]*$ ]] &&
+        _claim_listable "${dir%/*}" && _claim_listable "$dir" && _claim_has "$dir" intent ||
+        { _request_error "$label" "$_GROUP_NAME has no operation $op"; exit 1; }
+    _group_request_lock "$dir" 2>/dev/null ||
+        { _request_error "$label" "operation $op is running; nothing to reconcile"; exit 1; }
+    [ ! -e "$dir/receipt" ] ||
+        { _request_error "$label" "operation $op has a receipt; nothing to reconcile"; exit 1; }
+    result=$(jq -cn --arg op "$op" --arg found "$(<"$dir/intent")" \
+        '{operation:$op,state:"reviewed-uncertain",head:"-",reviewer:"user",found:$found}') || exit 1
+    _request_once "$dir/receipt" "$result" && printf '%s\n' "$result"
+)
 _queue_set_state() {  # atomic single-word write; "" removes the file
     local qdir="$1" val="$2"
     cs_mkdir_inside "$qdir"
@@ -32075,6 +32672,9 @@ create_session_gitignore() {
 # Per-actor local state (never shared)
 .cs/local/
 
+# A sandboxed group's requests (machine-local)
+.cs/group-requests/
+
 # The session's locks, by name as well as by *.lock: the rules
 # ensure_cs_gitignore_entries looks for
 .cs/session.lock
@@ -32156,6 +32756,7 @@ ensure_cs_gitignore_entries() {
     local entries
     entries=$(cat << 'ENTRIES'
 .cs/local/
+.cs/group-requests/
 .cs/private/
 .cs/archives/
 .cs/vault-mnt/
@@ -33361,21 +33962,54 @@ cmd_vet_session() {  # session directory
     ! notice=$(cs_files_tracked_notice "$1/.cs" "$1") || error "$notice"
 }
 
+_group_local_command() {
+    case "${1:-}" in
+        -h|-help|--help|-v|-version|--version|-whoami|-vet-session|-search|-conversations|-narrative) return 0 ;;
+        -secrets) return 1 ;;
+        -*) if _is_help_flag "${2:-}"; then return 0; fi ;;
+    esac
+    case "${1:-}" in
+        -group) [ "${2:-}" = jobs ] ;;
+        -msg) [ "${2:-}" = log ] || [ "${2:-}" = thread ] ;;
+        -queue) [ "${2:-}" = list ] || [ "${2:-}" = log ] ;;
+        -config) [ "${2:-}" = list ] || [ "${2:-}" = get ] ;;
+        *) return 1 ;;
+    esac
+}
+
 main() {
-    unset _request_current _request_lock
+    unset _request_current _request_lock _GROUP_GIVEN_JOB _GROUP_STEPS _GROUP_SUBMIT _MAIL_GROUP_LITERAL
     if [ "${1:-}" = -request-status ] && [ "$#" = 2 ]; then
         _request_lookup "$2"
         return
+    fi
+    if [ "${1:-}" = -group-requests ]; then
+        shift
+        _group_request_run "$@"
+        return
+    fi
+    if [ -n "${CS_FENCE_CLAIM:-}" ]; then
+        case "${1:-}" in
+            -msg|-commit-paths|-recover|-request-status|-request-ack|-request-resume) _request_cli "$@"; return ;;
+        esac
+    fi
+    if [ -n "${CS_GROUP_LAUNCH:-}" ] && ! _group_local_command "$@" && _group_request_sandboxed; then
+        if _group_request_handles "$@"; then
+            _group_request_cli "$@"
+            return
+        fi
+        local words="${1:-}"
+        case "$words" in
+            -group|-queue|-config) words="$words${2:+ $2}" ;;
+        esac
+        words=${words//[[:cntrl:]]/?}
+        printf "cs%s writes outside %s's sandbox; run it from a terminal\n" "${words:+ $words}" "$CLAUDE_SESSION_NAME" >&2
+        return 1
     fi
     if [ "${1:-}" = -commit-requests ]; then
         shift
         _request_run "$@"
         return
-    fi
-    if [ -n "${CS_FENCE_CLAIM:-}" ]; then
-        case "${1:-}" in
-            -commit-paths|-recover|-request-status|-request-ack|-request-resume) _request_cli "$@"; return ;;
-        esac
     fi
     # This launch's arguments as given, for the relaunch an accepted update
     # ends with: the arms below shift them away as they read them.

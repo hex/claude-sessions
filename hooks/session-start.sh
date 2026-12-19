@@ -299,7 +299,7 @@ _crash_commands() {
     local git_cmd scope discard check why="" note="" restore paths_check shared="$_cs_shared"
     if [ -n "${CS_FENCE_TOP:-}" ]; then
         CRASH_CONTEXT="$CRASH_HEAD
-Fenced snapshot $SNAPSHOT retained for review. Queue the approved action through the trusted recovery runner.
+Fenced snapshot $SNAPSHOT. The restore command below runs through the trusted recovery runner. Only the person reviewing the job may use the discard command.
 cs -recover restore $CRASH_REF $SNAPSHOT
 cs -recover discard $CRASH_REF $SNAPSHOT"
         return 0
@@ -456,9 +456,14 @@ if git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
             # snapshot once it is two weeks old (gc.pruneExpire), and counts
             # the reflog entry until it ages out: about 30 days by default,
             # longer when gc.reflogExpire is set.
+            # A fenced job uses its own runner even if a run marker remains.
             CRASH_REF="$SHADOW_REF"
+            CRASH_ACTION="awaiting user decision"
             CRASH_ASK="IMPORTANT: Before starting any other work, ask the user (use AskUserQuestion) whether to restore or discard these changes."
-            if [ -n "$RUN_GOING" ]; then
+            if [ -n "${CS_FENCE_TOP:-}" ]; then
+                CRASH_ACTION="worker is restoring through the recovery runner"
+                CRASH_ASK="IMPORTANT: Nobody answers questions in this job's window. Before any other work, run the restore command below. The trusted recovery runner refuses unsafe restores. Wait for its result after the command returns. In your result report to the group, say what was restored or why the runner refused. If the runner refuses or the outcome is uncertain, leave the snapshot for a person to review. Do not discard it or run cs -commit-paths --accept-head."
+            elif [ -n "$RUN_GOING" ]; then
                 CRASH_ASK="IMPORTANT: nobody can answer in this unattended run whether to restore or discard these changes, so do neither: write them, with the commands below, to $RUN_PARKED, then go on with the work."
                 _crash_commit=$SNAPSHOT
                 if [ -n "$_crash_commit" ] && git -C "$SESSION_DIR" update-ref --create-reflog "refs/worktree/cs/parked/$_crash_commit" "$_crash_commit" 2>/dev/null; then
@@ -477,7 +482,7 @@ ${CRASH_DIFF}
 ${CRASH_ASK}"
             _crash_commands
             cs_append_inside "$SESSION_LOG" \
-                echo "[$(date '+%Y-%m-%d %H:%M:%S')] Crash recovery: found ${CRASH_FILE_COUNT} unsaved file(s), awaiting user decision" || true
+                echo "[$(date '+%Y-%m-%d %H:%M:%S')] Crash recovery: found ${CRASH_FILE_COUNT} unsaved file(s), $CRASH_ACTION" || true
         else
             # No actual changes — just clean up the orphaned ref
             [ -n "${CS_FENCE_TOP:-}" ] || git -C "$SESSION_DIR" update-ref -d "$SHADOW_REF" "$SNAPSHOT" 2>/dev/null || true
@@ -546,8 +551,10 @@ CONTEXT_DAY=${CONTEXT_LOADED%% *}
 # A feature session has two addresses (cs_claude_name): named here so the
 # model never hands a peer the spelling SendMessage refuses.
 NAME_NOTE=""
-[[ "$CLAUDE_SESSION_NAME" != *@* ]] || NAME_NOTE="
+if [[ "$CLAUDE_SESSION_NAME" == *@* ]] && [ -z "${CS_FENCE_TOP:-}" ]; then
+    NAME_NOTE="
 Claude Code's own tools (ListAgents, SendMessage) know this session as ${CLAUDE_SESSION_NAME//@/+}; cs (cs -msg, cs -rm, the directory) takes $CLAUDE_SESSION_NAME."
+fi
 CONTEXT=$(cat << EOF
 You are working in a managed Claude Code session: $CLAUDE_SESSION_NAME$NAME_NOTE
 Context loaded: $CONTEXT_LOADED ($(date -u +%Y-%m-%dT%H:%M:%SZ))
@@ -974,11 +981,13 @@ $(printf '%s' "$DYNAMIC" | env LC_ALL=C tr -d '\000-\010\013-\037\177')"
 fi
 
 # List other sessions only when someone can answer the question.
+# A fenced worker gets none: its guard denies AskUserQuestion, and its fence
+# denies the sibling's .cs that the cs -msg it names writes to.
 # A going unattended run gets none: the block asks the user whether to hand
 # a request over, and a run may not send the cs -msg it names.
 SESSIONS_ROOT="${CS_SESSIONS_ROOT:-$HOME/.claude-sessions}"
 if [ "$IS_LEAD" = 1 ] && [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ] \
-    && [ "${CS_OTHER_SESSIONS_DISABLE:-}" != 1 ]; then
+    && [ -z "${CS_FENCE_TOP:-}" ] && [ "${CS_OTHER_SESSIONS_DISABLE:-}" != 1 ]; then
     _NL=$'\n'
     # Take the newest log for each base. A session can have both log
     # layouts during migration. Sessions without a log follow in name order.

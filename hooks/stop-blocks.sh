@@ -4037,7 +4037,7 @@ _stop_questions() {
             exit($pause ? 1 : 0);
         ' "$LOCAL" "$state" "$SESSION_ID"
 }
-if _stop_questions; then
+if [ -z "${CS_FENCE_TOP:-}" ] && _stop_questions; then
     _stop_block "Your message asks the user for input in prose. Ask now with AskUserQuestion. Give 2 to 4 options with the recommended one first and allow free text through Other. Then continue."
 fi
 

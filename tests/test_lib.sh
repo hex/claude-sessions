@@ -1027,6 +1027,7 @@ create_test_session_with_git() {
 *.tmp
 *.bak
 .cs/local/
+.cs/group-requests/
 .cs/archives/
 .cs/.narrative-reminder-cooldown
 .claude/settings.local.json

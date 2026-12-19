@@ -22,6 +22,21 @@ reaches the user, not you.
 Run every command below in this session. `cs -group` reads the group's
 name from the session it runs in.
 
+In the sandbox, receipt commands run directly. The sandbox refuses
+`cs <group> --panes` and `cs <member> --resume`. Run those from a terminal.
+For `--consent yes`, relay the following line word for word.
+`<group>: add needs your approval; type: !cs -group add <member> --consent yes`
+The user types the `!cs` command it gives.
+Every other cs command in this skill queues a request,
+including `cs -group list --porcelain`, and prints
+`request <operation> queued; its result comes back after this command`.
+The receipt arrives after the command. Its `job` field holds the job's id
+and its `output` field holds the command's output. If a sub-agent ran the
+command, the receipt went to that sub-agent. Read it with `cs -request-status`.
+Relay any refusal or uncertain operation to the user word for word.
+Acknowledge the receipt with `cs -request-ack <operation>` before the next
+queued command. When asked to relay what cs printed, use the receipt's `output`.
+
 ## /group add <member>
 
 1. Ask the user one question with AskUserQuestion, header "Consent":
@@ -32,7 +47,10 @@ name from the session it runs in.
    the answer is a convention the group keeps, not a lock: a session that
    ignores it can still write the file that holds it.
 2. Run `cs -group add <member> --consent no`, or `--consent yes` only
-   when the user picked "Yes".
+   when the user picked "Yes". If the sandbox asks for approval, relay
+   this line word for word.
+   `<group>: add needs your approval; type: !cs -group add <member> --consent yes`
+   The user types `!cs -group add <member> --consent yes` as shown.
 3. Relay what cs printed. When cs refuses, relay its message word for word:
    a member must be a base session that exists, has no vault, has no
    members of its own and is not this session. To change a member's answer,
@@ -62,7 +80,8 @@ a group with no pane in tmux, which cs says to open with
 
 ## /group list
 
-Run `cs -group list --porcelain`. Each line holds four fields separated by
+Run `cs -group list --porcelain`. In the sandbox, read the porcelain lines
+from the receipt's `output` field. Each line holds four fields separated by
 the unit separator (`\037`): the member, `yes` or `no` for its consent,
 `attached` or `not attached: <why>`, and its live state: `busy`,
 `waiting` or `idle` as Claude Code reports the member's claude, `running`
