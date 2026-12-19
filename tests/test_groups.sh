@@ -5133,6 +5133,14 @@ _group_skill_receipt() {
     done
 }
 
+test_group_skill_consent() {
+    local file="$SCRIPT_DIR/../skills/group/SKILL.md"
+    local line='<group>: add needs your approval; type: !cs -group add <member> --consent yes'
+    assert_eq 1 "$(sed '/^## /,$d' "$file" | grep -Fc "$line")" "sandbox approval line" &&
+        assert_eq 1 "$(sed -n '/^## \/group add /,/^## \/group remove /p' "$file" | grep -Fc "$line")" "add approval line"
+}
+run_test test_group_skill_consent
+
 test_group_skill_receipt() { _group_skill_receipt group; }
 test_job_skill_receipt() { _group_skill_receipt job; }
 run_test test_group_skill_receipt
