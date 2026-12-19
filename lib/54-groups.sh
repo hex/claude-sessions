@@ -499,7 +499,14 @@ _group_abandon_jobs() {  # name
         *) error "cs -rm: $(_group_link_only_why_open "$1")" ;;
     esac
     while IFS= read -r line; do
-        _job_close "$group" "${line%%$'\037'*}" abandoned
+        local id="${line%%$'\037'*}" pointer
+        if _job_record "$SESSIONS_ROOT/$group" "$id" && [ "$_JOB_ROUTE" = unattended ]; then
+            pointer="$SESSIONS_ROOT/$_JOB_MEMBER@$_JOB_TASK/.cs/local/spawned-by"
+            if [ -f "$pointer" ] && [ ! -L "$pointer" ] && [ "$(cat "$pointer")" = "$group" ]; then
+                cs_write_atomic "$pointer" printf '%s\n' "$_JOB_MEMBER" || error "cs -rm: cannot redirect $pointer"
+            fi
+        fi
+        _job_close "$group" "$id" abandoned
     done <<< "$jobs"
 }
 

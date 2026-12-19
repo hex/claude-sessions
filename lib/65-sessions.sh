@@ -589,6 +589,19 @@ remove_session() {
 _refuse_claimed_member() {  # name
     local dir="$SESSIONS_ROOT/$1" named rc=0 group job
     [ -e "$dir" ] || return 0
+    # Unattended jobs reserve no checkout. Check their open records too.
+    local owner record
+    for owner in "$SESSIONS_ROOT"/*; do
+        [ -d "$owner/.cs/local/jobs" ] || continue
+        group="${owner##*/}"
+        for record in "$owner/.cs/local/jobs"/*; do
+            [ -d "$record" ] && ! _job_closed "$record" || continue
+            job="${record##*/}"
+            _job_record "$owner" "$job" && [ "$_JOB_ROUTE" = unattended ] || continue
+            [ "$SESSIONS_ROOT/$_JOB_MEMBER" -ef "$dir" ] || continue
+            error "cs -rm: unattended job $group/$job is open for $1; close it with /job close $job in $group, then remove $1"
+        done
+    done
     named=$(_claims_naming_member "$dir") || rc=$?
     [ "$rc" = 0 ] \
         || error "cs -rm: cs cannot read the claims ($named), so it cannot tell whether a job holds $1's checkout; nothing was removed"
