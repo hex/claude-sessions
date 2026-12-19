@@ -5403,4 +5403,16 @@ run_test test_run_job_send_approval
 run_test test_run_job_send
 run_test test_run_job_spawn_invariant
 
+test_run_job_skills() (
+    local skill token
+    for skill in group job; do
+        for token in 'cs -group job-new --unattended --member <m> --task <t> --brief <f>' \
+            '!cs -group add <m> --consent yes --unattended yes' '!cs -group job-send <id>' \
+            'done-unverified' 'parked' 'taken' 'abandoned'; do
+            grep -Fq "$token" "$SCRIPT_DIR/../skills/$skill/SKILL.md" || { echo "  FAIL: /$skill missing $token"; return 1; }
+        done
+    done
+)
+run_test test_run_job_skills
+
 report_results
