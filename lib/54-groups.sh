@@ -523,13 +523,13 @@ _group_forget() {  # group
 # name later is spawned by no group on that word: the member lists are the
 # files at the sessions root that record, one file a group, the members
 # whose user said yes to it by name, and the list of their folders below is
-# the one place that names them. Each roster keeps the name, and shows the
-# member as not attached. Only a file that holds the line is rewritten,
-# under its group's roster.lock, which /group add and /group remove hold to
-# write it (no lock when the group has no folder for one). Called directly,
-# with no lock held: each folder or file cs cannot read, and each file it
-# cannot lock or rewrite, is named on a line of its own, and rc is 1 when
-# there was one.
+# the one this walk reads, so another member list is one more entry in it.
+# Each roster keeps the name, and shows the member as not attached. Only a
+# file that holds the line is rewritten, under its group's roster.lock,
+# which /group add and /group remove hold to write it (no lock when the
+# group has no folder for one). Called directly, with no lock held: each
+# folder or file cs cannot read, and each file it cannot lock or rewrite,
+# is named on a line of its own, and rc is 1 when there was one.
 _group_forget_member() {  # name
     local list dir file found lock lock_rc why rc=0 but="cs -rm removed $1, but"
     for list in consent consent-unattended; do

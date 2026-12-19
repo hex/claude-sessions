@@ -1729,8 +1729,8 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
 
 /// The member lists at the sessions root: each records, one file a group
 /// (`<list>/<group>`), the members whose user said yes to that group by
-/// name. The one place the picker names them, as `_group_forget_member`
-/// does for `cs -rm`.
+/// name. The one place the picker names them; `cs -rm` walks the list in
+/// `_group_forget_member`.
 const GROUP_MEMBER_LISTS: [&str; 2] = [".groups/consent", ".groups/consent-unattended"];
 
 /// Takes the line `name` out of every group's member lists
