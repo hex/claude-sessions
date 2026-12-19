@@ -310,9 +310,11 @@ do not run `git log ""..HEAD`, which errors.
 - Include a `**Full Changelog**` link: `https://github.com/hex/claude-sessions/compare/vPREVIOUS...vNEW`
 
 Before you ask, list every item that a ruling this cycle put into the release
-notes (a known issue, a limit or an accepted finding, from the freeze report,
-a triage file or one of the user's answers) and find its line in the draft and
-in `CHANGELOG.md`. Write each missing line first.
+notes, such as a known issue, a limit or an accepted finding. Look in the
+user's answers and in the review and triage notes the cycle wrote. Find each
+item's line in the draft and under `## Unreleased` in `CHANGELOG.md`, and
+write each missing line in both places first. Step 7 folds `## Unreleased`
+into the release section.
 
 Show the draft to the user via **AskUserQuestion** with options:
 - **Approve** - proceed with commit and release
