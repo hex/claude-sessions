@@ -83,7 +83,10 @@ _group_opens_panes() {  # name, flag (on, off or empty)
 # Opens <group> in a new window of the cs tmux session, and starts no claude
 # here. The refusals a pane would show and then lose are made first, on the
 # caller's terminal: a group that is live (a second window would meet its
-# lock in a pane nobody watches), then _spawn_precheck's. The window's first
+# lock in a pane nobody watches), then _spawn_precheck's. The precheck is
+# given the roster, so a member that runs in the group's checkout, as a
+# subfolder member does, refuses nothing there and gets its one line below
+# as any member already open does. The window's first
 # pane runs cs <group> again with CS_PANES_WINDOW=1, which opens the group
 # there instead of building another window; a person sits at it, so it asks
 # as any open does. Each member that is not open gets a pane split off it,
@@ -98,9 +101,9 @@ _group_open_window() {  # group
     pid=$(live_lock_pid "$SESSIONS_ROOT/$group/.cs")
     [ -z "$pid" ] \
         || error "Session $group is live (PID $pid); cs $group --panes opens only a group that is not live. Close it first."
-    _spawn_precheck "$group" "panes:$group" "cs $group --panes"
     members=$(_group_members "$SESSIONS_ROOT/$group") \
         || error "cs $group --panes: $group has no members; add one with /group add <member> in $group"
+    _spawn_precheck "$group" "panes:$group" "cs $group --panes" "" "$members"
     _cs_tmux_new_window "panes:$group" "$(_group_pane_prefix CS_PANES_WINDOW=1) $(_sq "$group")"
     wid="$_CS_TMUX_WID"
     # The roster is read on fd 3, so nothing the loop runs can read it away.
