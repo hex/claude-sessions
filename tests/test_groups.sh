@@ -3931,7 +3931,24 @@ test_a_mac_group_denies_the_git_folders_a_member_git_file_names() (
         "each member's .git file, its git folder and the common one are denied" || return 1
 )
 
+# An exported CDPATH whose entry holds a .git leaves a member's git folders
+# as they are: git names a plain checkout's common folder as the relative
+# .git, which cd would look up in CDPATH first.
+test_a_mac_group_denies_a_plain_checkout_members_own_git_under_a_cdpath() (
+    local R="$CS_SESSIONS_ROOT" out rc=0
+    _on_a_mac || return 1
+    create_test_session studio > /dev/null || return 1
+    create_test_session_with_git game > /dev/null || return 1
+    git init -q "$TEST_TMPDIR/elsewhere" || { echo "  FAIL: cannot make the repository elsewhere"; return 1; }
+    _in_group studio add game --consent no > /dev/null || return 1
+    out=$(CDPATH="$TEST_TMPDIR/elsewhere" "$CS_BIN" studio < /dev/null 2>&1) || rc=$?
+    assert_eq 0 "$rc" "the start succeeds: $out" || return 1
+    assert_eq "[\"$R/game/.git\"]" "$(jq -c '[.sandbox.filesystem.denyWrite[] | select(test("/[.]git$|/[.]git/"))]' "$R/.groups/launch/studio/settings.json")" \
+        "the member's own .git is denied, and no .git in the CDPATH entry" || return 1
+)
+
 run_test test_a_mac_group_denies_the_git_folders_a_member_git_file_names
+run_test test_a_mac_group_denies_a_plain_checkout_members_own_git_under_a_cdpath
 
 # A member's git folder or common folder that holds [, ], *, ? or a line
 # break refuses the start, as the sessions root does: its claude's sandbox
