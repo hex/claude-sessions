@@ -1468,19 +1468,29 @@ _claim_apply_completion() {  # store, operation ID
     printf '%s\n' "$2" | cmp -s - "$1/active" && rm -f -- "$1/active"
 }
 
-# A take or close can encounter another job's operation. Use the frozen
-# intent and claim so the advice still identifies the original checkout.
-_claim_operation_refusal() {  # operation folder, [no lock]
+# The advice for the fenced operation in <operation folder>, which cs cannot
+# settle by itself: review HEAD in its checkout, then --accept-head as its
+# job. The one builder of that sentence, for the refusal below and for
+# cs -checkouts. rc 1, printing nothing, when the folder names no fenced job.
+_claim_uncertain_advice() {  # operation folder, [no lock]
     local ref checkout owner reason id="${1##*/}"
     _claim_has "$1" intent && _claim_has "$1" claim \
         && ref=$(sed -n 3p "$1/intent") && _claim_ref_ok "$ref" \
         && [ "$ref" != "${ref#*/fenced/}" ] \
         && checkout=$(sed -n 's/^path: //p' "$1/claim") && [ -n "$checkout" ] \
-        || error "invalid fenced operation in $1"
+        || return 1
     owner="${ref#*/fenced/}"
     reason="fenced operation $id is uncertain in checkout $checkout"
     [ -z "${2:-}" ] || reason="cannot lock checkout $checkout for fenced operation $id"
-    error "$reason; review HEAD there before using cs -commit-paths --job ${owner%@*}/${owner#*@} --accept-head"
+    printf '%s; review HEAD there before using cs -commit-paths --job %s/%s --accept-head\n' "$reason" "${owner%@*}" "${owner#*@}"
+}
+
+# A take or close can encounter another job's operation. Use the frozen
+# intent and claim so the advice still identifies the original checkout.
+_claim_operation_refusal() {  # operation folder, [no lock]
+    local advice
+    advice=$(_claim_uncertain_advice "$@") || error "invalid fenced operation in $1"
+    error "$advice"
 }
 
 _claim_active_operation() {  # checkout key -> operation folder, empty if idle
@@ -1969,7 +1979,20 @@ _claim_check_incomplete() {  # member, [launch that reports failure itself]
     if [ ! -d "$SESSIONS_ROOT/${owner%@*}/.cs/local/jobs/${owner#*@}" ]; then
         error "fenced take of ${owner%@*}/${owner#*@} is stale (its job folder is gone); $(_claim_stale_recovery "$dir")"
     fi
-    error "fenced take of ${owner%@*}/${owner#*@} is incomplete. Do not retry or re-send. If the attempt has stopped and the job is not taken, run cs -group job-close ${owner#*@} --as abandoned in ${owner%@*}. This closes the job. Create it again with cs -group job-new."
+    error "$(_claim_incomplete_advice "${owner%@*}" "${owner#*@}")"
+}
+
+# What to do about job <group>/<job>'s fenced take that never finished: the
+# one builder of that sentence, for the refusal above and for cs -checkouts.
+_claim_incomplete_advice() {  # group, job
+    printf 'fenced take of %s/%s is incomplete. Do not retry or re-send. If the attempt has stopped and the job is not taken, run cs -group job-close %s --as abandoned in %s. This closes the job. Create it again with cs -group job-new.\n' \
+        "$1" "$2" "$2" "$1"
+}
+
+# What to do about the claim a closed job <group>/<job> still holds: the one
+# builder of that sentence, for _claim_token_detail and for cs -checkouts.
+_claim_closed_advice() {  # group, job
+    printf 'Job %s/%s is closed. Run cs -group job-close %s again in %s to release its claim.\n' "$1" "$2" "$2" "$1"
 }
 
 # Return 2 for a recognizable token without reliable identity evidence.
@@ -2001,8 +2024,7 @@ _claim_token_detail() {  # token path, diagnostics only
         && [ "$(_claim_generation "$dir")" = "$generation" ] \
         && [ "$(_claim_taken_field "$dir" generation)" = "$generation" ] \
         && [ "$(_claim_matching_token "$dir" "$generation")" = "$1" ]; then
-        printf 'Job %s/%s is closed. Run cs -group job-close %s again in %s to release its claim.\n' \
-            "${owner%@*}" "${owner#*@}" "${owner#*@}" "${owner%@*}" >&2
+        _claim_closed_advice "${owner%@*}" "${owner#*@}" >&2
         return 0
     fi
     printf 'Taker token %s points to %s (generation %s, member-id %s).\n' "$1" "$dir" "$generation" "$token_id" >&2

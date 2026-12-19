@@ -592,6 +592,24 @@ _doctor_check_worktrees() {
     done
 }
 
+# The rows cs -checkouts prints, under the sessions root and so outside any
+# session's checks, each with its next action (D1): a live claim, and an
+# operation the next take or commit replays, as INFO; every other row as a
+# WARN. Prints nothing when there are no rows.
+_doctor_check_checkouts() {
+    local rows row
+    rows=$(_checkout_status_rows)
+    [ -n "$rows" ] || return 0
+    echo ""
+    echo "  Checkouts: job claims, and the operations and requests cs has not settled"
+    while IFS= read -r row; do
+        case "${row%%$'\037'*}" in
+            claim | fenced | completing) _doctor_info "$(_checkout_status_line "$row")" ;;
+            *) _doctor_warn "$(_checkout_status_line "$row")" ;;
+        esac
+    done <<< "$rows"
+}
+
 _doctor_check_shadow_ref() {
     local dir="${CLAUDE_SESSION_DIR:-$PWD}"
     if ! git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
@@ -1404,6 +1422,7 @@ run_doctor() {
     _doctor_check_landing_asides
     _doctor_check_remote
     _doctor_check_config
+    _doctor_check_checkouts
     _doctor_check_hook_authority
 
     if [ -n "${CLAUDE_SESSION_META_DIR:-}" ] && [ -d "${CLAUDE_SESSION_META_DIR:-}" ]; then
