@@ -1012,19 +1012,27 @@ test_the_mirror_keeps_the_commands_meaning() {
         "$(_context_of "$out" | tail -n 1)" "Grep -i ignores it" || return 1
 }
 
-# Without rg the hooks add nothing and fail nothing.
+# Without rg the hooks add nothing and fail nothing. Their PATH holds every
+# other tool this machine's PATH does (_stage_path_without_rg), and the same
+# PATH with rg linked onto it finds the release_notes conversation, so the
+# silence comes from rg missing and not from another tool the hooks run.
 test_the_hooks_stand_down_without_rg() {
     require_tool rg || return $?
     _release_conversations || return 1
-    local bin="$TEST_TMPDIR/no-rg-bin" tool out
-    mkdir -p "$bin"
-    for tool in bash jq cat dirname sed awk tr sort paste head tail cut wc ls mkdir rm mv find stat date env; do
-        ln -s "$(command -v "$tool")" "$bin/$tool"
-    done
-    out=$(PATH="$bin" bash "$MIRROR" <<< "$(_tool_input Grep '{"pattern": "release_notes", "path": ".cs"}')") || return 1
+    local staged="$TEST_TMPDIR/path-no-rg" out
+    _stage_path_without_rg "$staged" || return 1
+    out=$(PATH="$staged/pm:$staged/bin" bash "$MIRROR" <<< "$(_tool_input Grep '{"pattern": "release_notes", "path": ".cs"}')") || return 1
     assert_eq "" "$out" "the mirror" || return 1
-    out=$(PATH="$bin" bash "$HOOK_ENTRY" prompt <<< "$(_prompt_input "Where did we put the release_notes folder?")") || return 1
+    out=$(PATH="$staged/pm:$staged/bin" bash "$HOOK_ENTRY" prompt <<< "$(_prompt_input "Where did we put the release_notes folder?")") || return 1
     assert_eq "" "$out" "the prompt hook" || return 1
+    ln -s "$(command -v rg)" "$staged/pm/rg"
+    out=$(PATH="$staged/pm:$staged/bin" bash "$HOOK_ENTRY" prompt <<< "$(_prompt_input "Where did we put the release_notes folder?")") || return 1
+    assert_eq "## Past conversations (auto-searched)
+${PROMPT_NOTE/release_notes, v2026.12.2, folder/release_notes, folder}
+conv-a 2026-11-02T10:00:01.000Z assistant: Under docs/, as v2026.12.2 did with its release_notes folder.
+conv-a 2026-11-02T10:00:00.000Z user: Where should the release_notes folder go?
+conv-a 2026-11-02T10:00:02.000Z user: And the folder for screenshots?" "$(_context_of "$out")" \
+        "the same PATH with rg linked onto it finds the release_notes conversation" || return 1
 }
 
 # The Stop hook brings the index up to date, the conversation that stopped
