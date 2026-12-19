@@ -1041,6 +1041,34 @@ test_the_stop_hook_refreshes_the_index() {
 conv-a 2026-11-02T10:00:00.000Z user: earlier: the heron nests" "$out" "both conversations indexed" || return 1
 }
 
+# A claude -p that the session's Bash tool runs from another folder inherits
+# the session's environment, so its Stop resolves to this session, while its
+# transcript lies in that folder's transcript folder, beside other projects'
+# conversations. That Stop indexes nothing; the session's own Stop after it
+# still adds its conversation. The other project's word is new on every run,
+# so an index left from an earlier run cannot answer for it.
+test_a_stop_from_another_folder_indexes_nothing() {
+    require_tool rg || return $?
+    local other="$CS_TRANSCRIPTS_DIR/other-project" word="quillon$RANDOM$RANDOM" out
+    mkdir -p "$other"
+    _prompt "2026-11-02T10:00:00.000Z" "the $word belongs to another project" > "$other/unrelated-conv.jsonl"
+    _prompt "2026-11-03T10:00:00.000Z" "a nested headless run" > "$other/nested-conv.jsonl"
+    _prompt "2026-11-01T10:00:00.000Z" "earlier: the heron nests" > "$TRANSCRIPTS/conv-a.jsonl"
+    _refresh || return 1
+    out=$(jq -cn --arg tp "$other/nested-conv.jsonl" '{hook_event_name: "Stop", session_id: "nested-conv", transcript_path: $tp}' \
+        | bash "$SCRIPT_DIR/../hooks/stop-notices.sh" 2>&1) || { echo "  FAIL: stop-notices failed: $out"; return 1; }
+    assert_eq "20261101100000000~conv-a.txt
+manifest" "$(ls "$INDEX")" "the other folder's Stop adds no conversation" || return 1
+    out=$(bash "$HOOK_ENTRY" block --dirs "$TRANSCRIPTS" "$INDEX" <<< "$(_prompt_input "Where is the $word now?")") || return 1
+    assert_eq "" "$out" "the prompt hook finds nothing of the other project" || return 1
+    _prompt "2026-11-04T10:00:00.000Z" "now: the heron flies" > "$TRANSCRIPTS/conv-now.jsonl"
+    out=$(jq -cn --arg tp "$TRANSCRIPTS/conv-now.jsonl" '{hook_event_name: "Stop", session_id: "conv-now", transcript_path: $tp}' \
+        | bash "$SCRIPT_DIR/../hooks/stop-notices.sh" 2>&1) || { echo "  FAIL: stop-notices failed: $out"; return 1; }
+    assert_eq "20261101100000000~conv-a.txt
+20261104100000000~conv-now.txt
+manifest" "$(ls "$INDEX")" "the session's own Stop adds its conversation" || return 1
+}
+
 # ============================================================================
 # Round two: rg's config, a half-done refresh, the lock, the deadline, ties
 # ============================================================================
@@ -1318,6 +1346,7 @@ run_test test_the_mirror_fires_only_on_the_sessions_notes
 run_test test_the_mirror_keeps_the_commands_meaning
 run_test test_the_hooks_stand_down_without_rg
 run_test test_the_stop_hook_refreshes_the_index
+run_test test_a_stop_from_another_folder_indexes_nothing
 run_test test_an_rg_config_file_changes_no_hit
 run_test test_a_half_done_refresh_is_repaired
 run_test test_a_search_during_another_refresh_says_so
