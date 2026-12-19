@@ -658,6 +658,13 @@ _job_state() {  # group dir, id
     local dir="$1/.cs/local/jobs/$2" claim rc=0
     ! _job_closed "$dir" || { printf 'closed\n'; return 0; }
     _job_record "$1" "$2" || return 1
+    if [ "$_JOB_ROUTE" = unattended ]; then
+        cs_run_state "$_JOB_MEMBER@$_JOB_TASK"
+        if [ -n "$CS_RUN_STATE" ]; then printf 'taken\n'
+        elif [ -s "$dir/sent" ]; then printf 'sent\n'
+        else printf 'new\n'; fi
+        return
+    fi
     claim=$(_claim_naming_job "${1##*/}" "$2") || rc=$?
     if [ "$rc" = 2 ]; then
         printf '%s\n' "$claim"
@@ -1293,6 +1300,10 @@ _job_close() (  # group, id, asked outcome
     _claim_guard_git
     trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
     _job_record "$gdir" "$id" || error "cs -group job-close: $group has no job $id"
+    if [ "$_JOB_ROUTE" = unattended ]; then
+        _job_run_close "$group" "$id" "$jobdir" "$asked"
+        return
+    fi
     # Serialize discovery with reservation. If there is no claim yet,
     # keep the mutex through outcome so no publisher can miss the close.
     local publication_lock="" generation="" ref="" peers fact pending=""
@@ -1565,3 +1576,58 @@ _job_close() (  # group, id, asked outcome
         done < "$tmp/outside"
     fi
 )
+
+# Read only the header written by _run_facts. A kept folder may be from
+# another use of this task name, so match its starting commit as well.
+_job_run_facts() {
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    awk -v name="$2" -v start="$3" '
+        NR==1 && $0 != "# Unattended run " name {exit 1}
+        NR==3 {result=$0}
+        NR==7 {
+            if (start != "" && $0 !~ (" Commits since " start ":$")) exit 1
+            if (result ~ /^Outcome: (done|parked), /) print result
+            exit
+        }' "$1"
+}
+
+_job_run_close() {  # group, id, jobdir, requested outcome
+    local name="$_JOB_MEMBER@$_JOB_TASK" result="$4" reason="" facts="" start kept copy
+    _cs_lock "$3/run.lock" 10 || error "cannot lock $1/$2"
+    ! _job_closed "$3" || error "cs -group job-close: job $1/$2 is closed already, as $(_job_outcome_of "$3")"
+    if [ "$result" = "done" ]; then
+        cs_run_state "$name"
+        case "$CS_RUN_STATE" in
+            running|verifying)
+                ! cs_session_running "$name" || error "cs -group job-close: $name is still running" ;;
+            done) ;;
+            parked)
+                facts=$(_job_run_facts "$SESSIONS_ROOT/.unattended/$name/facts.md" "$name" "") || facts=""
+                [[ "$facts" = "Outcome: parked, "* ]] || error "cs -group job-close: no matching run for $1/$2" ;;
+            *)
+                if [ -s "$3/sent" ] && [ ! -d "$SESSIONS_ROOT/.unattended/$name" ]; then
+                    start=$(awk -F '\t' '$2=="unattended" {s=$3} END {print s}' "$3/sent")
+                    kept="$SESSIONS_ROOT/$_JOB_MEMBER/.cs/local/unattended/$_JOB_TASK"
+                    if [[ "$start" =~ ^[0-9a-f]+$ ]]; then
+                        for copy in "$kept" "$kept"@[0-9]*; do
+                            facts=$(_job_run_facts "$copy/facts.md" "$name" "$start") || continue
+                            [ -z "$facts" ] || break
+                        done
+                    fi
+                fi
+                [ -n "$facts" ] || error "cs -group job-close: no matching run for $1/$2" ;;
+        esac
+        if [[ "$facts" = "Outcome: parked, "* ]]; then
+            result=failed
+            reason="reason: ${facts#Outcome: parked, }"
+            reason="${reason%.}"$'\n'
+        else
+            result=done-unverified
+            reason="reason: work on cs/$_JOB_TASK until /finish"$'\n'
+        fi
+    fi
+    cs_write_atomic "$3/outcome" printf 'outcome: %s\n%s' "$result" "$reason" ||
+        error "cs -group job-close: cannot write $3/outcome; job $1/$2 stays open"
+    _cs_unlock "$3/run.lock"
+    info "$1: job $2 closed as $result."
+}
