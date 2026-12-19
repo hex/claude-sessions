@@ -82,7 +82,10 @@ outcomes.
 Write the brief to a file of its own in this session's `.cs/local/`, the
 machine-local folder git ignores, inside this conversation's working
 folder. This command makes the file and prints its path:
-`mktemp "$CLAUDE_SESSION_DIR/.cs/local/feature-brief.XXXXXX"`. Each run
+`(cd -- "$CLAUDE_SESSION_DIR/.cs/local" && f=$(mktemp feature-brief.XXXXXX) && printf '%s\n' "$CLAUDE_SESSION_DIR/.cs/local/$f")`.
+mktemp runs from inside that folder and gets only the file's name: uutils
+mktemp refuses a template that is not UTF-8, and the session's path need
+not be. A subshell runs it, so the working folder stays put. Each run
 of the skill gets a name of its own, so a second feature started in this
 session never writes over the first one's brief. Keep that path, and write
 it out in each later command where `$brief` stands below: a shell variable

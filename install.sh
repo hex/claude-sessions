@@ -1772,8 +1772,8 @@ CS_PAYLOAD_SHA256=(
     "eaf2ade4ce76f74b8d6ab979f536007606e77308a0c33dfedf28d31befd1eaec  skills/prose-hygiene/SKILL.md"
     "f0aba9d05c5f895409b97c0647ba3593aa72dc02f1bc531cce702b26e743fbf7  skills/rotate/SKILL.md"
     "6c76a609a0f2500b88cd1db921a6458a8a714ad1e1cf0c12e1984bc828ef6513  skills/finish/SKILL.md"
-    "582cfc190e91481e329e224f8b0a5bb68cb07cd6c84055502c876302478d80a3  skills/feature/SKILL.md"
-    "013b16542601dae0f7c56a3e0bce99b8348c2a7a3bd1f10a28f67727e61eee5d  skills/unattended/SKILL.md"
+    "264d8b4032bdf68d46e27a91eb7eea99de6dba23c467f41b493910497c3139fd  skills/feature/SKILL.md"
+    "f9709294dc631f68b0cfef00fa20f347405c098c5070dbee8b95a574a4f749c4  skills/unattended/SKILL.md"
     "13234bb987bf8d4ec9f03b6773aca4d1556ea807a33d81908d00bfc600dbb30a  skills/group/SKILL.md"
     "5031e121cfc2363146ec136506467e5aca1b94c7be7cf841739b5da1397ffb62  skills/job/SKILL.md"
     "470bbdd41fe312195f002bd68ef833b299c0bc2eae8ccb9f6891bfaac07c58c9  skills/write-as-me/SKILL.md"
@@ -1783,7 +1783,7 @@ CS_PAYLOAD_SHA256=(
     "4dc82da7181c60dfe5358899b35cc70630091ce3f0e5777c026b8bae1cd95382  skills/finish/scripts/finish.sh"
     "ff91329324aa409b803d670114b155804b4c92fa9262d37ac2abf7a4fa22567b  skills/rotate/scripts/nudge.sh"
     "2fb75a9069d6e74efa48e4cae5e106b9540362d5cb92ac0ac6c8b956a0ea9b86  skills/rotate/scripts/handoff-cost.sh"
-    "1b5d803fc09b016c5f7222b17df5c4345a40193c5682498ceb7b3ad49c6fd929  skills/session-history/scripts/search.sh"
+    "69966c4af0cbac7b5466552da6c5cae12de50f81938a5752d8635d27c7128566  skills/session-history/scripts/search.sh"
     "99f5a7454138f61e1326996dd73ac1281733c8b577d61a58c0620d7d9c2ded59  skills/session-history/scripts/hook.sh"
     "66fb01c30208cd1c1f34d59ba69498a3a49f6524b2cd3356eac9b453bd96db4b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
@@ -1959,6 +1959,9 @@ _payload_mode() {  # repo-path
 # Put file $1 at $2 with mode $3 through a temp file in $2's own directory and
 # a rename, so $2 is always either the file it was or the whole new one, never
 # a partial copy: a dropped transfer or a full disk leaves the old file whole.
+# mktemp makes the temp file from inside that directory and sees only its
+# name, as cs_mktemp_in runs it: uutils mktemp refuses a template that is not
+# UTF-8, and the folder $2 sits in need not be.
 # A symlink at $2 (a dotfiles manager's, or one pointing at a checkout) is
 # the user's and is kept, named in a warning and listed at the end, unless
 # what it points at is content cs wrote (_cs_owns_file): only then is the
@@ -1990,7 +1993,8 @@ _place_file() {  # src, dest, mode
     fi
     dir=$(dirname "$dest")
     mkdir -p "$dir" || error "Could not create $dir"
-    tmp=$(mktemp "$dir/.cs-install.XXXXXX") || error "Could not create a temp file in $dir"
+    tmp=$(CDPATH='' cd -- "$dir" && mktemp .cs-install.XXXXXX) || error "Could not create a temp file in $dir"
+    tmp=$dir/$tmp
     if ! { cp "$1" "$tmp" && chmod "$3" "$tmp" && mv -f "$tmp" "$dest"; }; then
         rm -f "$tmp"
         error "Failed to install $dest"

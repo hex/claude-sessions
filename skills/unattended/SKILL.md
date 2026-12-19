@@ -268,7 +268,10 @@ that is, holds or lies inside the sessions root, the cs hooks folder or
 Write the draft to a file of its own in this session's `.cs/local/`, the
 machine-local folder git ignores, inside this conversation's working
 folder. This command makes the file and prints its path:
-`mktemp "$CLAUDE_SESSION_DIR/.cs/local/unattended-brief.XXXXXX"`. Each run
+`(cd -- "$CLAUDE_SESSION_DIR/.cs/local" && f=$(mktemp unattended-brief.XXXXXX) && printf '%s\n' "$CLAUDE_SESSION_DIR/.cs/local/$f")`.
+mktemp runs from inside that folder and gets only the file's name: uutils
+mktemp refuses a template that is not UTF-8, and the session's path need
+not be. A subshell runs it, so the working folder stays put. Each run
 of the skill gets a name of its own, so a second `/unattended` in this
 session never writes over the first one's draft. Keep that path, and write
 it out in each later command where `$brief` stands below: a shell variable

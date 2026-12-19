@@ -145,7 +145,12 @@ trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-work=$(mktemp -d "$index/.work.XXXXXX")
+# mktemp makes the folder from inside the index and sees only its name, as
+# cs_mktemp_in runs it: uutils mktemp refuses a template that is not UTF-8,
+# and the session's folder need not be. work stays empty until it can name
+# the whole path, since cleanup removes what it names.
+made=$(CDPATH='' cd -- "$index" && mktemp -d .work.XXXXXX)
+work=$index/$made
 
 # The budget is one deadline for the whole run, the same on both shells
 # (bash 3.2 has no clock finer than a second to measure what each step
