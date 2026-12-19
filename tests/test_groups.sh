@@ -115,8 +115,8 @@ test_opening_a_group_attaches_each_member_as_its_own_token() {
 }
 
 # Each start of a group writes .cs/local/group/deny.json whole: its deny
-# rules are Edit, Write and NotebookEdit under each attached member's .cs,
-# in four letter cases, rooted at / (the //abs form), and claude gets the
+# rules are Edit rules under each attached member's .cs, in four letter
+# cases, rooted at / (the //abs form), and claude gets the
 # file with --settings, two tokens after the --add-dir tokens and before
 # --name. A member left out gets no rule, and the next start rewrites the
 # file without it (architecture 5.1, 7.10; step 0).
@@ -135,12 +135,8 @@ test_a_group_start_denies_its_claude_each_members_records() {
     assert_eq "/color red" "$(_argv | tail -n 1)" "the launch prompt is last and unchanged" || return 1
     assert_eq "$(printf '%s\n' \
         "Edit(/$game/.cs/**)" "Edit(/$game/.cS/**)" "Edit(/$game/.Cs/**)" "Edit(/$game/.CS/**)" \
-        "Write(/$game/.cs/**)" "Write(/$game/.cS/**)" "Write(/$game/.Cs/**)" "Write(/$game/.CS/**)" \
-        "NotebookEdit(/$game/.cs/**)" "NotebookEdit(/$game/.cS/**)" "NotebookEdit(/$game/.Cs/**)" "NotebookEdit(/$game/.CS/**)" \
-        "Edit(/$backend/.cs/**)" "Edit(/$backend/.cS/**)" "Edit(/$backend/.Cs/**)" "Edit(/$backend/.CS/**)" \
-        "Write(/$backend/.cs/**)" "Write(/$backend/.cS/**)" "Write(/$backend/.Cs/**)" "Write(/$backend/.CS/**)" \
-        "NotebookEdit(/$backend/.cs/**)" "NotebookEdit(/$backend/.cS/**)" "NotebookEdit(/$backend/.Cs/**)" "NotebookEdit(/$backend/.CS/**)")" \
-        "$(jq -r '.permissions.deny[]' "$file")" "twelve rules per member, each path rooted at / by a leading //" || return 1
+        "Edit(/$backend/.cs/**)" "Edit(/$backend/.cS/**)" "Edit(/$backend/.Cs/**)" "Edit(/$backend/.CS/**)")" \
+        "$(jq -r '.permissions.deny[]' "$file")" "four rules per member, each path rooted at / by a leading //" || return 1
     case "$(sed -n 1p "$file" | cut -c1-1)$(jq -r '.permissions.deny[0]' "$file" | cut -c1-7)" in
         '{Edit(//') ;;
         *) echo "  FAIL: the rules are not in the //abs form: $(cat "$file")"; return 1 ;;
@@ -152,15 +148,13 @@ test_a_group_start_denies_its_claude_each_members_records() {
     assert_eq "$(printf '%s\n' "--add-dir=$game" --settings "$file" --name)" "$(_argv | sed -n 1,4p)" \
         "the member left out has no --add-dir, and --settings stays" || return 1
     assert_eq "$(printf '%s\n' \
-        "Edit(/$game/.cs/**)" "Edit(/$game/.cS/**)" "Edit(/$game/.Cs/**)" "Edit(/$game/.CS/**)" \
-        "Write(/$game/.cs/**)" "Write(/$game/.cS/**)" "Write(/$game/.Cs/**)" "Write(/$game/.CS/**)" \
-        "NotebookEdit(/$game/.cs/**)" "NotebookEdit(/$game/.cS/**)" "NotebookEdit(/$game/.Cs/**)" "NotebookEdit(/$game/.CS/**)")" \
+        "Edit(/$game/.cs/**)" "Edit(/$game/.cS/**)" "Edit(/$game/.Cs/**)" "Edit(/$game/.CS/**)")" \
         "$(jq -r '.permissions.deny[]' "$file")" "the next start rewrites the file whole, with no rule for the member left out" || return 1
 }
 
 # A sessions root reached through a link spells a member's folder two ways:
 # by the link and by the physical path. Each start denies both, the physical
-# folder's twelve rules first, and --add-dir keeps the physical folder
+# folder's four rules first, and --add-dir keeps the physical folder
 # (design 3.3, architecture 7.10).
 test_a_group_start_denies_both_spellings_of_a_member_behind_a_linked_root() {
     local real="$TEST_TMPDIR/sessions" link="$TEST_TMPDIR/root" file out
@@ -176,12 +170,8 @@ test_a_group_start_denies_both_spellings_of_a_member_behind_a_linked_root() {
         "the member is attached by its physical folder, then --settings and its file" || return 1
     assert_eq "$(printf '%s\n' \
         "Edit(/$real/game/.cs/**)" "Edit(/$real/game/.cS/**)" "Edit(/$real/game/.Cs/**)" "Edit(/$real/game/.CS/**)" \
-        "Write(/$real/game/.cs/**)" "Write(/$real/game/.cS/**)" "Write(/$real/game/.Cs/**)" "Write(/$real/game/.CS/**)" \
-        "NotebookEdit(/$real/game/.cs/**)" "NotebookEdit(/$real/game/.cS/**)" "NotebookEdit(/$real/game/.Cs/**)" "NotebookEdit(/$real/game/.CS/**)" \
-        "Edit(/$link/game/.cs/**)" "Edit(/$link/game/.cS/**)" "Edit(/$link/game/.Cs/**)" "Edit(/$link/game/.CS/**)" \
-        "Write(/$link/game/.cs/**)" "Write(/$link/game/.cS/**)" "Write(/$link/game/.Cs/**)" "Write(/$link/game/.CS/**)" \
-        "NotebookEdit(/$link/game/.cs/**)" "NotebookEdit(/$link/game/.cS/**)" "NotebookEdit(/$link/game/.Cs/**)" "NotebookEdit(/$link/game/.CS/**)")" \
-        "$(jq -r '.permissions.deny[]' "$file")" "twenty-four rules: the physical folder's twelve, then the linked root's twelve" || return 1
+        "Edit(/$link/game/.cs/**)" "Edit(/$link/game/.cS/**)" "Edit(/$link/game/.Cs/**)" "Edit(/$link/game/.CS/**)")" \
+        "$(jq -r '.permissions.deny[]' "$file")" "eight rules: the physical folder's four, then the linked root's four" || return 1
 }
 
 # A linked root whose path holds [, ], *, ? or a line break would make its
@@ -201,10 +191,8 @@ test_a_linked_root_that_reads_as_a_pattern_keeps_the_physical_rules() {
     assert_eq "$(printf '%s\n' "--add-dir=$real/game" --settings "$file" --name)" "$(_argv | sed -n 1,4p)" \
         "the member is still attached by its physical folder" || return 1
     assert_eq "$(printf '%s\n' \
-        "Edit(/$real/game/.cs/**)" "Edit(/$real/game/.cS/**)" "Edit(/$real/game/.Cs/**)" "Edit(/$real/game/.CS/**)" \
-        "Write(/$real/game/.cs/**)" "Write(/$real/game/.cS/**)" "Write(/$real/game/.Cs/**)" "Write(/$real/game/.CS/**)" \
-        "NotebookEdit(/$real/game/.cs/**)" "NotebookEdit(/$real/game/.cS/**)" "NotebookEdit(/$real/game/.Cs/**)" "NotebookEdit(/$real/game/.CS/**)")" \
-        "$(jq -r '.permissions.deny[]' "$file")" "the physical folder's twelve rules and no rule on the linked spelling" || return 1
+        "Edit(/$real/game/.cs/**)" "Edit(/$real/game/.cS/**)" "Edit(/$real/game/.Cs/**)" "Edit(/$real/game/.CS/**)")" \
+        "$(jq -r '.permissions.deny[]' "$file")" "the physical folder's four rules and no rule on the linked spelling" || return 1
 }
 
 # A member whose physical folder's path is not valid UTF-8 is left out,
@@ -255,10 +243,8 @@ test_a_linked_root_that_is_not_utf8_keeps_the_physical_rules() {
     assert_eq "$(printf '%s\n' "--add-dir=$real/game" --settings "$file" --name)" "$(_argv | sed -n 1,4p)" \
         "the member is still attached by its physical folder" || return 1
     assert_eq "$(printf '%s\n' \
-        "Edit(/$real/game/.cs/**)" "Edit(/$real/game/.cS/**)" "Edit(/$real/game/.Cs/**)" "Edit(/$real/game/.CS/**)" \
-        "Write(/$real/game/.cs/**)" "Write(/$real/game/.cS/**)" "Write(/$real/game/.Cs/**)" "Write(/$real/game/.CS/**)" \
-        "NotebookEdit(/$real/game/.cs/**)" "NotebookEdit(/$real/game/.cS/**)" "NotebookEdit(/$real/game/.Cs/**)" "NotebookEdit(/$real/game/.CS/**)")" \
-        "$(jq -r '.permissions.deny[]' "$file")" "the physical folder's twelve rules and no rule on the linked spelling" || return 1
+        "Edit(/$real/game/.cs/**)" "Edit(/$real/game/.cS/**)" "Edit(/$real/game/.Cs/**)" "Edit(/$real/game/.CS/**)")" \
+        "$(jq -r '.permissions.deny[]' "$file")" "the physical folder's four rules and no rule on the linked spelling" || return 1
 }
 
 # A resume that fails starts claude a second time in the same open; the
