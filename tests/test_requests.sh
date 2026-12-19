@@ -115,7 +115,8 @@ test_request_journal() (
 
 run_test test_request_journal
 
-_worker_fixture() {
+_worker_fixture() {  # group (studio when none is given)
+    local group="${1:-studio}"
     source "$SCRIPT_DIR/../lib/54-checkouts.sh"
     export HOME="$TEST_TMPDIR/home" CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
     export CLAUDE_SESSION_NAME=game CLAUDE_SESSION_DIR="$top" CS_FENCE_TOP="$top"
@@ -125,16 +126,16 @@ _worker_fixture() {
     export CS_REQUEST_LAUNCH=launch
     unset CS_REQUEST_NONCE CLAUDE_SESSION_META_DIR
     key=$(perl -e 'my @s=stat shift or die; print "$s[0]-$s[1]"' "$top") || return 1
-    dir="$CS_SESSIONS_ROOT/.checkouts/$key/fenced/studio@paint"
+    dir="$CS_SESSIONS_ROOT/.checkouts/$key/fenced/$group@paint"
     journal="$CS_SESSIONS_ROOT/.checkouts/.operations/$key/requests"
     export CS_FENCE_CLAIM="$dir/claim"
     slot="$top/.cs/local/job/requests"
     mkdir -p "$HOME" "$dir" "$slot" || return 1
-    mkdir -p "$top/.git" "$SESSIONS_ROOT/studio/.cs/local/jobs/paint" || return 1
+    mkdir -p "$top/.git" "$SESSIONS_ROOT/$group/.cs/local/jobs/paint" || return 1
     ln -s "$top" "$SESSIONS_ROOT/game" || return 1
-    printf 'member: game\nmode: write\nself: no\ncreated: 1\nfenced: yes\nwrite: item\n' > "$SESSIONS_ROOT/studio/.cs/local/jobs/paint/job"
+    printf 'member: game\nmode: write\nself: no\ncreated: 1\nfenced: yes\nwrite: item\n' > "$SESSIONS_ROOT/$group/.cs/local/jobs/paint/job"
     printf 'item\0' > "$TEST_TMPDIR/grants"
-    _claim_descriptor "$top" studio paint game "$CS_FENCE_GENERATION" "$TEST_TMPDIR/grants" > "$dir/claim" || return 1
+    _claim_descriptor "$top" "$group" paint game "$CS_FENCE_GENERATION" "$TEST_TMPDIR/grants" > "$dir/claim" || return 1
     echo abcdef > "$dir/../head"
     echo "$CS_FENCE_GENERATION" > "$dir/.generation"
     printf 'session: game\ngeneration: %s\nlaunch: launch\n' "$CS_FENCE_GENERATION" > "$dir/taken"
@@ -184,6 +185,23 @@ test_request_report() (
     jq -e '.state=="completed" and .exit==0 and .operation=="launch.1" and (has("commit")|not)' <<< "$out" >/dev/null || return 1
     assert_eq "$out" "$(_worker_run)" "repeat returns receipt" || return 1
     _check_report "paint: landed art"
+)
+
+# A group may be named log or thread, the words cs -msg reads mail with:
+# a fenced worker's report to it still queues for the runner.
+test_request_report_to_a_group_named_log_or_thread() (
+    local base="$TEST_TMPDIR" group out rc
+    for group in log thread; do
+        TEST_TMPDIR="$base/$group" top="$base/$group/tree"
+        mkdir -p "$top" && printf 'content' > "$top/item" || return 1
+        _worker_fixture "$group" || return 1
+        rc=0
+        out=$(CLAUDE_SESSION_META_DIR="$top/.cs" _report_cli "$group" -k result "paint: landed art" 2>&1) || rc=$?
+        assert_eq queued "$out" "a report to the group $group queues" || return 1
+        assert_eq 0 "$rc" "a report to the group $group exits 0" || return 1
+        assert_eq "report $group/paint paint: landed art" "$(jq -r '"\(.action) \(.job) \(.message)"' "$slot/launch.1")" \
+            "the slot holds the report to $group" || return 1
+    done
 )
 
 test_request_report_interrupt() (
@@ -261,6 +279,7 @@ test_request_worker_reads_its_mail() (
 )
 
 run_test test_request_report
+run_test test_request_report_to_a_group_named_log_or_thread
 run_test test_request_report_interrupt
 run_test test_request_report_literal
 run_test test_request_report_invalid
