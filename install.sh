@@ -1959,6 +1959,9 @@ _payload_mode() {  # repo-path
 # Put file $1 at $2 with mode $3 through a temp file in $2's own directory and
 # a rename, so $2 is always either the file it was or the whole new one, never
 # a partial copy: a dropped transfer or a full disk leaves the old file whole.
+# mktemp makes the temp file from inside that directory and sees only its
+# name, as cs_mktemp_in runs it: uutils mktemp refuses a template that is not
+# UTF-8, and the folder $2 sits in need not be.
 # A symlink at $2 (a dotfiles manager's, or one pointing at a checkout) is
 # the user's and is kept, named in a warning and listed at the end, unless
 # what it points at is content cs wrote (_cs_owns_file): only then is the
@@ -1990,7 +1993,8 @@ _place_file() {  # src, dest, mode
     fi
     dir=$(dirname "$dest")
     mkdir -p "$dir" || error "Could not create $dir"
-    tmp=$(mktemp "$dir/.cs-install.XXXXXX") || error "Could not create a temp file in $dir"
+    tmp=$(CDPATH='' cd -- "$dir" && mktemp .cs-install.XXXXXX) || error "Could not create a temp file in $dir"
+    tmp=$dir/$tmp
     if ! { cp "$1" "$tmp" && chmod "$3" "$tmp" && mv -f "$tmp" "$dest"; }; then
         rm -f "$tmp"
         error "Failed to install $dest"
