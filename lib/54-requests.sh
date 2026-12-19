@@ -52,11 +52,17 @@ _request_codec() {
             pop @p;
             return [map {decode("UTF-8",$_,FB_CROAK)} @p];
         }
+        # A path no commit may name: not a string, or with a NUL, or with an
+        # empty, ., .. or .git component.
+        sub unsafe_path {
+            my $p=shift;
+            return ref($p) || !defined($p) || $p =~ m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+        }
         sub proof {
             my ($root,$paths,$logical,$planned_mode,$proofs)=@_;
             my $sha=Digest::SHA->new(256);
             for my $p (@$paths) {
-                die "invalid relative path\n" if ref($p) || $p =~ m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+                die "invalid relative path\n" if unsafe_path($p);
                 # Filesystem arguments are bytes. Recovery names already come from Git.
                 my $bytes=utf8::is_utf8($p) ? encode("UTF-8","$p",FB_CROAK) : $p;
                 my $file="$root/$bytes";
@@ -141,7 +147,7 @@ _request_codec() {
                 } elsif ($k eq "paths" || $k eq "leave" || $k eq "dirty") {
                     # The path rule of the worker commit envelope.
                     die $bad unless ref($v) eq "ARRAY" &&
-                        !grep { !$string->($_) || m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)}i } @$v;
+                        !grep { !$string->($_) || unsafe_path($_) } @$v;
                 } elsif ($k eq "self" || $k eq "fenced" || $k eq "shared") {
                     die $bad unless JSON::PP::is_bool($v);
                 } else {
@@ -553,7 +559,7 @@ _request_codec() {
                         my $list=$in->{$field};
                         die "bad list\n" unless ref($list) eq "ARRAY";
                         for (@$list) {
-                            die "bad path\n" if ref || !defined || m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+                            die "bad path\n" if unsafe_path($_);
                         }
                         $r{$field}=$list;
                     }
