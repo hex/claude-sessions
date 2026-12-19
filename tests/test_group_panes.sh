@@ -193,6 +193,94 @@ test_panes_open_one_window_with_a_pane_per_member_not_open() {
     assert_not_exists "$TEST_TMPDIR/argv" "the invoking process started no claude" || return 1
 }
 
+# A session linked to the folder studio/<name> inside studio's repository,
+# as tests/test_checkouts.sh links one into another session's checkout.
+_session_in_studio() {  # name
+    local dir="$CS_SESSIONS_ROOT/studio/$1"
+    mkdir -p "$dir/.cs/local" && printf '# Session\n' > "$dir/CLAUDE.md" && ln -s "$dir" "$CS_SESSIONS_ROOT/$1"
+}
+
+# The group studio as a repository of its own, with members game, art and
+# music added in that order: art a subfolder member, a session linked to
+# studio/art inside studio's repository, game and music sessions of their
+# own.
+_studio_repo_with_subfolder_art() {
+    local m
+    create_test_session_with_git studio > /dev/null || return 1
+    _session_in_studio art || return 1
+    create_test_session game > /dev/null
+    create_test_session music > /dev/null
+    for m in game art music; do
+        _in_group studio add "$m" --consent no > /dev/null || return 1
+    done
+}
+
+# The window cs studio --panes builds with no cs session yet: the group's
+# pane, then a split for game and one for music, none for art, then one
+# tiled layout.
+_window_without_art() {
+    _call has-session -t =cs
+    _call new-session -d -s cs -n panes:studio -P -F '#{window_id}' "$(_group_pane_command studio)"
+    _call set-option -t cs @cs_managed 1
+    _call split-window -d -t @1 -c "$CS_SESSIONS_ROOT/game" "$(_member_pane_command game)"
+    _call split-window -d -t @1 -c "$CS_SESSIONS_ROOT/music" "$(_member_pane_command music)"
+    _call select-layout -t @1 tiled
+}
+
+# A subfolder member that runs inside the group's checkout is a member
+# already open: it gets its line and no pane, the other members get theirs,
+# and the open exits 0.
+test_panes_pass_over_a_subfolder_member_open_in_the_groups_checkout() {
+    local out rc=0
+    _studio_repo_with_subfolder_art || return 1
+    printf '%s\n' "claude --name art --settings x" > "$TEST_TMPDIR/ps-lines"
+    out=$("$CS_BIN" studio --panes < /dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the window is built: $out" || return 1
+    assert_eq "$(printf '%s\n' "art is already open; no pane for it" \
+        "studio opens in tmux session cs (window @1). Attach: '$CS_TMUX_BIN' attach -t cs")" "$out" \
+        "one line for art, then where the window is and how to attach" || return 1
+    assert_eq "$(_window_without_art)" "$(cat "$FAKE_TMUX_DIR/log")" \
+        "the group's window, a pane for game and music, none for art, one tiled layout" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "the invoking process started no claude" || return 1
+}
+
+# CS_GROUP_PANES=all makes a plain cs studio build the same window with the
+# subfolder member open.
+test_the_setting_passes_over_a_subfolder_member_open_in_the_groups_checkout() {
+    local out rc=0
+    _studio_repo_with_subfolder_art || return 1
+    printf '%s\n' "claude --name art --settings x" > "$TEST_TMPDIR/ps-lines"
+    out=$(CS_GROUP_PANES=all "$CS_BIN" studio < /dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the window is built: $out" || return 1
+    assert_eq "$(printf '%s\n' "art is already open; no pane for it" \
+        "studio opens in tmux session cs (window @1). Attach: '$CS_TMUX_BIN' attach -t cs")" "$out" \
+        "one line for art, then where the window is and how to attach" || return 1
+    assert_eq "$(_window_without_art)" "$(cat "$FAKE_TMUX_DIR/log")" \
+        "the group's window, a pane for game and music, none for art, one tiled layout" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "the invoking process started no claude" || return 1
+}
+
+# A session that is no member of the group, linked to a folder inside the
+# group's repository and running there, refuses the panes open before any
+# tmux call, whether or not a member runs in that checkout too.
+test_panes_refuse_a_session_no_member_running_in_the_groups_checkout() {
+    local out rc=0
+    _studio_repo_with_subfolder_art || return 1
+    _session_in_studio paint || return 1
+    printf '%s\n' "claude --name paint --settings x" > "$TEST_TMPDIR/ps-lines"
+    out=$("$CS_BIN" studio --panes < /dev/null 2>&1) || rc=$?
+    assert_eq "1|Error: Session paint is live in studio's checkout" "$rc|$out" \
+        "the session that is no member is refused" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "no tmux call was made" || return 1
+    printf '%s\n' "claude --name art --settings x" "claude --name paint --settings x" > "$TEST_TMPDIR/ps-lines"
+    rc=0
+    out=$("$CS_BIN" studio --panes < /dev/null 2>&1) || rc=$?
+    assert_eq "1|Error: Session paint is live in studio's checkout" "$rc|$out" \
+        "art open there too still leaves paint refused" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "no tmux call was made with art open" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "and no claude started" || return 1
+}
+
 # A split tmux refuses costs that member its pane alone: cs names it, the
 # members after it still get theirs, and the open exits 0 since the group's
 # pane exists. With no cs session yet, the window is the new session's, and
@@ -599,6 +687,9 @@ STUB
 }
 
 run_test test_panes_open_one_window_with_a_pane_per_member_not_open
+run_test test_panes_pass_over_a_subfolder_member_open_in_the_groups_checkout
+run_test test_the_setting_passes_over_a_subfolder_member_open_in_the_groups_checkout
+run_test test_panes_refuse_a_session_no_member_running_in_the_groups_checkout
 run_test test_a_failing_split_names_its_member_and_the_others_get_theirs
 run_test test_a_crowded_split_is_tried_again_after_tiling
 run_test test_panes_refuse_a_live_group_before_any_tmux_call

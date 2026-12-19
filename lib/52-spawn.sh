@@ -140,6 +140,28 @@ _spawn_same_entry() {  # path, path
     _cs_checkout_key_ok "$a" && [ "$a" = "$b" ]
 }
 
+# The first session running in <name>'s checkout (cs_checkout_sessions)
+# that is none of <members>, names one per line, printed. A member is
+# matched by its name or as the same sessions-root entry (_spawn_same_entry),
+# so another entry that is a link to a member's folder is no member. rc 1
+# when every session running there is a member; rc 2 when cs cannot list
+# them.
+_spawn_nonmember_writer() {  # name, members
+    local sessions s m
+    sessions=$(cs_checkout_sessions "$SESSIONS_ROOT/$1") || return 2
+    while IFS= read -r s; do
+        [ -n "$s" ] || continue
+        while IFS= read -r m; do
+            if [ "$s" = "$m" ] || _spawn_same_entry "$SESSIONS_ROOT/$s" "$SESSIONS_ROOT/$m"; then
+                continue 2
+            fi
+        done <<< "$2"
+        printf '%s\n' "$s"
+        return 0
+    done <<< "$sessions"
+    return 1
+}
+
 # 32 hex digits from 16 random bytes: a spawn's token. rc 1 when fewer
 # came.
 _spawn_new_token() {
@@ -193,8 +215,13 @@ _spawn_refuse_unclaimed_job() {  # name, group/id
 # session has taken yet.
 # The window to open is named <window>, the session name unless given, and
 # <asker> names the cs command that wants it (cs -spawn unless given).
-_spawn_precheck() {  # name, [window], [asker], [job]
-    local name="$1" window="${2:-$1}" asker="${3:-cs -spawn}" job="${4:-}"
+# <members>, names one per line, is given by cs <group> --panes alone: the
+# group's roster, whose members may run in its checkout, as a subfolder
+# member does, since the panes loop names each one already open. The
+# session that refuses is then the first other one running there
+# (_spawn_nonmember_writer), and with none there is no writer.
+_spawn_precheck() {  # name, [window], [asker], [job], [members]
+    local name="$1" window="${2:-$1}" asker="${3:-cs -spawn}" job="${4:-}" members="${5:-}"
     command -v "${CS_TMUX_BIN:-tmux}" >/dev/null 2>&1 || error "$asker needs tmux"
     local writer rc=0 kind="" f1="" f2="" f3="" f4=""
     writer=$(cs_checkout_writer "$SESSIONS_ROOT/$name") || rc=$?
@@ -208,6 +235,17 @@ _spawn_precheck() {  # name, [window], [asker], [job]
     fi
     # The sixth field, a claim's folder, is read into _ so f4 is the taker.
     [ -z "$writer" ] || IFS=$'\037' read -r kind f1 f2 f3 f4 _ <<< "$writer"
+    # cs_checkout_writer names only the first session running there, which
+    # may be a member, so with <members> given every session running in the
+    # checkout is read.
+    if [ -n "$members" ] && [ "$rc:$kind" = 0:session ]; then
+        rc=0
+        f1=$(_spawn_nonmember_writer "$name" "$members") || rc=$?
+        case "$rc" in
+            1) kind="" ;;
+            2) kind="ps" ;;
+        esac
+    fi
     case "$rc:$kind" in
         0:session)
             # The same sessions-root entry, typed in another letter case on a
