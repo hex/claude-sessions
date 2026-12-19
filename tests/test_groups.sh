@@ -22,11 +22,12 @@ setup() {
     mkdir -p "$CS_TRANSCRIPTS_DIR"
     unset TMUX CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR CS_SPAWN_TOKEN 2>/dev/null || true
     # A claude that records its argv, one argument per line, so a test reads
-    # where each argument begins and ends.
+    # where each argument begins and ends, and the CS_GROUP_LAUNCH it got.
     cat > "$TEST_TMPDIR/claude" << STUB
 #!/bin/bash
 [ "\$*" != --version ] || { echo '2.1.337 (Claude Code)'; exit 0; }
 printf '%s\n' "\$@" > "$TEST_TMPDIR/argv"
+printf '%s\n' "\${CS_GROUP_LAUNCH-unset}" > "$TEST_TMPDIR/launch-env"
 STUB
     chmod +x "$TEST_TMPDIR/claude"
     export CLAUDE_CODE_BIN="$TEST_TMPDIR/claude"
@@ -80,12 +81,43 @@ _argv() {
     cat "$TEST_TMPDIR/argv"
 }
 
+# Pins the platform a group start sees to Linux, where its claude gets
+# deny.json, whatever host runs the suite. A test that calls it has a (
+# body, so the PATH it exports ends with the test.
+_on_linux() {
+    mkdir -p "$TEST_TMPDIR/pm" && _stub_uname "$TEST_TMPDIR" Linux || return 1
+    export PATH="$TEST_TMPDIR/pm:$PATH"
+}
+
+# Pins the platform a group start sees to macOS with a working
+# sandbox-exec, where its claude starts under its launch settings, and
+# gives cs the repository's fence guard to name, no managed settings, no
+# CS_GROUP_LAUNCH and a per-user cache folder $TEST_TMPDIR/cache/, which
+# getconf prints with its trailing slash. A test that calls it has a ( body.
+_on_a_mac() {
+    local real
+    mkdir -p "$TEST_TMPDIR/pm" && _stub_uname "$TEST_TMPDIR" Darwin || return 1
+    printf '#!/bin/sh\nexit 0\n' > "$TEST_TMPDIR/pm/sandbox-exec" && chmod +x "$TEST_TMPDIR/pm/sandbox-exec" || return 1
+    real=$(command -v getconf) || return 1
+    cat > "$TEST_TMPDIR/pm/getconf" << STUB
+#!/bin/sh
+if [ "\$1" = DARWIN_USER_CACHE_DIR ]; then echo '$TEST_TMPDIR/cache/'; exit 0; fi
+exec '$real' "\$@"
+STUB
+    chmod +x "$TEST_TMPDIR/pm/getconf" || return 1
+    export PATH="$TEST_TMPDIR/pm:$PATH"
+    CS_HOOKS_DIR=$(cd "$SCRIPT_DIR/../hooks" && pwd -P) || return 1
+    export CS_HOOKS_DIR CS_CLAUDE_MANAGED_DIR="$HOME/managed" CS_CLAUDE_MANAGED_PREFS_DIR="$HOME/prefs"
+    unset CLAUDE_CONFIG_DIR CS_GROUP_LAUNCH
+}
+
 # Opening a group gives its claude one --add-dir=<folder&gt; token per member,
 # the folder where the sessions-root entry leads, before --name, and the
 # launch prompt last and unchanged; a member whose folder is gone is named
 # on one line and the open goes on (design test 1).
-test_opening_a_group_attaches_each_member_as_its_own_token() {
+test_opening_a_group_attaches_each_member_as_its_own_token() (
     local game backend out rc=0
+    _on_linux || return 1
     create_test_session studio > /dev/null
     game=$(create_test_session_with_git game)
     mkdir -p "$TEST_TMPDIR/outside/back end/.cs/local"
@@ -112,16 +144,17 @@ test_opening_a_group_attaches_each_member_as_its_own_token() {
     assert_eq "--add-dir=$backend" "$(_argv | sed -n 1p)" "the other member is still attached" || return 1
     assert_eq "1" "$(_argv | grep -c '^--add-dir=')" "the removed member gets no --add-dir" || return 1
     assert_eq "/color red" "$(_argv | tail -n 1)" "the launch prompt is still last" || return 1
-}
+)
 
-# Each start of a group writes .cs/local/group/deny.json whole: its deny
-# rules are Edit rules under each attached member's .cs, in four letter
-# cases, rooted at / (the //abs form), and claude gets the
+# Off macOS, each start of a group writes .cs/local/group/deny.json whole:
+# its deny rules are Edit rules under each attached member's .cs, in four
+# letter cases, rooted at / (the //abs form), and claude gets the
 # file with --settings, two tokens after the --add-dir tokens and before
 # --name. A member left out gets no rule, and the next start rewrites the
 # file without it (architecture 5.1, 7.10; step 0).
-test_a_group_start_denies_its_claude_each_members_records() {
+test_a_group_start_denies_its_claude_each_members_records() (
     local game backend file out
+    _on_linux || return 1
     create_test_session studio > /dev/null
     game=$(create_test_session_with_git game)
     backend=$(create_test_session backend)
@@ -150,14 +183,15 @@ test_a_group_start_denies_its_claude_each_members_records() {
     assert_eq "$(printf '%s\n' \
         "Edit(/$game/.cs/**)" "Edit(/$game/.cS/**)" "Edit(/$game/.Cs/**)" "Edit(/$game/.CS/**)")" \
         "$(jq -r '.permissions.deny[]' "$file")" "the next start rewrites the file whole, with no rule for the member left out" || return 1
-}
+)
 
 # A sessions root reached through a link spells a member's folder two ways:
 # by the link and by the physical path. Each start denies both, the physical
 # folder's four rules first, and --add-dir keeps the physical folder
 # (design 3.3, architecture 7.10).
-test_a_group_start_denies_both_spellings_of_a_member_behind_a_linked_root() {
+test_a_group_start_denies_both_spellings_of_a_member_behind_a_linked_root() (
     local real="$TEST_TMPDIR/sessions" link="$TEST_TMPDIR/root" file out
+    _on_linux || return 1
     ln -s "$real" "$link"
     CS_SESSIONS_ROOT="$link"
     create_test_session studio > /dev/null
@@ -172,13 +206,14 @@ test_a_group_start_denies_both_spellings_of_a_member_behind_a_linked_root() {
         "Edit(/$real/game/.cs/**)" "Edit(/$real/game/.cS/**)" "Edit(/$real/game/.Cs/**)" "Edit(/$real/game/.CS/**)" \
         "Edit(/$link/game/.cs/**)" "Edit(/$link/game/.cS/**)" "Edit(/$link/game/.Cs/**)" "Edit(/$link/game/.CS/**)")" \
         "$(jq -r '.permissions.deny[]' "$file")" "eight rules: the physical folder's four, then the linked root's four" || return 1
-}
+)
 
 # A linked root whose path holds [, ], *, ? or a line break would make its
 # rules patterns: the member keeps its physical folder's twelve rules, and
 # the open says on one line that its records are denied there only.
-test_a_linked_root_that_reads_as_a_pattern_keeps_the_physical_rules() {
+test_a_linked_root_that_reads_as_a_pattern_keeps_the_physical_rules() (
     local real="$TEST_TMPDIR/sessions" link="$TEST_TMPDIR/ro[ot]" file out
+    _on_linux || return 1
     ln -s "$real" "$link"
     CS_SESSIONS_ROOT="$link"
     create_test_session studio > /dev/null
@@ -193,14 +228,15 @@ test_a_linked_root_that_reads_as_a_pattern_keeps_the_physical_rules() {
     assert_eq "$(printf '%s\n' \
         "Edit(/$real/game/.cs/**)" "Edit(/$real/game/.cS/**)" "Edit(/$real/game/.Cs/**)" "Edit(/$real/game/.CS/**)")" \
         "$(jq -r '.permissions.deny[]' "$file")" "the physical folder's four rules and no rule on the linked spelling" || return 1
-}
+)
 
 # A member whose physical folder's path is not valid UTF-8 is left out,
 # named on one line, as jq would write its deny rules for another path
 # (each byte that is not UTF-8 turned into U+FFFD). Only a filesystem that
 # takes such a name can stage it (APFS refuses one).
-test_a_member_whose_path_is_not_utf8_is_left_out() {
+test_a_member_whose_path_is_not_utf8_is_left_out() (
     local odd file out
+    _on_linux || return 1
     odd="$TEST_TMPDIR/$(printf 'g\377me')"
     if ! mkdir "$odd" 2> /dev/null; then
         SKIP_REASON="this filesystem refuses a name that is not valid UTF-8"
@@ -219,13 +255,14 @@ test_a_member_whose_path_is_not_utf8_is_left_out() {
         "$(printf '%s\n' "$out" | grep -F 'member game is not attached')" "one line names the member left out" || return 1
     assert_eq "$(printf '%s\n' --settings "$file" --name)" "$(_argv | sed -n 1,3p)" "no folder is attached" || return 1
     assert_eq "" "$(jq -r '.permissions.deny[]' "$file")" "no rule names a path the member's is not" || return 1
-}
+)
 
 # A sessions root reached through a link whose path is not valid UTF-8
 # gets no rule on that spelling, as jq would write it as another path; the
 # member keeps its physical folder's rules, and one line says so.
-test_a_linked_root_that_is_not_utf8_keeps_the_physical_rules() {
+test_a_linked_root_that_is_not_utf8_keeps_the_physical_rules() (
     local real="$TEST_TMPDIR/sessions" link file out
+    _on_linux || return 1
     link="$TEST_TMPDIR/$(printf 'r\377oot')"
     if ! ln -s "$real" "$link" 2> /dev/null; then
         SKIP_REASON="this filesystem refuses a name that is not valid UTF-8"
@@ -245,12 +282,13 @@ test_a_linked_root_that_is_not_utf8_keeps_the_physical_rules() {
     assert_eq "$(printf '%s\n' \
         "Edit(/$real/game/.cs/**)" "Edit(/$real/game/.cS/**)" "Edit(/$real/game/.Cs/**)" "Edit(/$real/game/.CS/**)")" \
         "$(jq -r '.permissions.deny[]' "$file")" "the physical folder's four rules and no rule on the linked spelling" || return 1
-}
+)
 
 # A resume that fails starts claude a second time in the same open; the
 # member left out is named once, and both starts get the other member.
-test_a_member_left_out_is_named_once_when_the_resume_fails() {
+test_a_member_left_out_is_named_once_when_the_resume_fails() (
     local out rc=0
+    _on_linux || return 1
     create_test_session studio > /dev/null
     create_test_session game > /dev/null
     create_test_session art > /dev/null
@@ -268,7 +306,80 @@ STUB
     assert_eq "2" "$(grep -c -- '^--name$' "$TEST_TMPDIR/argv-all")" "claude started twice: $out" || return 1
     assert_eq "2" "$(grep -c -- "^--add-dir=$CS_SESSIONS_ROOT/art\$" "$TEST_TMPDIR/argv-all")" "both starts attach art" || return 1
     assert_eq "1" "$(printf '%s\n' "$out" | grep -c 'member game is not attached')" "the member left out is named once" || return 1
-}
+)
+
+# On macOS each start of a group writes its launch settings whole in
+# $SESSIONS_ROOT/.groups/launch/<group>/settings.json, beside a fresh nonce
+# in launch that its claude gets as CS_GROUP_LAUNCH, and claude gets them
+# with --settings in deny.json's place. The sandbox denies writes to each
+# member checkout's .git and each member's .cs, to the folders cs keeps
+# group state in, to the group's protected set and to its whole .cs/local,
+# and allows the two cache folders; the deny rules are Edit rules only, and
+# the hooks run the fence guard's group modes with the sessions root, the
+# group and the nonce (design 3.3, T1).
+test_a_mac_group_starts_under_its_launch_settings() (
+    local R="$CS_SESSIONS_ROOT" settings launch nonce first out p
+    _on_a_mac || return 1
+    _studio_with_game || return 1
+    settings="$R/.groups/launch/studio/settings.json"
+    launch="$R/.groups/launch/studio/launch"
+    out=$("$CS_BIN" studio < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "$(printf '%s\n' "--add-dir=$R/game" --settings "$settings" --name)" "$(_argv | sed -n 1,4p)" \
+        "the member, then --settings and the launch settings, then --name" || return 1
+    assert_not_exists "$R/studio/.cs/local/group/deny.json" "no deny.json is written" || return 1
+    nonce=$(cat "$launch")
+    [[ "$nonce" =~ ^[0-9a-f]{32}$ ]] || { echo "  FAIL: the nonce is not 32 hex digits: $nonce"; return 1; }
+    assert_eq "$nonce" "$(cat "$TEST_TMPDIR/launch-env")" "claude gets the nonce in launch as CS_GROUP_LAUNCH" || return 1
+    assert_eq "hooks permissions sandbox" "$(jq -r 'keys | join(" ")' "$settings")" "the file holds the sandbox, the deny rules and the hooks" || return 1
+    assert_eq "$(jq -nS --arg R "$R" --arg H "$HOME" --arg C "$TEST_TMPDIR/cache" '
+        {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
+         filesystem: {allowWrite: [$H+"/Library/Caches", $C],
+                      denyWrite: [$R+"/game/.git", $R+"/game/.cs", $R+"/.checkouts", $R+"/.groups", $R+"/.spawn",
+                                  $R+"/studio/.cs/local/group", $R+"/studio/.cs/local/jobs",
+                                  $R+"/studio/.cs/local/pre-open", $R+"/studio/.cs/claude-config",
+                                  $R+"/studio/.claude", $R+"/studio/.cs/session.lock", $R+"/studio/.cs/local"]}}')" \
+        "$(jq -S .sandbox "$settings")" "the sandbox, its denyWrite in order, and no network key" || return 1
+    assert_eq "$({
+        for p in "$R/game/.git" "$R/game/.cs" "$R/.checkouts" "$R/.groups" "$R/.spawn" \
+            "$R/studio/.cs/local/group" "$R/studio/.cs/local/jobs" "$R/studio/.cs/local/pre-open" \
+            "$R/studio/.cs/claude-config" "$R/studio/.claude" "$R/studio/.cs/session.lock" "$R/studio/.cs/local"; do
+            printf 'Edit(/%s)\nEdit(/%s/**)\n' "$p" "$p"
+        done
+        printf 'Edit(/%s/%s/**)\n' "$R/game" .cS "$R/game" .Cs "$R/game" .CS
+    } | env LC_ALL=C sort)" "$(jq -r '.permissions.deny[]' "$settings" | env LC_ALL=C sort)" \
+        "27 Edit rules, each once: two per denyWrite path and the other letter cases of game's .cs" || return 1
+    assert_eq "$(jq -cnS --arg c "'$CS_HOOKS_DIR/fence-guard.sh' group-" --arg a " '$R' 'studio' '$nonce'" '
+        def hook($matcher; $mode; $timeout): [{matcher: $matcher, hooks: [{type: "command", timeout: $timeout, command: ($c+$mode+$a)}]}];
+        {PreToolUse: hook("Edit|Write|NotebookEdit"; "pre"; 10), PostToolUse: hook("Bash"; "post"; 60),
+         PostToolUseFailure: hook("Bash"; "failure"; 60), Stop: hook(""; "stop"; 60)}')" \
+        "$(jq -cS .hooks "$settings")" "the four hooks run the guard's group modes with the root, the group and the nonce" || return 1
+
+    first=$nonce
+    out=$("$CS_BIN" studio <<< n 2>&1) || { printf '%s\n' "$out"; return 1; }
+    nonce=$(cat "$launch")
+    [ "$nonce" != "$first" ] || { echo "  FAIL: the next start kept the nonce $first"; return 1; }
+    assert_eq "$nonce" "$(cat "$TEST_TMPDIR/launch-env")" "the next start's claude gets the next nonce" || return 1
+    assert_eq "'$CS_HOOKS_DIR/fence-guard.sh' group-pre '$R' 'studio' '$nonce'" \
+        "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$settings")" "the next start rewrites the hooks with the next nonce" || return 1
+)
+
+# Off macOS a group's claude starts with deny.json alone, as before the
+# launch settings: Edit rules on each member's .cs, no sandbox key, no
+# launch folder and no CS_GROUP_LAUNCH (T3).
+test_a_linux_group_starts_with_its_deny_rules_only() (
+    local R="$CS_SESSIONS_ROOT" file out
+    _on_linux || return 1
+    unset CS_GROUP_LAUNCH
+    _studio_with_game || return 1
+    file="$R/studio/.cs/local/group/deny.json"
+    out=$("$CS_BIN" studio < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "$(printf '%s\n' "--add-dir=$R/game" --settings "$file" --name)" "$(_argv | sed -n 1,4p)" \
+        "the member, then --settings and deny.json, then --name" || return 1
+    assert_eq '{"permissions":{"deny":["Edit(/'"$R"'/game/.cs/**)","Edit(/'"$R"'/game/.cS/**)","Edit(/'"$R"'/game/.Cs/**)","Edit(/'"$R"'/game/.CS/**)"]}}' \
+        "$(jq -c . "$file")" "deny.json holds the Edit rules and no sandbox key" || return 1
+    assert_not_exists "$R/.groups/launch" "no launch folder" || return 1
+    assert_eq "unset" "$(cat "$TEST_TMPDIR/launch-env")" "claude gets no CS_GROUP_LAUNCH" || return 1
+)
 
 # cs -group add refuses, each by name and writing no roster: a feature, a
 # group, an encrypted session, the group itself and a name that is no
@@ -3631,6 +3742,8 @@ run_test test_group_add_and_rm_write_the_roster_and_the_consent
 run_test test_group_list_gives_each_members_live_state
 run_test test_group_list_finds_a_members_record_under_its_claude_name
 run_test test_a_member_left_out_is_named_once_when_the_resume_fails
+run_test test_a_mac_group_starts_under_its_launch_settings
+run_test test_a_linux_group_starts_with_its_deny_rules_only
 run_test test_job_new_writes_the_record_and_jobs_lists_it
 run_test test_job_new_refuses_a_job_it_cannot_record
 run_test test_job_new_waits_for_the_roster_lock_and_refuses_without_it
