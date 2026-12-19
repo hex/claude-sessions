@@ -181,9 +181,17 @@ _commit_paths_main() {
     _commit_paths_git=$(type -P git) && [ -n "$_commit_paths_git" ] || error "git is not on PATH"
     _commit_paths_real_git=("$_commit_paths_git") _commit_paths_scratch_git=("$_commit_paths_git")
     mkdir "$tmp/indexes" || error "cannot create index scratch"
-    if [ -n "${_request_current:-}" ]; then
-        [ -n "$_commit_paths_fenced" ] && [ "$_commit_paths_claim" = "${_request_claim:?}" ] &&
-            [ "$_commit_paths_top" = "${_request_top:?}" ] || error "request claim changed"
+    if [ -n "${_request_current:-}" ] || [ -n "${_commit_paths_self_claim:-}" ]; then
+        if [ -n "${_request_current:-}" ]; then
+            [ -n "$_commit_paths_fenced" ] && [ "$_commit_paths_claim" = "${_request_claim:?}" ] &&
+                [ "$_commit_paths_top" = "${_request_top:?}" ] || error "request claim changed"
+        else
+            # A self commit by request: the group runner checked this claim
+            # (_group_request_execute), and the profile grants its checkout.
+            [ -z "$_commit_paths_fenced" ] && [ -n "$_commit_paths_claim" ] &&
+                [ "$_commit_paths_claim" -ef "$_commit_paths_self_claim" ] &&
+                _commit_paths_top=$(_claim_checkout "$_commit_paths_claim") || error "self claim changed"
+        fi
         tmp=$(cd -P -- "$tmp" && pwd -P) || error "cannot resolve scratch"
         _commit_paths_scratch="$tmp"
         mkdir "$tmp/private" || error "cannot create Git temporary directory"

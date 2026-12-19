@@ -1298,9 +1298,9 @@ _group_request_intent() (
 
 _group_request_finish() {
     local result
-    result=$(jq -cn --arg id "${1##*/}" --argjson rc "$2" --arg job "$3" \
+    result=$(jq -cn --arg id "${1##*/}" --argjson rc "$2" --arg job "$3" --arg head "${4:--}" \
         --rawfile out <(head -c 8192 "$1/out") --rawfile err <(head -c 2048 "$1/err") '
-        {operation:$id,state:"completed",exit:$rc,head:"-",diagnostic:$err,output:$out}
+        {operation:$id,state:"completed",exit:$rc,head:$head,diagnostic:$err,output:$out}
         + (if $job=="" then {} else {job:$job} end)') || return 1
     _request_once "$1/receipt" "$result"
 }
@@ -1380,6 +1380,40 @@ _group_request_execute() (
             member=$(jq -er .fields.member "$dir/request") || exit 1
             run_group open "$member" ;;
         list) run_group list --porcelain ;;
+        commit)
+            # A self job's commit, checked here against the job record and
+            # its claim, then made from the member's checkout as the group.
+            local spec self_id claim checkout arg head commit_rc=0
+            local -a argv=()
+            spec=$(jq -er .fields.job "$dir/request") || exit 1
+            self_id=${spec#*/}
+            spec=${spec//[[:cntrl:]]/?}
+            [ "${spec%%/*}" = "$group" ] && [ "$self_id" != "$spec" ] && _job_id_ok "$self_id" ||
+                error "job $spec is not a job of $group; nothing committed"
+            _job_record "$SESSIONS_ROOT/$group" "$self_id" || error "group $group has no job $self_id; nothing committed"
+            [ "$_JOB_SELF" = yes ] || error "job $spec is not a self job; nothing committed"
+            ! _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$self_id" || error "job $spec is closed; nothing committed"
+            claim=$(_claim_naming_job "$group" "$self_id") && [ "$claim" = "${claim%$'\n'*}" ] &&
+                [ "$(_claim_taken_field "$claim" route)" = self ] &&
+                [ "$(_claim_taken_field "$claim" session)" = "$group" ] ||
+                error "job $spec is not taken by $group on the self route; nothing committed"
+            checkout=$(_claim_checkout "$claim") && cd -- "$checkout" ||
+                error "cannot identify the checkout of job $spec; nothing committed"
+            jq -j '.fields.paths[] | ., "\u0000"' "$dir/request" > "$dir/paths" &&
+                jq -j '.fields.leave[] | ., "\u0000"' "$dir/request" > "$dir/leave" &&
+                jq -j --arg job "$group/$self_id" --arg leave "$dir/leave" '.fields |
+                    ("--job",$job,"-m",.message,"--leave-file",$leave,
+                    (if .shared then "--accept-shared" else empty end), (.dirty[] | "--include-dirty",.)) |
+                    ., "\u0000"' "$dir/request" > "$dir/args" || exit 1
+            while IFS= read -r -d '' arg; do argv+=("$arg"); done < "$dir/args"
+            # run_commit_paths runs git under the committer profile for
+            # this claim, and takes the checkout's commit lock itself.
+            local _commit_paths_self_claim="$claim"
+            run_commit_paths "${argv[@]}" < "$dir/paths" || commit_rc=$?
+            if head=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; git rev-parse --verify -q HEAD) ); then
+                printf '%s\n' "$head" > "$dir/head" || exit 1
+            fi
+            exit "$commit_rc" ;;
         add|rm)
             member=$(jq -er .fields.member "$dir/request") || exit 1
             _group_require_current
@@ -1445,7 +1479,9 @@ _group_request_run() (
     intent="$verb"
     if [ -f "$dir/intent" ]; then
         replay=yes
-        [ "$verb" != msg ] || { _group_uncertain "$id"; exit 1; }
+        # Nothing on record tells a message sent, or a commit made, from
+        # one never tried, so a replay never tries again.
+        [ "$verb" != msg ] && [ "$verb" != commit ] || { _group_uncertain "$id"; exit 1; }
     fi
     local jobdir state
     if [ "$verb" = job-new ]; then
@@ -1497,7 +1533,9 @@ _group_request_run() (
         _group_uncertain "$id"
         exit 1
     fi
-    _group_request_finish "$dir" "$rc" "$job" || exit 1
+    local head=-
+    if [ -f "$dir/head" ]; then head=$(cat "$dir/head") || exit 1; fi
+    _group_request_finish "$dir" "$rc" "$job" "$head" || exit 1
     _request_status "$journal" "$launch" "$seq"
 )
 
