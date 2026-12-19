@@ -257,6 +257,17 @@ test_the_group_entries_are_absent_from_help_and_completions() {
     done
 }
 
+# cs -checkouts is plumbing behind cs -doctor and the picker: no help text
+# names it and no completion script offers it.
+test_the_checkouts_view_is_absent_from_help_and_completions() {
+    local out file
+    out=$("$CS_FILE" -help 2>&1) || { echo "  FAIL: cs -help exited non-zero: $out"; return 1; }
+    assert_eq "" "$(printf '%s\n' "$out" | grep -E -- '(^|[^A-Za-z-])-checkouts([^A-Za-z-]|$)')" "cs -help names no -checkouts" || return 1
+    for file in "$ZSH_COMP" "$BASH_COMP"; do
+        assert_eq "" "$(grep -E -- '(^|[^A-Za-z-])-checkouts([^A-Za-z-]|$)' "$file")" "${file##*/} offers no -checkouts" || return 1
+    done
+}
+
 test_secrets_extraction_is_sane() {
     local cmds
     cmds=$(secrets_subcommands)
@@ -566,6 +577,7 @@ run_test test_completions_delegate_session_enumeration_to_cs
 run_test test_dispatch_extraction_is_sane
 run_test test_hidden_commands_are_exempt_from_completion_coverage
 run_test test_the_group_entries_are_absent_from_help_and_completions
+run_test test_the_checkouts_view_is_absent_from_help_and_completions
 run_test test_zsh_completion_covers_all_commands
 run_test test_bash_completion_covers_all_commands
 run_test test_secrets_extraction_is_sane
