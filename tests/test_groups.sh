@@ -4865,7 +4865,8 @@ Error: tmux new-window failed for game@t"
         fi
     fi
     sed '/^case "\$1" in$/a\
-    new-window|split-window) if [ -n "$CS_TEST_TERM" ]; then echo "@7"; kill -TERM $$; fi ;;\
+    new-session) if [ "$CS_TEST_TERM" = session ]; then kill -TERM $$; fi ;;\
+    new-window|split-window) if [ "$CS_TEST_TERM" = yes ]; then echo "@7"; kill -TERM $$; fi ;;\
     esac\
     case "$1" in\
     split-window) echo "no space for new pane" >&2; exit 1 ;;\
@@ -4874,8 +4875,11 @@ Error: tmux new-window failed for game@t"
     chmod +x "$TEST_TMPDIR/full-tmux" || return 1
     export CS_TMUX_BIN="$TEST_TMPDIR/full-tmux" CS_TEST_TERM=""
     case "${2:-}" in
-        signal)
-            export CS_TEST_TERM=yes
+        signal | session-signal)
+            # A tmux killed by a signal may already have made its window or
+            # pane, whether the call was new-window, split-window or the
+            # new-session a window is tried with first.
+            if [ "$2" = signal ]; then export CS_TEST_TERM=yes; else export CS_TEST_TERM=session; call=new-session; fi
             local rc=0
             _drain >/dev/null || rc=$?
             assert_eq 143 "$rc" "$1 preserves tmux signal" || return 1
@@ -4883,7 +4887,8 @@ Error: tmux new-window failed for game@t"
             assert_eq "begun $step" "$(cat "$journal/$op/steps")" "$1 stays uncertain" || return 1
             _group_refusal "uncertain operation $op requires review; type: !cs -group reconcile $op" _drain || return 1
             assert_not_exists "$journal/$op/receipt" "$1 no signal receipt" || return 1
-            assert_eq 1 "$(grep -c "^$call " "$FAKE_TMUX_DIR/log")" "$1 no signal retry"
+            assert_eq 1 "$(grep -c "^$call " "$FAKE_TMUX_DIR/log")" "$1 no signal retry" || return 1
+            [ "$call" != new-session ] || assert_eq 0 "$(grep -c '^new-window ' "$FAKE_TMUX_DIR/log")" "$1 opens no window after a signalled new-session"
             return ;;
         before)
             _check_stop "failed $step" || return 1
@@ -4916,9 +4921,11 @@ Error: tmux new-window failed for game"
 test_group_spawn_signal() { _failed_tmux_request spawn signal; }
 test_group_send_signal() { _failed_tmux_request job-send signal; }
 test_group_open_signal() { _failed_tmux_request open signal; }
+test_group_spawn_session_signal() { _failed_tmux_request spawn session-signal; }
 run_test test_group_spawn_signal
 run_test test_group_send_signal
 run_test test_group_open_signal
+run_test test_group_spawn_session_signal
 
 test_group_open_failure() { _failed_tmux_request open; }
 test_group_spawn_failure() { _failed_tmux_request spawn; }
