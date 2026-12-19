@@ -231,8 +231,18 @@ run_test test_request_report_interrupt
 run_test test_request_report_literal
 run_test test_request_report_invalid
 
-test_request_cli() (
-    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 0
+# A test that runs macOS's sandbox-exec skips (77) on a host without it. The
+# guard runs in the test's { } wrapper, outside its ( ) body: run_test reads
+# SKIP_REASON in its own shell, and an assignment made in the body's subshell
+# ends with that subshell.
+_require_sandbox_exec() {
+    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] && return 0
+    SKIP_REASON="no macOS sandbox-exec at /usr/bin/sandbox-exec"
+    echo "    SKIP: $SKIP_REASON"
+    return 77
+}
+
+_sandboxed_request_cli() (
     local out rc=0
     _worker_fixture || return 1
     out=$(printf 'item\0' | _worker_cli -commit-paths --job studio/paint -m example) || rc=$?
@@ -241,11 +251,11 @@ test_request_cli() (
     assert_file_exists "$slot/launch.1" "only published slot" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/.checkouts/.operations" "no runner writes" || return 1
 )
+test_request_cli() { _require_sandbox_exec || return $?; _sandboxed_request_cli; }
 
 run_test test_request_cli
 
-test_request_profile() (
-    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 0
+_sandboxed_request_profile() (
     source "$SCRIPT_DIR/../lib/54-fence.sh"
     export HOME="$TEST_TMPDIR/home" GIT_CONFIG_NOSYSTEM=1
     local tmp="$TEST_TMPDIR/proof" gitdir="$top/.git" rc=0 before after file
@@ -276,6 +286,7 @@ test_request_profile() (
     _fence_commit_profile "$top" "$tmp" real code/ > "$tmp/real.sb" || return 1
     _seat real touch "$gitdir/lfs/test" || return 1
 )
+test_request_profile() { _require_sandbox_exec || return $?; _sandboxed_request_profile; }
 
 run_test test_request_profile
 
