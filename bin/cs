@@ -35306,8 +35306,10 @@ main() {
         return
     fi
     if [ -n "${CS_FENCE_CLAIM:-}" ]; then
+        # Reading the mail log or a thread writes nothing, as for a group.
         case "${1:-}" in
-            -msg|-commit-paths|-recover|-request-status|-request-ack|-request-resume) _request_cli "$@"; return ;;
+            -msg) case "${2:-}" in log|thread) ;; *) _request_cli "$@"; return ;; esac ;;
+            -commit-paths|-recover|-request-status|-request-ack|-request-resume) _request_cli "$@"; return ;;
         esac
     fi
     if [ -n "${CS_GROUP_LAUNCH:-}" ] && ! _group_local_command "$@" && _group_request_sandboxed; then
