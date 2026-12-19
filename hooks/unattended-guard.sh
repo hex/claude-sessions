@@ -21,14 +21,16 @@ SESSION="${3:-}"
 # reads no JSON and loads no library: the count is written beside itself and
 # renamed over, as cs_write_atomic writes. Calls at the same moment can lose an
 # increment to each other; the count still rises. A count that is not a
-# number starts again.
+# number starts again. mktemp runs from inside run/ and sees only the name, as
+# cs_mktemp_in runs it, so a folder name that is not UTF-8 never reaches it.
 if [ "$ROLE" = post ]; then
     cat > /dev/null
     [ -d "$RUN" ] || exit 0
     n=0
     [ ! -f "$RUN/tools" ] || IFS= read -r n < "$RUN/tools" || true
     case "$n" in ''|*[!0-9]*|??????????*) n=0 ;; esac
-    tmp=$(mktemp "$RUN/.tools.XXXXXX" 2>/dev/null) || exit 0
+    tmp=$(CDPATH= cd -- "$RUN" 2>/dev/null && mktemp .tools.XXXXXX 2>/dev/null) || exit 0
+    tmp=$RUN/$tmp
     printf '%s\n' "$((10#$n + 1))" > "$tmp" && mv -f "$tmp" "$RUN/tools" || rm -f "$tmp"
     exit 0
 fi
