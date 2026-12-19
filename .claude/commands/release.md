@@ -309,6 +309,11 @@ do not run `git log ""..HEAD`, which errors.
   ```
 - Include a `**Full Changelog**` link: `https://github.com/hex/claude-sessions/compare/vPREVIOUS...vNEW`
 
+Before you ask, list every item that a ruling this cycle put into the release
+notes (a known issue, a limit or an accepted finding, from the freeze report,
+a triage file or one of the user's answers) and find its line in the draft and
+in `CHANGELOG.md`. Write each missing line first.
+
 Show the draft to the user via **AskUserQuestion** with options:
 - **Approve** - proceed with commit and release
 - **Edit** - let the user provide revised release notes
@@ -579,6 +584,9 @@ This step never holds a release: it runs after Step 10.
    naming Claude Code versions, so read every entry, not only those tagged
    Claude Code: a weekly roundup under another tag can carry a Claude Code
    change. Go by the dates on the page; its feed shows republish times.
+   The list shows one line per entry and cuts its tags short ("+4"), so
+   open each entry's own page, `https://claude.com/changelog/<slug>`, for
+   its full text and tags.
 3. Keep an entry only when cs could use it (a hook event or field, a setting,
    a mod API, a flag that replaces a workaround in cs) or when it could break
    cs (a hook field, setting, flag or output format that cs reads, renamed,
