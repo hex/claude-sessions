@@ -106,8 +106,8 @@ _session_with_git game
 _session_with_git art
 created=2026-12-19T10:00:00Z
 mkdir -p "$root/studio/.cs/local/jobs/paint" "$root/studio/.cs/local/jobs/sound"
-_job_text game write no "$created" yes paint/ > "$root/studio/.cs/local/jobs/paint/job"
-_job_text art write no "$created" yes sound/ > "$root/studio/.cs/local/jobs/sound/job"
+_job_text game write no "$created" yes "" "" paint/ > "$root/studio/.cs/local/jobs/paint/job"
+_job_text art write no "$created" yes "" "" sound/ > "$root/studio/.cs/local/jobs/sound/job"
 
 # 2. The abandoned launch on game: a reservation and a token, no take.
 _reserve paint game paint/ > /dev/null

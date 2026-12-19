@@ -320,7 +320,7 @@ _assert_count() {  # rows
 
 _add_mix_job() {  # member
     mkdir -p "$root/studio/.cs/local/jobs/mix" || return 1
-    _job_text "$1" write no 2026-12-19T10:00:00Z yes mix/ > "$root/studio/.cs/local/jobs/mix/job"
+    _job_text "$1" write no 2026-12-19T10:00:00Z yes "" "" mix/ > "$root/studio/.cs/local/jobs/mix/job"
 }
 
 _change_claim() {
