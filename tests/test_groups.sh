@@ -4467,8 +4467,12 @@ _art_job_by_request() {  # [--self]
     mkdir -p "$CS_SESSIONS_ROOT/game/art" && printf 'sky\n' > "$CS_SESSIONS_ROOT/game/art/a.txt"
 }
 
-_art_commit() {  # [commit-paths flags]
-    printf 'art/a.txt\0' | "$CS_BIN" -commit-paths -m 'Paint the sky' --job "studio/$art_id" "$@"
+_art_commit() {
+    printf 'art/a.txt\0' | "$CS_BIN" -commit-paths -m 'Paint the sky' --job "studio/$art_id"
+}
+
+_art_commit_shared() {
+    printf 'art/a.txt\0' | "$CS_BIN" -commit-paths -m 'Paint the sky' --job "studio/$art_id" --accept-shared
 }
 
 # The receipt of a commit request cs refused, nothing committed.
@@ -4519,7 +4523,7 @@ test_group_shared_self_commit() (
     chmod 555 "$launch_dir"
     _art_job_by_request --self || return 1
     assert_eq game "$(cut -d' ' -f1 "$(_claim_dir "$game")/shared")" "the job shares game's checkout" || return 1
-    _coordinator_submit 2 _art_commit --accept-shared || return 1
+    _coordinator_submit 2 _art_commit_shared || return 1
     assert_eq true "$(jq -r .fields.shared "$journal/$commit_op/request")" "the request is shared" || return 1
     head=$(git -C "$game" rev-parse HEAD)
     assert_eq "$(jq -cn --arg op "$commit_op" --arg head "$head" \
@@ -5049,7 +5053,7 @@ test_group_task_queues_once_into_a_member_that_gave_control() (
     assert_not_exists "$slot" "nothing queued for two lines" || return 1
 
     _coordinator_submit 1 _in_group studio task game "-k paint the sky" || return 1
-    assert_eq 1 "$(ls -A "$files/mail/cur" | grep -c .)" "game has one mail" || return 1
+    assert_eq 1 "$(find "$files/mail/cur" -type f | wc -l | tr -d ' ')" "game has one mail" || return 1
     mid=$(jq -er 'select(.from=="studio" and .kind=="task" and .to=="game" and .body=="-k paint the sky") | .id' "$files/mail/cur/"*.json) || return 1
     assert_eq "$(printf "queued: -k paint the sky\ngame's queue is not running; game's user starts it with cs -queue start\n|")" \
         "$(jq -r '.output + "|"' "$journal/$op/receipt")" "the receipt" || return 1
@@ -5073,7 +5077,7 @@ test_group_task_queues_once_into_a_member_that_gave_control() (
     receipt=$(_drain)
     assert_eq "$(jq -cn --arg d "$refusal" '[1, ($d + "\n")]')" "$(jq -c '[.exit, .diagnostic]' <<< "$receipt")" "control taken back refuses the task: $receipt" || return 1
     assert_eq "" "$(ls -A "$files/mail/new")" "no mail waits" || return 1
-    assert_eq 2 "$(ls -A "$files/mail/cur" | grep -c .)" "no new mail" || return 1
+    assert_eq 2 "$(find "$files/mail/cur" -type f | wc -l | tr -d ' ')" "no new mail" || return 1
 )
 
 # A task whose steps were torn is not run again: a record that stops before
