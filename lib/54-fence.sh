@@ -28,7 +28,7 @@ _fence_check() {
 
 # Hook commands are user-configurable. Check the container and the
 # settings that would disable the guard across the launch.
-_fence_tier() {  # session, file, tier, physical member, allowed roots
+_fence_tier() {  # session, file, tier, physical member, allowed roots[, coordinator]
     local file="$2" key
     [ -e "$file" ] || [ -L "$file" ] || return 0
     if [ ! -f "$file" ] || [ -L "$file" ] || ! jq -se 'length == 1 and (.[0]|type=="object")' "$file" >/dev/null 2>&1; then
@@ -41,7 +41,8 @@ _fence_tier() {  # session, file, tier, physical member, allowed roots
     ) || key="env"
     if [ -z "$key" ]; then
         key=$(jq -r --arg folder "$4" --arg alias "$SESSIONS_ROOT/$1" \
-            --arg roots "$5" --arg home "$HOME" --arg base "${file%/*}" '
+            --arg roots "$5" --arg home "$HOME" --arg base "${file%/*}" \
+            --arg tier "$3" --arg mode "${6:-}" '
           # Only literal components and a final subtree wildcard prove a
           # root. Match on a component boundary, including the grant itself.
           def allowed_rule:
@@ -65,8 +66,15 @@ _fence_tier() {  # session, file, tier, physical member, allowed roots
              and .autoMemoryDirectory != ($alias+"/.cs/memory") then "autoMemoryDirectory"
           elif has("plansDirectory") and .plansDirectory != ".cs/plans" then "plansDirectory"
           elif has("sandbox") and (.sandbox|type)!="object" then "sandbox"
-          elif ($s|has("enabled")) and $s.enabled != true then "sandbox.enabled"
-          elif ($s|has("excludedCommands")) then "sandbox.excludedCommands"
+          # A group coordinator (mode coordinator) accepts sandbox off in the
+          # user tier, as the true in its launch settings wins (A1(c)), and
+          # each excluded command a Bash deny rule can name (Q2(b)).
+          elif ($s|has("enabled")) and $s.enabled != true
+            and ($mode != "coordinator" or $tier != "user" or $s.enabled != false) then "sandbox.enabled"
+          elif ($s|has("excludedCommands")) and ($mode != "coordinator" or
+            ($s.excludedCommands | type != "array" or
+              any(.[]; if type != "string" then true else . == "" or test("[()]") or test("[[:cntrl:]]") end)))
+            then "sandbox.excludedCommands"
           elif ($s|has("failIfUnavailable")) and $s.failIfUnavailable != true then "sandbox.failIfUnavailable"
           elif $s.enableWeakerNetworkIsolation then "sandbox.enableWeakerNetworkIsolation"
           elif $s.enableWeakerNestedSandbox then "sandbox.enableWeakerNestedSandbox"
@@ -115,8 +123,26 @@ _fence_permission_switches() (
     done
 )
 
+# Runs <check> (session, file, tier, physical member, allowed roots) over
+# each managed settings tier and the user's, the tiers a claude reads
+# whatever its folder, and stops at the first refusal. A managed
+# preferences plist, which cs cannot read, refuses with its line.
+_fence_managed_and_user_tiers() {  # check, session, physical member, allowed roots
+    local file managed prefs
+    managed=$(_unattended_managed_dir)
+    prefs=$(_unattended_managed_prefs_dir)
+    for file in "$prefs/com.anthropic.claudecode.plist" "$prefs/$(id -un)/com.anthropic.claudecode.plist"; do
+        if [ -e "$file" ] || [ -L "$file" ]; then echo "$2: cannot verify $file"; return 1; fi
+    done
+    for file in "$managed/managed-settings.json" "$managed/managed-settings.d/"*.json; do
+        "$1" "$2" "$file" managed "$3" "$4" || return 1
+    done
+    "$1" "$2" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/remote-settings.json" managed "$3" "$4" || return 1
+    "$1" "$2" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" user "$3" "$4" || return 1
+}
+
 _fence_policy() (
-    local name="$1" folder dir root p file managed prefs group gen writes w roots
+    local name="$1" folder dir root p file group gen writes w roots
     local -a grants=()
     # Use the same switch readers without reporting an unattended run.
     local CLAUDE_CODE_BIN="${CLAUDE_CODE_BIN:-claude}"
@@ -181,16 +207,7 @@ _fence_policy() (
         return 1
     }
     roots=$(printf '%s\n' "${grants[@]}") || return 1
-    managed=$(_unattended_managed_dir)
-    prefs=$(_unattended_managed_prefs_dir)
-    for file in "$prefs/com.anthropic.claudecode.plist" "$prefs/$(id -un)/com.anthropic.claudecode.plist"; do
-        if [ -e "$file" ] || [ -L "$file" ]; then echo "$name: cannot verify $file"; return 1; fi
-    done
-    for file in "$managed/managed-settings.json" "$managed/managed-settings.d/"*.json; do
-        _fence_tier "$name" "$file" managed "$folder" "$roots" || return 1
-    done
-    _fence_tier "$name" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/remote-settings.json" managed "$folder" "$roots" || return 1
-    _fence_tier "$name" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" user "$folder" "$roots" || return 1
+    _fence_managed_and_user_tiers _fence_tier "$name" "$folder" "$roots" || return 1
     p=$folder
     while :; do
         for file in "$p/.claude/settings.json" "$p/.claude/settings.local.json"; do
@@ -301,6 +318,16 @@ _fence_resolve_grants() {
     done <<< "$roster"
 }
 
+# The paths of session folder <folder> a sandboxed claude must not write,
+# one per line: what cs reads at the folder's next open (pre-open, the
+# claude config folder, .claude and its settings) and the session lock.
+# Both launches that sandbox a claude deny each, a fenced worker for its own
+# folder (_fence_settings_json) and a group's coordinator for the group's,
+# so a name added here lands in both.
+_fence_protected() {  # physical folder
+    printf '%s\n' "$1/.cs/local/pre-open" "$1/.cs/claude-config" "$1/.claude" "$1/.cs/session.lock"
+}
+
 _fence_settings_json() {
     local folder="$1" root="$2" dir="$3" session="$4" writes="$5" generation="$6"
     local guard args deny allow entry
@@ -315,7 +342,8 @@ _fence_settings_json() {
         else
             echo "$root/.git"
         fi
-        printf '%s\n' "$folder/.cs/local/pre-open" "$folder/.cs/claude-config" "$folder/.claude" "${dir%/*/*/*}" "$SESSIONS_ROOT/.groups"
+        _fence_protected "$folder"
+        printf '%s\n' "${dir%/*/*/*}" "$SESSIONS_ROOT/.groups"
         for entry in "$SESSIONS_ROOT"/*; do
             [ -d "$entry/.cs" ] && [ ! "$entry" -ef "$folder" ] || continue
             (cd -P -- "$entry" && printf '%s/.cs\n' "$PWD") || exit 1
@@ -328,7 +356,7 @@ _fence_settings_json() {
     # Keep canonical member bookkeeping writable. All other .cs spellings
     # and other sessions use the coordinator's subtree rules.
     metadata=$(_group_deny_json "$metadata") || return 1
-    jq --arg member "$folder" --arg root "$root" \
+    jq --arg member "$folder" --arg root "$root" --arg own "$(_fence_protected "$folder")" \
       --arg allow "$allow" --arg deny "$deny" --arg guard "$(_sq "$guard")" --arg args "$args" '
       def hook($match;$mode): [{matcher:$match,hooks:[{type:"command",timeout:(if $mode=="pre" then 10 else 60 end),command:($guard+" "+$mode+" "+$args)}]}];
       def spellings:
@@ -336,12 +364,11 @@ _fence_settings_json() {
           [.[] + ($c, ($c|ascii_upcase))]) | .[];
       ($deny | split("\n") | unique) as $paths |
       [.permissions.deny[] | select(endswith("/"+$member+"/.cs/**)")|not)] as $cs |
-      [($member+"/."+("claude"|spellings)), ($root+"/."+("git"|spellings)),
-       ($member+"/.cs/local/pre-open"), ($member+"/.cs/claude-config")] as $protected |
+      [($own | split("\n")[] | if . == $member+"/.claude" then $member+"/."+("claude"|spellings) else . end),
+       ($root+"/."+("git"|spellings))] as $protected |
       {sandbox:{enabled:true,failIfUnavailable:true,allowUnsandboxedCommands:false,
         filesystem:{allowWrite:($allow|split("\n")),denyWrite:$paths}},
-       permissions:{deny:([$paths[] as $p | "Edit","Write","NotebookEdit" | .+"(/"+$p+")"]
-         + $cs + [$protected[] as $p | "Edit","Write","NotebookEdit" | .+"(/"+$p+"/**)"])},
+       permissions:{deny:([$paths[] | "Edit(/"+.+")"] + $cs + [$protected[] | "Edit(/"+.+"/**)"])},
        hooks:{PreToolUse:hook("";"pre"),PostToolUse:hook("Bash";"post"),PostToolUseFailure:hook("Bash";"failure"),Stop:hook("";"stop")}}' <<< "$metadata"
 }
 

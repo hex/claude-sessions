@@ -148,7 +148,7 @@ _check_fence_settings() {
     expected=$(
         printf '%s\n' "$top/.git" "$top/peer/.cs" "$SESSIONS_ROOT/studio/.cs" \
             "$SESSIONS_ROOT/.checkouts" "$SESSIONS_ROOT/.groups" "$member/.cs/local/pre-open" \
-            "$member/.cs/claude-config" "$member/.claude"
+            "$member/.cs/claude-config" "$member/.claude" "$member/.cs/session.lock"
         _unattended_all_but "$member/" art .cs | grep -Fxv "$member/."
         _unattended_all_but "$member/.cs/" memory plans local
         _unattended_all_but "$member/.cs/local/" job
@@ -158,26 +158,29 @@ _check_fence_settings() {
         .sandbox.filesystem.denyWrite == ($expected|split("\n")|unique)
         and (.hooks | keys == ["PostToolUse","PostToolUseFailure","PreToolUse","Stop"])
         and ([.hooks.PreToolUse[],.hooks.PostToolUse[],.hooks.PostToolUseFailure[],.hooks.Stop[]]|map(.matcher)==["","Bash","Bash",""])
-        and ([.hooks.PreToolUse[],.hooks.PostToolUse[],.hooks.PostToolUseFailure[],.hooks.Stop[] | .hooks[].timeout] == [10,60,60,60])' "$claim/fence.json" >/dev/null || return 1
+        and ([.hooks.PreToolUse[],.hooks.PostToolUse[],.hooks.PostToolUseFailure[],.hooks.Stop[] | .hooks[].timeout] == [10,60,60,60])' "$claim/fence.json" >/dev/null ||
+        { echo "  FAIL: fence.json denyWrite or hooks differ from the expected"; return 1; }
     assert_file_exists "$claim/fence.json" "atomic settings" || return 1
     assert_eq "--settings $claim/fence.json" "${_CS_CLAUDE_ARGS[*]}" "argv" || return 1
+    assert_eq 0 "$(grep -Fc group- "$claim/fence.json")" "no group hook mode" || return 1
     assert_eq "$top:game/art/" "$CS_FENCE_TOP:$CS_FENCE_WRITES" "environment" || return 1
     local trees
     trees=$(printf '%s\n' "$top"/.{g,G}{i,I}{t,T} "$member"/.{c,C}{l,L}{a,A}{u,U}{d,D}{e,E} \
-        "$member"/.{cS,Cs,CS} "$member/.cs/local/pre-open" "$member/.cs/claude-config" \
+        "$member"/.{cS,Cs,CS} "$member/.cs/local/pre-open" "$member/.cs/claude-config" "$member/.cs/session.lock" \
         "$top/peer"/.{cs,cS,Cs,CS} "$SESSIONS_ROOT/studio"/.{cs,cS,Cs,CS}) || return 1
-    assert_eq true "$(jq --arg m "$member" '.permissions.deny | index("Write(/"+$m+"/.Claude/**)")!=null' "$claim/fence.json")" "deny mixed-case settings subtree" || return 1
+    assert_eq true "$(jq --arg m "$member" '.permissions.deny | index("Edit(/"+$m+"/.Claude/**)")!=null' "$claim/fence.json")" "deny mixed-case settings subtree" || return 1
     jq -e --arg trees "$trees" --arg m "$member" --arg g "$top/.git" --arg c "$claim/claim" '
       .sandbox.enabled and .sandbox.failIfUnavailable and (.sandbox.allowUnsandboxedCommands == false)
       and (.sandbox|has("network")|not)
       and (.sandbox.filesystem.allowWrite == [$m+"/art",$m+"/.cs/memory",$m+"/.cs/plans",$m+"/.cs/local/job/requests"])
       and (.sandbox.filesystem.denyWrite as $d |
-        ([$g,$m+"/.cs/local/pre-open",$m+"/.cs/claude-config",$m+"/.claude"] - $d == [])
+        ([$g,$m+"/.cs/local/pre-open",$m+"/.cs/claude-config",$m+"/.claude",$m+"/.cs/session.lock"] - $d == [])
         and ((.permissions.deny | sort) == ([
           ($d[], ($trees | split("\n")[] | .+"/**")) as $p |
-          "Edit","Write","NotebookEdit" | .+"(/"+$p+")"] | sort)))
+          "Edit(/"+$p+")"] | sort)))
       and (.hooks.PreToolUse[0].matcher=="")
-      and ([.hooks[][] | .hooks[].command | contains($c)] | all)' "$claim/fence.json" >/dev/null || return 1
+      and ([.hooks[][] | .hooks[].command | contains($c)] | all)' "$claim/fence.json" >/dev/null ||
+        { echo "  FAIL: fence.json sandbox or deny rules differ from the expected"; return 1; }
 }
 
 run_test test_fence_settings
