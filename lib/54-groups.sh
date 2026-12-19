@@ -94,7 +94,7 @@ _group_members() {  # group dir
 # True when the consent file of <group> names <member>: the member's user
 # said yes, at /group add, to the group spawning it with a job.
 _group_consents() {  # group, member
-    local file="$SESSIONS_ROOT/.groups/consent/$1" line
+    local file="$SESSIONS_ROOT/.groups/consent${3:-}/$1" line
     [ -f "$file" ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
         [ "$line" != "$2" ] || return 0
@@ -346,11 +346,17 @@ _group_member_conflict() {
 # by the folders (-ef), never by how the name is spelled. A group is no
 # member of another group: the add is refused in a session a roster names,
 # and in an encrypted session (design F15).
-_group_add() {  # member --consent yes|no
+_group_add() {  # member --consent yes|no [--unattended yes|no]
+    local unattended=no run_file="$SESSIONS_ROOT/.groups/consent-unattended/$_GROUP_NAME" action=rm
     local m="${1:-}" consent="" roster consent_file lock same as="" lock_rc=0 lock_why
     [ $# -gt 0 ] && shift
     while [ $# -gt 0 ]; do
         case "$1" in
+            --unattended)
+                case "${2:-}" in
+                    yes|no) unattended="$2"; shift 2 ;;
+                    *) error "Usage: cs -group add <member> --consent yes|no [--unattended yes|no]" ;;
+                esac ;;
             --consent)
                 [ $# -ge 2 ] || error "Usage: cs -group add <member> --consent yes|no"
                 consent="$2"
@@ -365,6 +371,7 @@ _group_add() {  # member --consent yes|no
         *) error "Usage: cs -group add <member> --consent yes|no" ;;
     esac
     if [ -n "${_GROUP_SUBMIT:-}" ]; then
+        [ "$unattended" = no ] || { _request_error "$_GROUP_NAME" "add needs your approval; type: !cs -group add $m --consent $consent --unattended yes"; return 1; }
         [ "$consent" = no ] || { _request_error "$_GROUP_NAME" "add needs your approval; type: !cs -group add $m --consent yes"; return 1; }
         _group_submit add "$m" "$consent"
         return
@@ -410,6 +417,11 @@ _group_add() {  # member --consent yes|no
         _cs_unlock "$lock"
         error "cs -group add: $m $conflict"
     fi
+    if [ "$unattended" = yes ]; then
+        mkdir -p -- "${run_file%/*}" || { _cs_unlock "$lock"; error "cs -group add: cannot make ${run_file%/*}"; }
+        action=add
+    fi
+    _group_rewrite "$action" "$run_file" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $run_file"; }
     if [ "$consent" = yes ]; then
         _group_rewrite add "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $consent_file"; }
     else
@@ -494,6 +506,7 @@ _group_abandon_jobs() {  # name
 # Removes the consent file of group <group> once cs -rm removed it, so a
 # session given its name later is spawned by no member's word.
 _group_forget() {  # group
+    rm -f -- "$SESSIONS_ROOT/.groups/consent-unattended/$1" || error "cs -rm: cannot remove $SESSIONS_ROOT/.groups/consent-unattended/$1"
     rm -f -- "$SESSIONS_ROOT/.groups/consent/$1" \
         || error "cs -rm removed $1, but not its consent file $SESSIONS_ROOT/.groups/consent/$1; delete it by hand"
 }
@@ -536,6 +549,8 @@ _group_rm() {  # member
         _cs_unlock "$lock"
         error "cs -group rm: job $_GROUP_NAME/$open for $m is open; close it with /job close $open first"
     fi
+    local run_file="$SESSIONS_ROOT/.groups/consent-unattended/$_GROUP_NAME"
+    _group_rewrite rm "$run_file" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $run_file"; }
     _group_rewrite rm "$roster" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $roster"; }
     _group_rewrite rm "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $consent_file"; }
     _cs_unlock "$lock"
