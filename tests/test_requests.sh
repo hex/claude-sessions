@@ -13,6 +13,7 @@ setup() {
     top="$TEST_TMPDIR/tree"
     mkdir "$slot" "$journal" "$top"
     printf 'content' > "$top/item"
+    source "$SCRIPT_DIR/../lib/02-shared.sh"
     if [ -f "$SCRIPT_DIR/../lib/54-requests.sh" ]; then
         source "$SCRIPT_DIR/../lib/54-requests.sh"
     fi
