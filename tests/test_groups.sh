@@ -5309,6 +5309,18 @@ test_group_hook_link() (
     assert_not_exists "$hook_bin/cs.called" "linked slot starts no cs"
 )
 
+# The /job skill has the group's claude write a brief into the slot's
+# drafts/ folder, the one place in its .cs its sandbox lets it write. A
+# drafts/ folder with a brief in it is no request: an idle callback stays
+# silent and starts no cs.
+test_group_hook_drafts() (
+    _coordinator && _hook_stub || return 1
+    mkdir -p "$slot/drafts" && printf '## Goal\npaint\n' > "$slot/drafts/paint.md" || return 1
+    _hook_silent 0 post || return 1
+    assert_not_exists "$hook_bin/cs.called" "a drafts folder starts no cs"
+)
+run_test test_group_hook_drafts
+
 test_group_hook_linked_meta() (
     _coordinator && _hook_stub || return 1
     mkdir "$slot" && touch "$slot/$op" || return 1
