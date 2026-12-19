@@ -209,7 +209,7 @@ test_a_group_start_denies_both_spellings_of_a_member_behind_a_linked_root() (
 )
 
 # A linked root whose path holds [, ], *, ? or a line break would make its
-# rules patterns: the member keeps its physical folder's twelve rules, and
+# rules patterns: the member keeps its physical folder's four rules, and
 # the open says on one line that its records are denied there only.
 test_a_linked_root_that_reads_as_a_pattern_keeps_the_physical_rules() (
     local real="$TEST_TMPDIR/sessions" link="$TEST_TMPDIR/ro[ot]" file out
