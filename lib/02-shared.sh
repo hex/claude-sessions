@@ -1,4 +1,4 @@
-# ABOUTME: Actor identity, narrative budget, private-dir, tmux window-title, atomic file rewrite, state-file
+# ABOUTME: Actor identity, narrative budget, private-dir, transcript-folder, tmux window-title, atomic file rewrite, state-file
 # ABOUTME: lock, session-lock reading, remote-control server check and settings.json rewrite code that cs AND its hooks run. build.sh folds this into bin/cs and copies it to hooks/cs-shared.sh.
 
 # Normalize an arbitrary identity string to a filesystem-safe slug.
@@ -120,6 +120,44 @@ cs_queue_runs() {  # files_dir
 cs_local_dir() {  # meta_dir
     [ "${CS_TRACKED_FILES_META:-}" != "$1" ] || return 1
     printf '%s\n' "$1/local"
+}
+
+_claude_encode_path() {
+    local p="$1"
+    p="${p//[^A-Za-z0-9]/-}"
+    printf '%s' "$p"
+}
+
+# Return the path to claude's per-cwd transcript directory. Symlinks in the
+# input are resolved via `pwd -P` so the encoding matches claude's own —
+# macOS mktemp returns /var/folders/... which is a symlink to
+# /private/var/folders/... and claude realpaths cwd before encoding.
+# A session with .cs/claude-config runs Claude Code on that config dir, so its
+# transcripts live in the dir's projects/. A dangling link (vault locked) still
+# names that base: the shared one never holds the session's conversations.
+# Otherwise CS_TRANSCRIPTS_DIR overrides the base for tests (also used by
+# doctor), then Claude Code's own config dir holds them: CLAUDE_CONFIG_DIR's
+# projects/, else ~/.claude/projects. A CLAUDE_CONFIG_DIR naming some
+# session's .cs/claude-config was inherited from a claude running in that
+# session and says nothing about this one, so the shell's own config dir,
+# which the launch keeps in CLAUDE_SECURESTORAGE_CONFIG_DIR (empty for
+# ~/.claude), stands in, as it does for the keybindings (_cs_keybindings_file)
+# and for the claude the launch starts (_export_session_claude_config), so a
+# lookup before that export and one after it read the same dir.
+# The Stop hook (stop-notices.sh) reads it too: it refreshes the session's
+# conversation index only for a transcript in this folder, the one
+# cs -session-history-dirs names.
+_claude_project_dir() {
+    local cwd="$1" config="${CLAUDE_CONFIG_DIR:-}"
+    case "$config" in
+        */.cs/claude-config) config="${CLAUDE_SECURESTORAGE_CONFIG_DIR:-}" ;;
+    esac
+    local resolved base="${CS_TRANSCRIPTS_DIR:-${config:-$HOME/.claude}/projects}"
+    resolved=$( (cd -- "$cwd" 2>/dev/null && pwd -P) || printf '%s' "$cwd" )
+    if [ -e "$cwd/.cs/claude-config" ] || [ -L "$cwd/.cs/claude-config" ]; then
+        base="$cwd/.cs/claude-config/projects"
+    fi
+    printf '%s/%s\n' "$base" "$(_claude_encode_path "$resolved")"
 }
 
 # git, asked about <dir> and the repository that directory sits in, whatever

@@ -164,6 +164,14 @@ LOCAL="$META_DIR/local"
 # just stopped included, once the notices are out: from the EXIT trap, with
 # stdout closed, within what is left of this hook's budget. The index sits
 # with cs's content files (cs_private_dir), so a locked vault gets none.
+# Only a conversation in the session's own transcript folder refreshes it:
+# the folder cs -session-history-dirs names, from the same _claude_project_dir
+# (cs-shared.sh; without the library nothing is indexed). A claude -p that the
+# session's Bash tool runs from another folder inherits the session's
+# environment, so its Stop resolves to this session, but its transcript lies
+# in that other folder's transcript folder, beside other projects'
+# conversations, and that Stop indexes nothing. The two folders are compared
+# as files (-ef): Claude Code and cs can spell one folder two ways.
 _hist_search="$_cs_hook_dir/../skills/session-history/scripts/search.sh"
 [ -f "$_hist_search" ] || _hist_search="${HOME:-/nonexistent}/.claude/skills/session-history/scripts/search.sh"
 # shellcheck disable=SC2329  # invoked by the trap below, not by name
@@ -172,6 +180,8 @@ _hist_refresh() {
     exec >&- 2>/dev/null
     [ "$left" -gt 0 ] && [ -f "$_hist_search" ] && [ -n "$TRANSCRIPT" ] || return 0
     command -v rg >/dev/null 2>&1 || return 0
+    command -v _claude_project_dir >/dev/null 2>&1 || return 0
+    [ "${TRANSCRIPT%/*}" -ef "$(_claude_project_dir "$SESSION_DIR")" ] || return 0
     index=$(cs_private_dir "$META_DIR") || return 0
     command -v cs_mkdir_inside >/dev/null 2>&1 && cs_mkdir_inside "$index/conversation-index" || return 0
     bash "$_hist_search" refresh --dirs "${TRANSCRIPT%/*}" "$index/conversation-index" --budget-ms "$left" || true

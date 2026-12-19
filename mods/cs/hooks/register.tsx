@@ -1834,7 +1834,7 @@ async function refreshRail($: EngineInterface) {
 // else CS_TRANSCRIPTS_DIR, else CLAUDE_CONFIG_DIR's projects/, else
 // ~/.claude/projects. Under that, the cwd as resolved with every character
 // outside [A-Za-z0-9] made `-`, then <session id>.jsonl. cs's own
-// _claude_project_dir (lib/40-state.sh) reads a CLAUDE_CONFIG_DIR naming some
+// _claude_project_dir (lib/02-shared.sh) reads a CLAUDE_CONFIG_DIR naming some
 // session's .cs/claude-config as inherited and looks in the shell's config dir
 // instead, because a launch decides there for the claude it is about to start,
 // which runs on the shell's config. The mod runs inside the claude that writes
