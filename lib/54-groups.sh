@@ -218,7 +218,9 @@ _group_attach_args() {  # session name
 # guard's group modes match each request against. --settings and the file
 # follow the members as two tokens. <folders> are the member folders
 # _group_attach_args collected, one per line; the .git of each one's
-# checkout is denied once however many members share it. The start exits
+# checkout is denied once however many members share it, and a folder git
+# names no checkout for has none, unless a .git at or above it says git
+# could not read one, which exits. The start exits
 # when the fence guard the hooks run is missing, when the sessions root,
 # the group's folder or a cache folder holds [, ], *, ? or a line break or
 # is not valid UTF-8, which the sandbox would read as a pattern or mangle,
@@ -245,7 +247,16 @@ _group_launch_args() {  # session name, member folders
         error "${rules:-$name: cs cannot read the settings tiers its claude would load, so it cannot write its launch settings. Fix them, then reopen.}"
     while IFS= read -r f; do
         [ -n "$f" ] || continue
-        top=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$f" && git rev-parse --show-toplevel) 2>/dev/null ) && [ -n "$top" ] || continue
+        if ! top=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$f" && git rev-parse --show-toplevel) 2>/dev/null ) || [ -z "$top" ]; then
+            p=$(cd -P -- "$f" && pwd -P) ||
+                error "$name: cs cannot resolve member folder $f, so it cannot write its claude's launch settings. Fix it, then reopen."
+            while [ -n "$p" ]; do
+                [ ! -e "$p/.git" ] && [ ! -L "$p/.git" ] ||
+                    error "$name: git cannot name the checkout of member folder $f, though $p/.git exists, so cs cannot deny its claude that .git. Run git rev-parse --show-toplevel there to see why, fix it, then reopen."
+                p=${p%/*}
+            done
+            continue
+        fi
         top=$(cd -P -- "$top" && pwd -P) ||
             error "$name: cs cannot resolve the checkout $top of member folder $f, so it cannot deny its claude that checkout's .git. Fix it, then reopen."
         gits="$gits$top/.git"$'\n'
