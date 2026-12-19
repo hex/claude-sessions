@@ -1655,7 +1655,9 @@ test_import_offer_yes_is_taken_back_when_the_create_fails() {
 # An interrupt during the create that follows a yes takes the file back as a
 # failed create does, and cs ends with the signal's status: a post-checkout
 # hook holds the create open while the interrupt reaches cs and all it runs,
-# as Ctrl-C does.
+# as Ctrl-C does. The create first takes back the feature folder, the branch
+# and the worktree it made, so the line that says no feature was created is
+# true.
 test_import_offer_yes_is_taken_back_when_the_create_is_interrupted() {
     local name=back-signal bin output status base_dir ready block
     base_dir="$CS_SESSIONS_ROOT/$name" ready="$TEST_TMPDIR/hook-ready" block="$TEST_TMPDIR/hook-block"
@@ -1693,6 +1695,35 @@ test_import_offer_yes_is_taken_back_when_the_create_is_interrupted() {
         "$(grep -o 'cs removed .*' <<< "$output")" "cs says the file is gone again: $output" || return 1
     [ ! -e "$base_dir/.worktreeinclude" ] && [ ! -L "$base_dir/.worktreeinclude" ] \
         || { echo "  FAIL: .worktreeinclude is still there after the interrupt"; return 1; }
+    assert_not_exists "$CS_SESSIONS_ROOT/$name@task1" "the interrupt leaves no feature folder: $output" || return 1
+    assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "nor the branch the create made" || return 1
+    assert_eq "1" "$(git -C "$base_dir" worktree list --porcelain | grep -c '^worktree ')" "and git knows no worktree but the base" || return 1
+}
+
+# A create after a yes whose rollback cannot remove all that it made leaves
+# the file the yes wrote, and says so rather than that no feature was
+# created: git worktree add fails in the base's post-checkout hook after it
+# made the folder and the branch, and git refuses to remove the half-made
+# feature.
+test_import_offer_yes_is_left_when_the_rollback_leaves_part_of_the_feature() {
+    local name=left-half bin refuse="$TEST_TMPDIR/refuse-remove-bin" real_git output status=0 base_dir
+    base_dir="$CS_SESSIONS_ROOT/$name"
+    bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
+    real_git=$(command -v git) || { echo "  FAIL: no git on PATH"; return 1; }
+    mkdir -p "$refuse" || return 1
+    printf '#!/bin/sh\ncase " $* " in *" worktree remove "*) echo "fatal: the test refuses the removal" >&2; exit 1 ;; esac\nexec "%s" "$@"\n' "$real_git" > "$refuse/git" \
+        && chmod +x "$refuse/git" || return 1
+    _offer_plain_base "$name" Big/ || return 1
+    mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" || return 1
+    printf '300000\t/%s/Big\n' "$name" >> "$TEST_TMPDIR/du.sizes"
+    printf '#!/bin/sh\nexit 1\n' > "$base_dir/.git/hooks/post-checkout" && chmod +x "$base_dir/.git/hooks/post-checkout" || return 1
+    output=$(printf 'y\n' | PATH="$refuse:$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
+    assert_eq "1|1" "$status|$(grep -cF "Add this line to $base_dir/.worktreeinclude?" <<< "$output")" "cs asks, and the create fails: $output" || return 1
+    assert_exists "$CS_SESSIONS_ROOT/$name@task1" "the half-made feature is still there: $output" || return 1
+    assert_eq "" "$(grep -o 'cs removed .*' <<< "$output")" "cs does not say that no feature was created: $output" || return 1
+    assert_eq "cs leaves $base_dir/.worktreeinclude, which it wrote at your yes, as part of the half-made feature is still there; remove the file too, or the next new feature gets the directories it names." \
+        "$(grep -o 'cs leaves .*' <<< "$output")" "cs says it leaves the file: $output" || return 1
+    assert_exists "$base_dir/.worktreeinclude" "the file the yes wrote is still there" || return 1
 }
 
 # A directory cs measures and cannot offer is recorded in the base's
@@ -1784,6 +1815,7 @@ run_test test_import_offer_writes_through_no_link
 run_test test_import_offer_asks_nothing_of_a_base_cs_refuses
 run_test test_import_offer_yes_is_taken_back_when_the_create_fails
 run_test test_import_offer_yes_is_taken_back_when_the_create_is_interrupted
+run_test test_import_offer_yes_is_left_when_the_rollback_leaves_part_of_the_feature
 run_test test_import_offer_leaves_out_what_the_feature_would_not_ignore
 run_test test_import_offer_measures_once_what_it_cannot_offer
 
