@@ -1030,15 +1030,16 @@ to the transcript, in the toast's words; the model does not see it.
 |---|---|---|
 | `no count: rotation disabled (CS_ROTATE_DISABLE=1)` | the turn's end starts no count | no |
 | `no count: turn not answered (<reason>)` | the turn was `aborted`, or ended in a `refusal` or an `error` | yes |
-| `no count: control files refused (<refusal>)` | `cs -vet-session` said no or gave no answer | yes |
+| `no count: control files refused (<refusal>)` | `cs -vet-session` said no or gave no answer; when it said no because git tracks a control file, only the row appears | yes |
 | `no count: the handoff is no longer armed` | another process consumed it as the turn ended | yes |
 | `no count: the turn's end failed (<error>)` | a step before the count threw | yes |
 | `no count: not this session's lead` | a teammate or another claude in the same directory | no |
-| `no count: a count already running` | the earlier count goes on | no |
+| `no count: a count already running` | the earlier count goes on, whatever ended this turn | no |
 | `count stopped by a prompt (<origin>)` | `composer` is you; `task-notification`, `peer` and the rest are Claude Code's names for other senders | no |
 | `count stopped by a /clear from elsewhere` | a typed `/clear`, or another plugin's | no |
 | `count stopped by the clear key` | the press's own outcome follows | no |
 | `clear key: <toast>` | the press ran no `/clear` | yes |
+| `clear key: a prompt or another press came while cs answered` | the mod dropped the press | no |
 | `<toast> (turn=0 hint=0 band=0 bandDrawn=0 hintDrawn=0 dialogDrawn=0 survey=0)` | the count reached zero and refused | yes |
 | `/clear threw (<error>)` | Claude Code refused the `/clear` | yes |
 | `mod loaded with a handoff armed; no count` | a launch or a reload of the mod, which drops a running count | no |
@@ -1049,11 +1050,12 @@ what Claude Code drew since the tick before zero. The last is the band's word on
 A `turn ended` line with nothing after it means the turn's end never
 finished. A `count started` line with nothing after it means the count's
 clock stopped. No line at all means no main-loop turn ended with the handoff
-armed, for example because something armed it after the turn's end.
+armed, for example because something armed it after the turn's end, or that the
+mod could not write one.
 
 The mod appends each line through `cs_append_inside` in the deployed
 `cs-shared.sh`, as the hooks do. It writes nothing behind a locked vault
-or while git tracks a control file, and refuses a `session.log` that links out of
+or while git tracks a control file (the transcript row still appears), and refuses a `session.log` that links out of
 the session. The count and the `/clear` never wait for a line. When a write
 fails or takes over 10 seconds, the mod says so once a load, in one transcript row with the error.
 
