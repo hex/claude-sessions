@@ -6,6 +6,9 @@ All notable changes to cs are documented here. Release notes are also available 
 
 ## Unreleased
 
+### Changed
+- `cs -doctor` says `last loaded <time>` for the `cs` and `cs-update` mods, in place of `last ran`. The time is when Claude Code loaded the mod, not a sign that it still runs.
+
 ### Fixes
 - `tests/ci_wait.sh` retries a failed `gh run view` read up to four times, each wait twice the one before, so a network outage of a few minutes no longer ends a CI wait with exit 4. At the default 30-second interval it waits 7.5 minutes in all.
 

@@ -1287,7 +1287,7 @@ test_doctor_rotate_mod_row_observes_execution_not_presence() {
     echo "$output" | grep "cs mod:" | grep -q "WARN" || { echo "  FAIL: never-ran must be a WARN"; return 1; }
     printf '2026-09-15T05:00:00.000Z\n' > "$CLAUDE_SESSION_META_DIR/local/cs.heartbeat"
     output=$(CS_CLAUDE_DIR="$fake_claude" "$CS_BIN" -doctor 2>&1) || true
-    assert_output_contains "$output" "cs mod: last ran 2026-09-15T05:00:00.000Z" "heartbeat: OK with the stamp" || return 1
+    assert_output_contains "$output" "cs mod: last loaded 2026-09-15T05:00:00.000Z in this session" "heartbeat: OK with the stamp, as the load it is" || return 1
     echo "$output" | grep "cs mod:" | grep -q "OK" || { echo "  FAIL: a heartbeat is an OK row"; return 1; }
     # No session selected: the heartbeat is per session, so there is nothing to
     # judge and the row must not warn about a session that was never named.

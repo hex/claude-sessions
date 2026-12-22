@@ -1055,13 +1055,14 @@ When Claude Code loads the plugin, at process start or on a plugin reload but
 not on `/clear`, the mod writes `.cs/local/cs.heartbeat` (one UTC
 timestamp) when the cwd has `.cs/local`, the sessions root has an entry for it (as
 for the button), and `cs -vet-session` passes, and `cs -doctor` reports the mod by
-that file inside a session: `last ran <stamp> in this session` as OK, or a WARN
+that file inside a session: `last loaded <stamp> in this session` as OK, or a WARN
 when the directory is there and no heartbeat is, naming the ways that happens
 (no cs launch since the install, function hooks withheld by
 `CS_NO_FUNCTION_HOOKS` or a preset `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=0`, or
 a Claude Code that no longer loads mods behind the flag). Doctor reads the
 heartbeat rather than the directory because a machine's policy can load a mod
-and never run it. Doctor says nothing when the mod is not installed, or outside
+and never run it. The stamp is the load's, so an old one in a long
+conversation does not mean the mod stopped. Doctor says nothing when the mod is not installed, or outside
 a session. The deploy-drift check compares the deployed files against `mods/`
 in the checkout the way it does hooks, commands and skills.
 
@@ -1263,7 +1264,7 @@ Claude Code loads the plugin, the mod writes `.cs/local/cs-update.heartbeat`
 (one UTC timestamp) when the cwd has `.cs/local`, the sessions root names the directory (as
 for the pane) and `cs -vet-session` passes, and `cs -doctor` reports the
 mod from that file through the same `_doctor_check_mod` check it runs for
-the `cs` mod: OK naming when it last ran in this session, or a WARN naming the
+the `cs` mod: OK naming when it last loaded in this session, or a WARN naming the
 ways it has not (no cs launch since the install, function hooks withheld by
 `CS_NO_FUNCTION_HOOKS` or a preset `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=0`, or a
 Claude Code that no longer loads mods behind the flag).
@@ -1400,7 +1401,7 @@ drawing off, its flowchart shows as source.
 `hooks/hooks.json`, `hooks/register.tsx`, `hooks/parse.ts`, `hooks/layout.ts`,
 `hooks/text.ts`, `skills/show-me/SKILL.md`) under `~/.claude/skills/cs-mermaid/`,
 and `cs -uninstall` removes the directory. The mod writes no heartbeat, so `cs -doctor` has no
-"last ran" row for it.
+"last loaded" row for it.
 
 Tests: `tests/test_mod_mermaid.sh` runs the tests under `mods/cs-mermaid/test/`
 with `claude plugin test` (they use the engine's own `claude-code/testing` kit:
@@ -1962,7 +1963,7 @@ from a copy left under the old name, `~/.claude/skills/cs-chat-only/`, every
 file cs knows it wrote; a copy deployed by hand keeps the rest, each named
 once in a `Kept <path>: cs did not write it` warning, and the directory stays
 for you to delete. The
-mod writes no heartbeat, so `cs -doctor` has no "last ran" row for it.
+mod writes no heartbeat, so `cs -doctor` has no "last loaded" row for it.
 
 Tests: `tests/test_mod_filter_chat.sh` pins the manifest, which declares no state
 types and one `userConfig` field, the you ink, whose options are the theme keys

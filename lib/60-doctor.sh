@@ -1379,9 +1379,11 @@ _doctor_check_session_id_match() {
 # directory: the loader sits behind CLAUDE_CODE_ENABLE_FUNCTION_HOOKS, which a
 # cs launch exports and CS_NO_FUNCTION_HOOKS withholds, and a managed machine's
 # policy can load a mod and never run it, so presence proves nothing.
-# The heartbeat is per session, hence the session guard around the call. A
-# teammate process with the flag on writes it too, so OK says the mod ran in
-# this directory, not that the lead's shell carries the flag.
+# The heartbeat is per session, hence the session guard around the call. It is
+# written once, as the mod loads, so the row says "loaded": an old stamp in a
+# long conversation is no sign the mod stopped. A teammate process with the
+# flag on writes it too, so OK says the mod loaded in this directory, not that
+# the lead's shell carries the flag.
 _doctor_check_mod() {  # mod name
     local mod="$1" claude_dir="${CS_CLAUDE_DIR:-$HOME/.claude}"
     [ -d "$claude_dir/skills/$mod" ] || return 0
@@ -1390,7 +1392,7 @@ _doctor_check_mod() {  # mod name
         { IFS= read -r stamp < "$beat"; } 2>/dev/null || stamp=""
     fi
     if [ -n "$stamp" ]; then
-        _doctor_ok "$mod mod: last ran $stamp in this session"
+        _doctor_ok "$mod mod: last loaded $stamp in this session"
     else
         _doctor_warn "$mod mod: installed but has not run in this session — no cs launch since the install, function hooks withheld (CS_NO_FUNCTION_HOOKS, or CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=0), or Claude Code no longer loads mods behind that flag"
     fi
