@@ -1034,7 +1034,7 @@ to the transcript, in the toast's words; the model does not see it.
 | `no count: the handoff is no longer armed` | another process consumed it as the turn ended | yes |
 | `no count: the turn's end failed (<error>)` | a step before the count threw | yes |
 | `no count: not this session's lead` | a teammate or another claude in the same directory | no |
-| `no count: a count already running` | the earlier count goes on, whatever ended this turn | no |
+| `no count: one was running as the turn ended` | that count's own lines say what became of it | no |
 | `count stopped by a prompt (<origin>)` | `composer` is you; `task-notification`, `peer` and the rest are Claude Code's names for other senders | no |
 | `count stopped by a /clear from elsewhere` | a typed `/clear`, or another plugin's | no |
 | `count stopped by the clear key` | the press's own outcome follows | no |

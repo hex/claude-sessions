@@ -242,7 +242,7 @@ export const CLEARS = {
   notLead: { line: "no count: not this session's lead" },
   unanswered: (reason: string) => noCount(`turn not answered (${reason})`),
   disarmed: noCount('the handoff is no longer armed'),
-  counting: { line: 'no count: a count already running' },
+  counting: { line: 'no count: one was running as the turn ended' },
   refused: (refusal: string): ClearRecord => ({ line: `no count: control files refused (${refusal})`, row: TOASTS.noRotation(refusal) }),
   started: { line: 'count started' },
   stoppedByPrompt: (origin: string): ClearRecord => ({ line: `count stopped by a prompt (${origin})` }),
@@ -2018,9 +2018,9 @@ async function noteConversation($: EngineInterface, id: string): Promise<boolean
 // hook has returned (measured: a 0 ms timer scheduled in turn.complete ran the
 // command). A rejected run is not retried; the button stays for the person.
 // While a queue runs its tasks the /rotate is the Stop hook's to ask for, and
-// only the countdown on an armed handoff runs from here. Each way out that
-// starts no count goes to `missed`, which records it if a handoff was armed as
-// the turn ended.
+// only the countdown on an armed handoff runs from here. A way out that finds
+// no handoff armed, or never looks, goes to `missed`, which records it if one
+// was armed as the turn ended. The ways out that find one record themselves.
 async function forceRotation($: EngineInterface, reason: string, missed: (record: ClearRecord) => void) {
   if ((fileValue('CS_ROTATE_DISABLE') ?? await $.env.get("CS_ROTATE_DISABLE")) === '1') return missed(CLEARS.disabled)
   if (!(await ownsRotation($))) return missed(CLEARS.notLead)

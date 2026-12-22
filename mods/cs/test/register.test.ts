@@ -1729,19 +1729,19 @@ test('every other way an armed handoff starts no count, or loses the one it has,
 
   await turnComplete()
   await turnComplete()
-  await leaves([ended, 'count started', ended, 'no count: a count already running'], [])
+  await leaves([ended, 'count started', ended, 'no count: one was running as the turn ended'], [])
   // A turn a Stop hook starts stops no count, so whatever ends that turn
   // starts none and misses no /clear.
   await turnComplete({ reason: 'aborted' })
-  await leaves(['turn ended (aborted), handoff armed', 'no count: a count already running'], [])
+  await leaves(['turn ended (aborted), handoff armed', 'no count: one was running as the turn ended'], [])
   envVars.CS_ROTATE_DISABLE = '1'
   await turnComplete()
-  await leaves([ended, 'no count: a count already running'], [])
+  await leaves([ended, 'no count: one was running as the turn ended'], [])
   delete envVars.CS_ROTATE_DISABLE
   $.session.usage = async () => { throw new Error('EIO') }
   await expect(turnComplete()).rejects.toThrow('EIO')
   $.session.usage = usage
-  await leaves([ended, 'no count: a count already running'], [])
+  await leaves([ended, 'no count: one was running as the turn ended'], [])
   await promptSubmit()
   await leaves(['count stopped by a prompt (composer)'], [])
   await turnComplete()
@@ -1908,7 +1908,7 @@ test('a turn that ends under a count misses nothing, though the count clears bef
   expect(ran).toEqual([CLEAR])
   listed()
   await ended
-  expect(await recorded()).toEqual([line('turn ended (aborted), handoff armed'), line('/clear ran'), line('no count: a count already running')])
+  expect(await recorded()).toEqual([line('turn ended (aborted), handoff armed'), line('/clear ran'), line('no count: one was running as the turn ended')])
   expect(logs).toEqual([])
 })
 
