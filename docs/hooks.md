@@ -1009,6 +1009,51 @@ after the `/clear` in the same process is toasted in its turn. A handoff with
 no `Next Step` section toasts nothing, and a count a prompt stops before the
 toast's timer fires toasts nothing. The mod opens no pane.
 
+Each main-loop turn that ends with a handoff armed leaves its outcome in the
+session log: `.cs/local/session.log`, or `.cs/private/session.log` in an
+encrypted session. A rotation that clears leaves three lines:
+
+```
+[2026-12-22 14:05:09] Auto-clear: turn ended (answer), handoff armed
+[2026-12-22 14:05:09] Auto-clear: count started
+[2026-12-22 14:05:29] Auto-clear: /clear ran
+```
+
+Any other outcome has a line of its own, so `grep Auto-clear` on that file
+says why a `/clear` did not come. The rows marked yes also add one dim row
+to the transcript, in the toast's words; the model does not see it.
+
+| Line after `Auto-clear:` | When | Row |
+|---|---|---|
+| `no count: rotation disabled (CS_ROTATE_DISABLE=1)` | the turn's end starts no count | no |
+| `no count: turn not answered (<reason>)` | the turn was `aborted`, or ended in a `refusal` or an `error` | yes |
+| `no count: control files refused (<refusal>)` | `cs -vet-session` said no or gave no answer | yes |
+| `no count: the handoff is no longer armed` | another process consumed it as the turn ended | yes |
+| `no count: the turn's end failed (<error>)` | a step before the count threw | yes |
+| `no count: not this session's lead` | a teammate or another claude in the same directory | no |
+| `no count: a count already running` | the earlier count goes on | no |
+| `count stopped by a prompt (<origin>)` | `composer` is you; `task-notification`, `peer` and the rest are Claude Code's names for other senders | no |
+| `count stopped by a /clear from elsewhere` | a typed `/clear`, or another plugin's | no |
+| `count stopped by the clear key` | the press's own outcome follows | no |
+| `clear key: <toast>` | the press ran no `/clear` | yes |
+| `<toast> (turn=0 hint=0 band=0 bandDrawn=0 hintDrawn=0 dialogDrawn=0 survey=0)` | the count reached zero and refused | yes |
+| `/clear threw (<error>)` | Claude Code refused the `/clear` | yes |
+| `mod loaded with a handoff armed; no count` | a launch or a reload of the mod, which drops a running count | no |
+
+The first three flags say where the mod last heard that a turn runs: the
+turn's own events, the hint under the prompt or the band. The next three say
+what Claude Code drew since the tick before zero. The last is the band's word on a survey.
+A `turn ended` line with nothing after it means the turn's end never
+finished. A `count started` line with nothing after it means the count's
+clock stopped. No line at all means no main-loop turn ended with the handoff
+armed, for example because something armed it after the turn's end.
+
+The mod appends each line through `cs_append_inside` in the deployed
+`cs-shared.sh`, as the hooks do. It writes nothing behind a locked vault
+or while git tracks a control file, and refuses a `session.log` that links out of
+the session. The count and the `/clear` never wait for a line. When a write
+fails or takes over 10 seconds, the mod says so once a load, in one transcript row with the error.
+
 A conversation born of a `/clear` the mod sees can already be at the forced mark
 when its first turn ends. The mod shows a toast once and skips forced rotation
 for that conversation to prevent a loop. The rotate button stays available.
@@ -1055,13 +1100,14 @@ When Claude Code loads the plugin, at process start or on a plugin reload but
 not on `/clear`, the mod writes `.cs/local/cs.heartbeat` (one UTC
 timestamp) when the cwd has `.cs/local`, the sessions root has an entry for it (as
 for the button), and `cs -vet-session` passes, and `cs -doctor` reports the mod by
-that file inside a session: `last ran <stamp> in this session` as OK, or a WARN
+that file inside a session: `last loaded <stamp> in this session` as OK, or a WARN
 when the directory is there and no heartbeat is, naming the ways that happens
 (no cs launch since the install, function hooks withheld by
 `CS_NO_FUNCTION_HOOKS` or a preset `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=0`, or
 a Claude Code that no longer loads mods behind the flag). Doctor reads the
 heartbeat rather than the directory because a machine's policy can load a mod
-and never run it. Doctor says nothing when the mod is not installed, or outside
+and never run it. The stamp is the load's, so an old one in a long
+conversation does not mean the mod stopped. Doctor says nothing when the mod is not installed, or outside
 a session. The deploy-drift check compares the deployed files against `mods/`
 in the checkout the way it does hooks, commands and skills.
 
@@ -1084,7 +1130,7 @@ the conversation it meets next unjudged.
 
 The mods hand Claude Code every toast, `$.ui.ask` dialog, `$.ui.log` notice,
 slash-command reply and command registration from tables they export: cs in
-`register.tsx` (`TOASTS`, `ASKS`, `LOGS`, `REPLIES`, `COMMANDS`), cs-update in
+`register.tsx` (`TOASTS`, `ASKS`, `LOGS`, `CLEARS`, `REPLIES`, `COMMANDS`), cs-update in
 `register.tsx` (`TOASTS`, `LOGS`, `REPLIES`, `COMMANDS`),
 cs-panel in `register.tsx`, `draw.tsx` (`WORDS`) and `settings.ts`
 (`LABELS`), cs-filter-chat in
@@ -1263,7 +1309,7 @@ Claude Code loads the plugin, the mod writes `.cs/local/cs-update.heartbeat`
 (one UTC timestamp) when the cwd has `.cs/local`, the sessions root names the directory (as
 for the pane) and `cs -vet-session` passes, and `cs -doctor` reports the
 mod from that file through the same `_doctor_check_mod` check it runs for
-the `cs` mod: OK naming when it last ran in this session, or a WARN naming the
+the `cs` mod: OK naming when it last loaded in this session, or a WARN naming the
 ways it has not (no cs launch since the install, function hooks withheld by
 `CS_NO_FUNCTION_HOOKS` or a preset `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=0`, or a
 Claude Code that no longer loads mods behind the flag).
@@ -1400,7 +1446,7 @@ drawing off, its flowchart shows as source.
 `hooks/hooks.json`, `hooks/register.tsx`, `hooks/parse.ts`, `hooks/layout.ts`,
 `hooks/text.ts`, `skills/show-me/SKILL.md`) under `~/.claude/skills/cs-mermaid/`,
 and `cs -uninstall` removes the directory. The mod writes no heartbeat, so `cs -doctor` has no
-"last ran" row for it.
+"last loaded" row for it.
 
 Tests: `tests/test_mod_mermaid.sh` runs the tests under `mods/cs-mermaid/test/`
 with `claude plugin test` (they use the engine's own `claude-code/testing` kit:
@@ -1962,7 +2008,7 @@ from a copy left under the old name, `~/.claude/skills/cs-chat-only/`, every
 file cs knows it wrote; a copy deployed by hand keeps the rest, each named
 once in a `Kept <path>: cs did not write it` warning, and the directory stays
 for you to delete. The
-mod writes no heartbeat, so `cs -doctor` has no "last ran" row for it.
+mod writes no heartbeat, so `cs -doctor` has no "last loaded" row for it.
 
 Tests: `tests/test_mod_filter_chat.sh` pins the manifest, which declares no state
 types and one `userConfig` field, the you ink, whose options are the theme keys

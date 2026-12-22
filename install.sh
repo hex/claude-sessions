@@ -1785,7 +1785,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "494f77dab46e72473f6163b46308385eaa1ba6de6e3e92daff95654ee6d6b576  bin/cs"
+    "1d30c7867d6b8cd723e3450c775987c7f0ac6205840bd1f2861448ae421af823  bin/cs"
     "bfc5430e763286af86640f384d3be60a3a9949fc74d5a01b6af89c0dd49c71a2  bin/cs-secrets"
     "4a7654c48dfd846fa5d0f278b4e06248f7b3640b0971b758fc434b44ac2ad089  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
@@ -1835,7 +1835,7 @@ CS_PAYLOAD_SHA256=(
     "66fb01c30208cd1c1f34d59ba69498a3a49f6524b2cd3356eac9b453bd96db4b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
     "acf1bbb3334ce6b4fd9b6e4041608bf4d58110ed4df6e336e799a6a4c49f57a7  mods/cs/hooks/cs-config.ts"
-    "05d95894ecbb41b2cd8b53465b976b3b9f5838c9da2aaaa56ab0f9314173e192  mods/cs/hooks/register.tsx"
+    "0cc5ad961054a5b9160a848141c77804e5868d4f1b051522e2d20b7e468812ba  mods/cs/hooks/register.tsx"
     "55677ae3e1f7042bbd01eafcd086f91796bfe620f468f8cf202da1c6f443fa4c  mods/cs/tips.json"
     "2f8d4b45beddd0b27b050f1c2eb08ebb25552b4dea5f33b9398318a2ef636985  mods/cs-update/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-update/hooks/hooks.json"
