@@ -7,6 +7,7 @@ All notable changes to cs are documented here. Release notes are also available 
 ## Unreleased
 
 ### Features
+- When a session learns a fact that another listed session needs, such as a measurement or a decision, Claude sends it there with `cs -msg` without asking, and says so in one line. It asks first before it sends work facts to a personal session. The session that gets the mail records the fact as that sender's unverified claim, in its memory or its narrative, and does not act on it. `/wrap` looks once for a fact that Claude did not send. `CS_OTHER_SESSIONS_DISABLE=1` turns off the list and the sending.
 - When a turn ends with a handoff armed, the `cs` mod writes what became of the automatic `/clear` to the session log, as `Auto-clear:` lines: the count's start, then the `/clear` or the reason it did not run. A missed `/clear` also leaves one dim row in the transcript, which outlasts the toast. When the `/clear` runs has not changed.
 
 ### Changed
