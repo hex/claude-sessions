@@ -363,7 +363,7 @@ test_sweep_sends_facts_other_sessions_missed() {
         "the narrative step looks for unsent facts, in the mail log first" || return 1
     assert_file_contains "$COMMANDS_DIR/wrap.md" '^1\. \*\*Memory:\*\* .*`told <session>: <the fact>`' \
         "the wrap report names each fact the sweep sent" || return 1
-    assert_file_contains "$SWEEP_PASS" '\*\*A claim that came by mail keeps its label\.\*\*' \
+    assert_file_contains "$SWEEP_PASS" '^   - \*\*A claim that came by mail keeps its label\.\*\* .* only with its sender, its date and the word `unverified`, in the entry and in its pointer, ' \
         "a mail claim enters a memory entry only as one" || return 1
 }
 

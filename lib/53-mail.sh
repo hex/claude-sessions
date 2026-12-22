@@ -295,18 +295,19 @@ _mail_print_files() {  # file...
     cat "$@" | jq -rn --rawfile docs /dev/stdin --arg me "${CLAUDE_SESSION_NAME:-}" '
         $docs | split("\n")[] | fromjson? // empty | select(type == "object") |
         (if $me != "" and (.from // "") == $me then "->" else "<-" end) as $dir |
-        # The peer is whatever the sending process said it was: held to the
-        # characters the prompt digest keeps of it and cut, so a forged name
-        # can neither start a line of its own nor read as words.
-        ((if $dir == "->" then (.to // "?")
-          elif (.from // "") == "" then (.actor // "?")
-          else .from end) | if type == "string" then . else tostring end
-          | gsub("[^A-Za-z0-9._@:?-]"; "_"))[0:60] as $peer |
+        # The peer, the kind and the thread are whatever the sending process
+        # wrote: held to the characters the prompt digest keeps of them and
+        # cut, so none can start a line of its own or read as a sentence.
+        def plain: gsub("[^A-Za-z0-9._@:-]"; "_");
+        ((if $dir == "->" then .to
+          elif (.from // "") == "" then .actor
+          else .from end) // "" | if type == "string" then . else tostring end
+          | .[0:60] | plain | if . == "" then "?" else . end) as $peer |
         # Limit epoch seconds to UTC years 1 through 9999. Extreme values
         # can abort jq inside strflocaltime before it can report an error.
         (.ts | if type == "number" and . >= -62135596800 and . < 253402300800
                then strflocaltime("%Y-%m-%d %H:%M") else "--:--" end) + "  " +
-        $dir + " " + $peer + "  [" + ((.kind | strings) // "text") + "]  (" + ((.thread | strings) // "------") + ")  " +
+        $dir + " " + $peer + "  [" + (((.kind | strings) // "text")[0:16] | plain) + "]  (" + (((.thread | strings) // "------")[0:60] | plain) + ")  " +
         (((.body | strings) // "") | gsub("[\n\r]"; " ")) +
         # Only an id cs -queue accept takes whole: 1 to 40 of A-Z a-z 0-9 . _ -.
         # Judged by what is left once those are deleted, since a regex "$"
@@ -362,7 +363,7 @@ _mail_read() {
             # on one line even when a mailbox contains forged metadata.
             if [ "$((note+bytes+reserve))" -gt 8192 ]; then
                 line=$(jq -rn --rawfile doc "$f" --argjson n "$bytes" '
-                    def field: (. // "?") | tostring | gsub("[\r\n]"; " ") | .[0:256];
+                    def field: (. // "?") | tostring | .[0:256] | gsub("[^A-Za-z0-9._@:?-]"; "_");
                     ($doc | split("\n") | map(fromjson? | objects) | first) |
                     "mail \(.id|field) from \(.from|field) is \($n) bytes, too long to list here; " +
                     (if (.thread | strings | test("\\A[A-Za-z0-9._-]{1,40}\\z")) // false
