@@ -116,7 +116,9 @@ test_mod_validate_inventories_the_hooks_and_calls() {
     assert_output_contains "$calls" '$.clock.after, $.clock.every (via changeFooter, readFeatures, startCountdown, watchFinish), $.clock.now (via gateWord)' "the forced /rotate, the next-step toast and the rail's and the footer's redraws are one-shot timers, the grace, the /finish watch, the idle features read and the footer's read of the status line's width tickers, and the gate word alone reads the time" || return 1
     local src="$MOD/hooks/register.tsx" scroll_lines jump_range filter_chat_range pid_range
     # The validator names no program a process.run starts, so the source is read.
-    assert_eq "/bin/sh bin kill tail" "$(grep -o '\$\.process\.run(\[[^],]*' "$src" | sed "s/^.*(\[//; s/'//g" | sort -u | tr '\n' ' ' | sed 's/ $//')" "the mod runs cs, kill, tail and /bin/sh, and nothing else" || return 1
+    assert_eq "/bin/sh bash bin kill tail" "$(grep -o '\$\.process\.run(\[[^],]*' "$src" | sed "s/^.*(\[//; s/'//g" | sort -u | tr '\n' ' ' | sed 's/ $//')" "the mod runs cs, kill, tail, bash and /bin/sh, and nothing else" || return 1
+    assert_eq "1" "$(grep -c "\$\.process\.run(\['bash'" "$src")" "bash runs from one place" || return 1
+    assert_eq "1" "$(grep -cF "\$.process.run(['bash', '-c', APPEND_TO_SESSION_LOG, 'bash', cwd], { stdin: entry })" "$src")" "the append to the session log: one constant script, the session directory its argument, the line on stdin" || return 1
     pid_range=$(awk '/^function askClaudePid\(/ { start = NR } start && !end && /^}/ { end = NR } END { print start, end }' "$src")
     set -- $pid_range
     assert_eq "1" "$(awk -v start="$1" -v end="$2" -v call="\$.process.run(['/bin/sh', '-c', 'echo \$PPID'])" 'NR > start && NR < end && index($0, call) { count++ } END { print count + 0 }' "$src")" "/bin/sh runs once, from askClaudePid, with one constant script that prints its parent's pid" || return 1
@@ -124,12 +126,12 @@ test_mod_validate_inventories_the_hooks_and_calls() {
     # The inventory names a call's callers, not how many call sites it has:
     # $.ui.log and selected later calls are counted on the source, and
     # $.ui.ask's callers by test_mod_asks_only_from_the_wrap_key_and_the_start_offer.
-    assert_eq "6" "$(grep -c '\$\.ui\.log' "$src")" "six calls log a features word read failure, a features complaint, a transcript read failure, a /color that did not run, a filter chat read failure and a settings read complaint" || return 1
+    assert_eq "8" "$(grep -c '\$\.ui\.log' "$src")" "eight calls log a features word read failure, a features complaint, a transcript read failure, a /color that did not run, a filter chat read failure, a settings read complaint, a missed /clear and a record of one that was not written" || return 1
     filter_chat_range=$(awk '/^async function pressFilterChat\(/ { start = NR } start && !end && /^}/ { end = NR } END { print start, end }' "$src")
     set -- $filter_chat_range
     assert_eq "0" "$(awk -v start="$1" -v end="$2" 'NR > start && NR < end && /\$\.fs\.write/ { count++ } END { print count + 0 }' "$src")" "pressFilterChat writes no file itself" || return 1
     assert_eq "1" "$(awk -v start="$1" -v end="$2" 'NR > start && NR < end && /-config.*CS_FILTER_CHAT/ { count++ } END { print count + 0 }' "$src")" "one call inside pressFilterChat runs cs -config set" || return 1
-    assert_output_contains "$calls" '$.session.cwd (via armedHandoff, ' "the visible inventory reaches the session calls" || return 1
+    assert_output_contains "$calls" '$.session.cwd (via appendToSessionLog, armedHandoff, ' "the visible inventory reaches the session calls" || return 1
     assert_eq "2" "$(grep -c '\$\.session\.usage()' "$src")" "two calls read the context from the session, the band's and the forced rotation's" || return 1
     assert_file_contains "$src" '\$\.ui\.invalidate(.ui\.render.)' "the band redraws itself through \$.ui.invalidate" || return 1
     scroll_lines=$(grep -n '\$\.ui\.scroll' "$src" | cut -d: -f1 | tr '\n' ' ')

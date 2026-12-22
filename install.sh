@@ -1835,7 +1835,7 @@ CS_PAYLOAD_SHA256=(
     "66fb01c30208cd1c1f34d59ba69498a3a49f6524b2cd3356eac9b453bd96db4b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
     "acf1bbb3334ce6b4fd9b6e4041608bf4d58110ed4df6e336e799a6a4c49f57a7  mods/cs/hooks/cs-config.ts"
-    "05d95894ecbb41b2cd8b53465b976b3b9f5838c9da2aaaa56ab0f9314173e192  mods/cs/hooks/register.tsx"
+    "6ee26b8133e2b463fc1c42ada2a8c50fb8c9c30cee9a97c86ba46379adc09296  mods/cs/hooks/register.tsx"
     "55677ae3e1f7042bbd01eafcd086f91796bfe620f468f8cf202da1c6f443fa4c  mods/cs/tips.json"
     "2f8d4b45beddd0b27b050f1c2eb08ebb25552b4dea5f33b9398318a2ef636985  mods/cs-update/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-update/hooks/hooks.json"

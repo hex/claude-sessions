@@ -6,6 +6,9 @@ All notable changes to cs are documented here. Release notes are also available 
 
 ## Unreleased
 
+### Features
+- When a turn ends with a handoff armed, the `cs` mod writes what became of the automatic `/clear` to the session log, as `Auto-clear:` lines: the count's start, then the `/clear` or the reason it did not run. A missed `/clear` also leaves one dim row in the transcript, which outlasts the toast. When the `/clear` runs has not changed.
+
 ### Changed
 - `cs -doctor` says `last loaded <time>` for the `cs` and `cs-update` mods, in place of `last ran`. The time is when Claude Code loaded the mod, not a sign that it still runs.
 
