@@ -87,6 +87,13 @@ bash ~/.claude/hooks/cs/memory-index-guard.sh snapshot
 
 5. **Narrative sweep — looser bar.** Resolve `<actor>` with `cs -whoami` first, then append only to your own narrative file. If a substantive finding from this session is not yet in your narrative (`.cs/memory/narrative.<actor>.md`), append it as a dated section. Substantive = something a future session resuming this work would want to know.
 
+   **Facts other sessions needed.** Check `cs -msg log` first, then look once through this session for a
+   fact that a session in the Other Sessions list of your start context needed and was not sent. cs
+   can lose its own copy of sent mail, so a missing copy is not proof that nothing went; when
+   unsure, do not send again. Send what is missing by the rule in that list's block, and name each send
+   in step 7's report. A send is mail, not an edit, so step 2's "edits nothing outside `.cs/memory/`"
+   still holds. With no Other Sessions list in your context, skip this.
+
 6. **Keep the index under budget.** `MEMORY.md` loads in full at every session start against two hard
    limits, bytes and lines; past either, Claude Code loads only part of the file and the entries beyond
    the cut are never read again. After writing any pointer — and once per sweep even if you wrote none,
@@ -196,7 +203,7 @@ bash ~/.claude/hooks/cs/memory-index-guard.sh snapshot
    this step exists to prevent. Ask of each line: would someone acting on this pointer alone do the
    right thing?
 
-7. **Write quietly.** No chat summary. List the files you wrote (one line each; a new entry ends in `supersedes: <file>` or `supersedes: none`, an entry updated in place ends in `updated in place`) or say "nothing to add" if the session didn't warrant entries.
+7. **Write quietly.** No chat summary. List the files you wrote (one line each; a new entry ends in `supersedes: <file>` or `supersedes: none`, an entry updated in place ends in `updated in place`) or say "nothing to add" if the session didn't warrant entries. Then one line per fact step 5 sent to another session: `told <session>: <the fact>`.
 
 ## When NOT to write a strict-bucket entry
 
