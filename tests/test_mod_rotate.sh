@@ -118,7 +118,7 @@ test_mod_validate_inventories_the_hooks_and_calls() {
     # The validator names no program a process.run starts, so the source is read.
     assert_eq "/bin/sh bash bin kill tail" "$(grep -o '\$\.process\.run(\[[^],]*' "$src" | sed "s/^.*(\[//; s/'//g" | sort -u | tr '\n' ' ' | sed 's/ $//')" "the mod runs cs, kill, tail, bash and /bin/sh, and nothing else" || return 1
     assert_eq "1" "$(grep -c "\$\.process\.run(\['bash'" "$src")" "bash runs from one place" || return 1
-    assert_eq "1" "$(grep -cF "\$.process.run(['bash', '-c', APPEND_TO_SESSION_LOG, 'bash', cwd], { stdin: entry })" "$src")" "the append to the session log: one constant script, the session directory its argument, the line on stdin" || return 1
+    assert_eq "1" "$(grep -cF "\$.process.run(['bash', '-c', APPEND_TO_SESSION_LOG, 'bash', cwd], { stdin: entry, timeoutMs: RECORD_TIMEOUT_MS })" "$src")" "the append to the session log: one constant script, the session directory its argument, the line on stdin, and an end to a hung one" || return 1
     pid_range=$(awk '/^function askClaudePid\(/ { start = NR } start && !end && /^}/ { end = NR } END { print start, end }' "$src")
     set -- $pid_range
     assert_eq "1" "$(awk -v start="$1" -v end="$2" -v call="\$.process.run(['/bin/sh', '-c', 'echo \$PPID'])" 'NR > start && NR < end && index($0, call) { count++ } END { print count + 0 }' "$src")" "/bin/sh runs once, from askClaudePid, with one constant script that prints its parent's pid" || return 1

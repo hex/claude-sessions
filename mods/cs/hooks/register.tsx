@@ -107,6 +107,9 @@ const FEATURES_POLL_MS = 30000
 const FEATURES_TIMEOUT_MS = 20000
 // How long cs may take to list its settings before the read counts as failed.
 const SETTINGS_TIMEOUT_MS = 10000
+// How long one append to the session log may take: each waits for the one
+// before it, so one that hung would hold back every later line unsaid.
+const RECORD_TIMEOUT_MS = 10000
 
 
 // The wrap key's question, and the answer that runs /wrap. `$.ui.ask` opens
@@ -222,8 +225,8 @@ export const LOGS = {
 // What became of the automatic /clear at each main-loop turn that ended with a
 // handoff armed: the line the session log keeps of it and, for a /clear that
 // was missed, the transcript row that says so, in a toast's words. A /clear
-// that ran, a count somebody stopped, a count that already runs and a
-// conversation that is not the lead have no row.
+// that ran, a count somebody stopped, a count that already runs, a rotation
+// the person switched off and a conversation that is not the lead have no row.
 export type ClearRecord = { line: string; row?: string }
 const noCount = (why: string): ClearRecord => ({ line: `no count: ${why}`, row: `/clear did not run: ${why}` })
 // What a record says where the sender of a prompt or cs's refusal is not known.
@@ -234,7 +237,7 @@ export type ZeroFlags = { turn: boolean; hint: boolean; band: boolean; bandDrawn
 export const CLEARS = {
   turnEnded: (reason: string): ClearRecord => ({ line: `turn ended (${reason}), handoff armed` }),
   turnEndFailed: (err: string) => noCount(`the turn's end failed (${err})`),
-  disabled: noCount('rotation disabled (CS_ROTATE_DISABLE=1)'),
+  disabled: { line: 'no count: rotation disabled (CS_ROTATE_DISABLE=1)' },
   notLead: { line: "no count: not this session's lead" },
   unanswered: (reason: string) => noCount(`turn not answered (${reason})`),
   disarmed: noCount('the handoff is no longer armed'),
@@ -2212,7 +2215,7 @@ async function appendToSessionLog($: EngineInterface, entry: string) {
   try {
     const cwd = await $.session.cwd()
     if ((await $.fs.exists(`${cwd}/.cs/local/disabled`)) || !(await isCsSession($, cwd))) return
-    const result = await $.process.run(['bash', '-c', APPEND_TO_SESSION_LOG, 'bash', cwd], { stdin: entry })
+    const result = await $.process.run(['bash', '-c', APPEND_TO_SESSION_LOG, 'bash', cwd], { stdin: entry, timeoutMs: RECORD_TIMEOUT_MS })
     if (result.exitCode !== 0) failure = result.stderr.split('\n').filter(l => l.trim() !== '').slice(-1)[0] ?? LOGS.appendExited(result.exitCode)
   } catch (err) {
     failure = String(err instanceof Error ? err.message : err)

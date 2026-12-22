@@ -1025,7 +1025,7 @@ to the transcript, in the toast's words; the model does not see it.
 
 | Line after `Auto-clear:` | When | Row |
 |---|---|---|
-| `no count: rotation disabled (CS_ROTATE_DISABLE=1)` | the turn's end starts no count | yes |
+| `no count: rotation disabled (CS_ROTATE_DISABLE=1)` | the turn's end starts no count | no |
 | `no count: turn not answered (<reason>)` | the turn was `aborted`, or ended in a `refusal` or an `error` | yes |
 | `no count: control files refused (<refusal>)` | `cs -vet-session` said no or gave no answer | yes |
 | `no count: the handoff is no longer armed` | another process consumed it as the turn ended | yes |
@@ -1052,7 +1052,7 @@ The mod appends each line through `cs_append_inside` in the deployed
 `cs-shared.sh`, as the hooks do. It writes nothing behind a locked vault
 or while git tracks a control file, and refuses a `session.log` that links out of
 the session. The count and the `/clear` never wait for a line. When a write
-fails, the mod says so once a load, in one transcript row with the error.
+fails or takes over 10 seconds, the mod says so once a load, in one transcript row with the error.
 
 A conversation born of a `/clear` the mod sees can already be at the forced mark
 when its first turn ends. The mod shows a toast once and skips forced rotation

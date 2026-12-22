@@ -1704,7 +1704,7 @@ test('every other way an armed handoff starts no count, or loses the one it has,
   }
   envVars.CS_ROTATE_DISABLE = '1'
   await turnComplete()
-  await leaves([ended, 'no count: rotation disabled (CS_ROTATE_DISABLE=1)'], ['/clear did not run: rotation disabled (CS_ROTATE_DISABLE=1)'])
+  await leaves([ended, 'no count: rotation disabled (CS_ROTATE_DISABLE=1)'], [])
   delete envVars.CS_ROTATE_DISABLE
 
   sessionId = 'uuid-teammate'
