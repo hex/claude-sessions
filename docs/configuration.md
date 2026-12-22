@@ -206,7 +206,8 @@ export CS_DATE_REMINDER_DISABLE="1"
 export CS_CLARIFY_DISABLE="1"
 
 # Hide Other Sessions at startup, resume, /clear and compaction.
-# By default Claude asks where to work if another session's goal matches.
+# By default Claude asks where to work if another session's goal matches,
+# and sends other sessions the facts they need.
 export CS_OTHER_SESSIONS_DISABLE="1"
 
 # Opt a session out of the narrative line: the one sentence scope-prompt adds to
