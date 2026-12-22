@@ -628,6 +628,11 @@ export function register(on: On) {
       // Asked beside the steps below, not ahead of them: the line is written
       // even when one of them never returns, and the footer does not wait.
       const armed = recordTurnEnd($, e.reason)
+      // Read before anything is waited for: a count that runs as the turn ends
+      // goes on, whatever ended the turn, and can clear before the steps below
+      // are through. That turn's end misses no /clear.
+      const counting = ticker !== undefined
+      const missed = (record: ClearRecord) => recordNoCount($, armed, counting ? CLEARS.counting : record)
       try {
         await changeFooter($, () => { working = IDLE })
         finishTurnOver = true
@@ -637,9 +642,9 @@ export function register(on: On) {
         // The rotation below is decided from cs's current answer, so this
         // read is waited for; the turn is over, nothing paints meanwhile.
         await readSettings($)
-        await forceRotation($, e.reason, armed)
+        await forceRotation($, e.reason, missed)
       } catch (err) {
-        recordNoCount($, armed, CLEARS.turnEndFailed(String(err)))
+        missed(CLEARS.turnEndFailed(String(err)))
         throw err
       }
     }
@@ -2013,11 +2018,10 @@ async function noteConversation($: EngineInterface, id: string): Promise<boolean
 // hook has returned (measured: a 0 ms timer scheduled in turn.complete ran the
 // command). A rejected run is not retried; the button stays for the person.
 // While a queue runs its tasks the /rotate is the Stop hook's to ask for, and
-// only the countdown on an armed handoff runs from here. `armed` is whether
-// a handoff was as the turn ended: each way out that then starts no count is
-// recorded.
-async function forceRotation($: EngineInterface, reason: string, armed: Promise<boolean>) {
-  const missed = (record: ClearRecord) => recordNoCount($, armed, record)
+// only the countdown on an armed handoff runs from here. Each way out that
+// starts no count goes to `missed`, which records it if a handoff was armed as
+// the turn ended.
+async function forceRotation($: EngineInterface, reason: string, missed: (record: ClearRecord) => void) {
   if ((fileValue('CS_ROTATE_DISABLE') ?? await $.env.get("CS_ROTATE_DISABLE")) === '1') return missed(CLEARS.disabled)
   if (!(await ownsRotation($))) return missed(CLEARS.notLead)
   const id = await $.session.id()
@@ -2188,11 +2192,9 @@ async function recordTurnEnd($: EngineInterface, reason: string): Promise<boolea
 }
 
 // Records a way out of a turn's end that starts no count, where a handoff was
-// armed as the turn ended. A count that runs by then goes on, whatever ended
-// the turn, and misses nothing.
+// armed as the turn ended.
 function recordNoCount($: EngineInterface, armed: Promise<boolean>, record: ClearRecord) {
-  const outcome = ticker ? CLEARS.counting : record
-  void armed.then(was => { if (was) recordClear($, outcome) })
+  void armed.then(was => { if (was) recordClear($, record) })
 }
 
 // A load runs no count, and the engine cancelled the one a reload found

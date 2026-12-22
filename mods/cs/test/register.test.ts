@@ -1818,6 +1818,9 @@ test('every other way an armed handoff starts no count, or loses the one it has,
   register(on as any)
   await hooks['session.start']($, { cwd: '/work', surface: 'terminal', isInteractive: true }, async (e) => ({ cwd: e.cwd }))
   await leaves(['mod loaded with a handoff armed; no count'], [])
+  sessionId = 'uuid-teammate'
+  await hooks['session.start']($, { cwd: '/work', surface: 'terminal', isInteractive: true }, async (e) => ({ cwd: e.cwd }))
+  await leaves([], [])
 })
 
 // A cloned repository can carry an armed handoff, and a person can opt a
@@ -1860,6 +1863,53 @@ test('a handoff marker whose read never answers holds back no turn\'s end and no
   } finally {
     $.fs.read = read
   }
+})
+
+test('a turn\'s end and a load go on when the session cannot say where it is, and the record says once that it was not made', async () => {
+  arm()
+  envVars.CS_ROTATE_DISABLE = '1'
+  const cwd = $.session.cwd
+  const lost = ['what became of the automatic /clear could not be written to session.log: no session']
+  const failNext = () => { $.session.cwd = async () => { $.session.cwd = cwd; throw new Error('no session') } }
+  try {
+    failNext()
+    await turnComplete()
+    await settle()
+    expect(logs).toEqual(lost)
+    register(on as any)
+    logs = []
+    failNext()
+    await hooks['session.start']($, { cwd: '/work', surface: 'terminal', isInteractive: true }, async (e) => ({ cwd: e.cwd }))
+    await settle()
+    expect(logs).toEqual(lost)
+  } finally {
+    $.session.cwd = cwd
+  }
+})
+
+// The zero can land while a turn's end still waits on its reads.
+test('a turn that ends under a count misses nothing, though the count clears before the turn\'s end is through', async () => {
+  atFive()
+  arm(); percent = 80
+  await keys()
+  await turnComplete()
+  await tick(GRACE_SECONDS - 1)
+  await recorded()
+  const run = $.process.run
+  let listed!: () => void
+  $.process.run = async (argv: string[], init: any) => {
+    if (argv[1] === '-config') await new Promise<void>(resolve => { listed = resolve })
+    return run(argv, init)
+  }
+  const ended = turnComplete({ reason: 'aborted' })
+  await settle()
+  $.process.run = run
+  await tick()
+  expect(ran).toEqual([CLEAR])
+  listed()
+  await ended
+  expect(await recorded()).toEqual([line('turn ended (aborted), handoff armed'), line('/clear ran'), line('no count: a count already running')])
+  expect(logs).toEqual([])
 })
 
 // The append runs here as it does under Claude Code: a real bash, the library
