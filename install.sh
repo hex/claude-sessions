@@ -1785,7 +1785,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "ea7ccaf86b0b661b6ad93652e347502d1051ffc937d262552093bffeaa0e6fc3  bin/cs"
+    "dd0f77c73c62f8a6603c5602d6a3ce67c4952afee0193dbc0de107e18bfb28c5  bin/cs"
     "bfc5430e763286af86640f384d3be60a3a9949fc74d5a01b6af89c0dd49c71a2  bin/cs-secrets"
     "84bfb03d8fbb623128b9c0094e59cf155f7c62ff7d91ea0032071bf539a1ec84  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
@@ -1797,13 +1797,13 @@ CS_PAYLOAD_SHA256=(
     "0202455687b8c8a584cfc1ecf0439de03e8f70fcb0062e479484fdfeb4b83147  hooks/prompt-rewriter.sh"
     "ef8919b2b8eb32d126fbde185ae5169c66d59d2620487d1dbb68beb351bbca3a  hooks/prompt-rewriter-model.sh"
     "12f652d5dde509f2d6ed9922153210509e1dc3a809a6fe8abaca8d429b9f5910  hooks/prompt-rewriter-vendor.sh"
-    "ae8762ca97646549f2d339a40d539ba58cc33404195857ad8a6547caf7300c9b  hooks/wrap-sweep.md"
+    "cf72ff75f4e148c320670dfd68ccfb184a34d7e832c40acacf3d75449c9a4310  hooks/wrap-sweep.md"
     "0d304935cf53b79ffa4fe35b1dc2eb7d64952f40f4bb632f642c494760e7ab9c  hooks/wrap-summary.md"
     "8078079bd2ec3a5643918c95b326ce5c557aa32d7e19492e1a1f0cb23f5d882e  hooks/unattended-guard.sh"
     "17da2be16d499abdf6c3b5ce664cb0d5088b63b4ae08a98e256c25f82f7824f6  hooks/fence-guard.sh"
     "b1092bad7ccb756c224d455d70565f284d04ba0a7914261a91591ee0b47d613f  hooks/unattended-policy.md"
     "96456fdef85868b4473ffd483a6ee97a4cede8bdda026d3f67ed431cdab635a3  hooks/unattended-check.sh"
-    "72bda979a7197d41a6fe81f699b9375994f26afc2ffe3e035a4f3efd2e968ecf  hooks/session-start.sh"
+    "7669fe8aa3bb74a9c2ae657c320647664afc61785c0dd3cfca60cf3059156740  hooks/session-start.sh"
     "618a900db9af05434ab3461c22082cda1238fb2f10ca00e642630050d193fcba  hooks/autosave-commits.sh"
     "ce3ff07914355b0b0649bcff99808ab71ae63331fef6d167eacf0bd560d84477  hooks/stop-blocks.sh"
     "33ba7025ea84d6fb0349e58bd2669b4da34247f1544b626bf33c4f30dd79cd73  hooks/stop-notices.sh"
@@ -1811,7 +1811,7 @@ CS_PAYLOAD_SHA256=(
     "bf1cdbf270093f926a8cae23742f24d5b02b44322529cc33f22c7e99a0103bbd  hooks/subagent-context.sh"
     "53b16016dd6d087c3cc3db7e4acf8de6629e149e3b7f326f0731b36809574156  hooks/tool-failure-logger.sh"
     "2736fd914673827102dd9e1ec60b1c385d8cfef56bac3b8579fde953d22fdbcb  hooks/session-auto-approve.sh"
-    "c67b63c65ce19ff508b31a59d81d790a8d97a50ce3d5cf793308c72e82238931  hooks/scope-prompt.sh"
+    "4135e504fc85097ed136b895a8866b2b543f1ef797ef736e37c8d82ef4d81a30  hooks/scope-prompt.sh"
     "216948bb2f857258ee53ae78e60e9d7df32ab01f6207aa149688afa9cc3f3806  hooks/session-history-mirror.sh"
     "9e06eaa16960dff49881234c8a479c2f8d2dd8d672283056e1591c4528e755ab  commands/checkpoint.md"
     "13dba9924f5c61d54c1c849b26fcc41e4ca7bff8290e8cf7ed07f5a0b628d86a  commands/wrap.md"
