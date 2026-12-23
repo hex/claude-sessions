@@ -464,6 +464,23 @@ _cs_lies_within() {  # path, ancestor
     done
 }
 
+# True when the session at the sessions-root entry <entry> is another than
+# the one at <dir>, with its folder inside that one's: the physical folder
+# <entry> leads to, so an entry that links into <dir> counts. False when
+# <dir> is a link, whose removal or rename takes no folder with it. Twin of
+# entry_inside in tui/src/session.rs.
+_cs_entry_inside() {  # entry, dir
+    local phys
+    [ ! "$1" -ef "$2" ] && [ ! -L "$2" ] || return 1
+    phys=$(cd -P -- "$1" 2> /dev/null && pwd -P) || return 1
+    _cs_lies_within "$phys" "$2"
+}
+
+# True when the sessions-root entries <entry> and <dir> are one folder.
+_cs_same_entry() {  # entry, dir
+    [ "$1" -ef "$2" ]
+}
+
 # A fenced reservation among <records> stops the route before it stages work.
 # The job's own spawn and the open of its taker pass before they ask here.
 _claim_refuse_fenced() {  # member, records
@@ -699,12 +716,14 @@ _claim_naming_job() {  # group, id
 # is <dir>, one "<group>\037<job>\037<member>\037<claim dir>" line each, in
 # name order (_claim_folders). The claim names that session when the
 # sessions-root entry it names is the same folder (-ef), so a name typed in
-# another letter case or a link to the folder counts. A stale claim
+# another letter case or a link to the folder counts. <test>, a function
+# given that entry and <dir>, asks something else in its place
+# (_cs_entry_inside: the session's folder lies inside <dir>). A stale claim
 # (ruling 13) holds nothing and is left out. rc 2, printing what it cannot
 # read, when cs cannot read the claims, when a claim holds a NUL byte, or
 # when a claim it cannot read names no member (group) or this one.
-_claims_naming() {  # member|group, session dir
-    local folders d rec rc line group job member name found=""
+_claims_naming() {  # member|group, session dir, [test]
+    local folders d rec rc line group job member name found="" names="${3:-_cs_same_entry}"
     folders=$(_claim_folders) || { _claim_walk_problem "$folders"; return 2; }
     while IFS= read -r d; do
         [ -n "$d" ] || continue
@@ -720,7 +739,7 @@ _claims_naming() {  # member|group, session dir
                 member="${rec%%$'\037'*}"
                 name="$member"
                 [ "$1" = member ] || name="$group"
-                [ ! "$SESSIONS_ROOT/$name" -ef "$2" ] || found="$found$group"$'\037'"$job"$'\037'"$member"$'\037'"$d"$'\n'
+                ! "$names" "$SESSIONS_ROOT/$name" "$2" || found="$found$group"$'\037'"$job"$'\037'"$member"$'\037'"$d"$'\n'
                 ;;
             1 | 3) ;;
             *)
@@ -734,7 +753,7 @@ _claims_naming() {  # member|group, session dir
                         "$1: "?*) name="${line#"$1: "}"; break ;;
                     esac
                 done < "$d/claim"
-                if [ -z "$name" ] || ! _cs_claim_field_ok "$name" || [ "$SESSIONS_ROOT/$name" -ef "$2" ]; then
+                if [ -z "$name" ] || ! _cs_claim_field_ok "$name" || "$names" "$SESSIONS_ROOT/$name" "$2"; then
                     printf '%s\n' "$d"
                     return 2
                 fi

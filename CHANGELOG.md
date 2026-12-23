@@ -20,6 +20,7 @@ All notable changes to cs are documented here. Release notes are also available 
 - `tests/ci_wait.sh` retries a failed `gh run view` read up to four times, each wait twice the one before, so a network outage of a few minutes no longer ends a CI wait with exit 4. At the default 30-second interval it waits 7.5 minutes in all.
 - `cs -rm <group>` refuses while a closed job of the group still holds a checkout, and names the job. Before, the removal dropped the claim even when the member's claude could still write. `--force` releases such a claim first, and stops when the member still runs. The picker's delete refuses the same case.
 - The picker no longer renames a group or a member while a job holds the member's checkout. It names the job to close.
+- `cs -rm` and the picker's delete no longer remove a session whose folder holds the folder of a member with a job that holds its checkout, `--force` or not. They name the job to close.
 
 ## 2026.12.3
 

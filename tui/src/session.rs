@@ -2185,15 +2185,22 @@ fn take_claims_lock(root: &Path, name: &str) -> Result<ClaimsLock, String> {
     }
 }
 
+/// Whether the session at `entry` is another than the one at `path`, with
+/// its folder inside that one's: the physical folder `entry` leads to, so an
+/// entry that links into it counts. False when `path` is a link, whose
+/// removal or rename takes no folder with it. Twin of `_cs_entry_inside` in
+/// lib/54-checkouts.sh.
+fn entry_inside(entry: &Path, path: &Path) -> bool {
+    !same_file(entry, path)
+        && !path.symlink_metadata().is_ok_and(|m| m.is_symlink())
+        && fs::canonicalize(entry).is_ok_and(|real| real.ancestors().any(|dir| same_file(dir, path)))
+}
+
 /// Whether renaming the sessions-root entry at `path` changes where the
 /// session at `entry` is: it is that session, or its folder lies inside the
 /// folder that moves. Renaming a link moves no folder.
 fn moves_with(entry: &Path, path: &Path) -> bool {
-    if same_file(entry, path) {
-        return true;
-    }
-    !path.symlink_metadata().is_ok_and(|m| m.is_symlink())
-        && fs::canonicalize(entry).is_ok_and(|real| real.ancestors().any(|dir| same_file(dir, path)))
+    same_file(entry, path) || entry_inside(entry, path)
 }
 
 /// Holds the claims for a rename of session `name` at `path`, until dropped,
@@ -2221,7 +2228,10 @@ pub fn hold_claims_for_rename(root: &Path, name: &str, path: &Path) -> Result<Cl
 
 /// Why `cs -rm` refuses, whatever it is granted, to remove session `name` at
 /// `path`: a live claim names it as a job's member ([`claim_naming_member`]),
-/// or cs cannot read the claims. Twin of `_refuse_claimed_member` in
+/// or names one whose folder lies inside the folder that goes
+/// ([`entry_inside`]), or cs cannot read the claims. A job of `name` itself
+/// whose member lies inside does not refuse here: [`open_jobs_refusal`] and
+/// [`unreleased_jobs_refusal`] do. Twin of `_refuse_claimed_member` in
 /// lib/65-sessions.sh; the messages are its.
 fn claimed_member_refusal(root: &Path, name: &str, path: &Path) -> Option<String> {
     // Unattended jobs have no checkout claim. Match the folder even
@@ -2250,13 +2260,29 @@ fn claimed_member_refusal(root: &Path, name: &str, path: &Path) -> Option<String
         }
     }
     match claim_naming_member(root, path) {
-        Ok(None) => None,
-        Ok(Some((group, job, dir))) => Some(format!(
-            "cs -rm: job {group}/{job} holds {name}'s checkout (claim {}); close it with /job close {job} in {group}, then remove {name}",
-            dir.display()
-        )),
+        Ok(None) => {}
+        Ok(Some((group, job, dir))) => {
+            return Some(format!(
+                "cs -rm: job {group}/{job} holds {name}'s checkout (claim {}); close it with /job close {job} in {group}, then remove {name}",
+                dir.display()
+            ))
+        }
+        Err(what) => {
+            return Some(format!(
+                "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job holds {name}'s checkout; nothing was removed",
+                what.display()
+            ))
+        }
+    }
+    match claims_naming(root, ClaimParty::Member, |entry| entry_inside(entry, path)) {
+        Ok(claims) => claims.into_iter().find(|claim| !same_file(&root.join(&claim.group), path)).map(|LiveClaim { group, job, member, dir }| {
+            format!(
+                "cs -rm: job {group}/{job} holds {member}'s checkout (claim {}), and the folder of {member} lies inside {name}; close it with /job close {job} in {group}, then remove {name}",
+                dir.display()
+            )
+        }),
         Err(what) => Some(format!(
-            "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job holds {name}'s checkout; nothing was removed",
+            "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job holds the checkout of a session inside {name}; nothing was removed",
             what.display()
         )),
     }
