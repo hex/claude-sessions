@@ -711,47 +711,54 @@ _group_abandon_jobs() {  # name
     done <<< "$jobs"
 }
 
-# The closed jobs of the group whose folder is <group dir> that a live claim
-# still names (_claims_naming), one "<group>\037<id>\037<member>" line each,
-# as the claim spells them, in the order of their ids: a fenced job closed
-# while its member's claude ran, or a close killed before its release. The
-# claims are read only when the group has a closed job. rc 2, printing what
-# cs cannot read, as _claims_naming.
-_group_unreleased_jobs() {  # group dir
-    local d claims group id member closed=""
+# The jobs of the group whose folder is <group dir> that a live claim names
+# (_claims_naming), one "<group>\037<id>\037<member>" line each, as the claim
+# spells them, in the order of their ids. Beside the jobs with no outcome,
+# that is a fenced job closed while its member's claude ran, a close killed
+# before its release, and a job whose record cs cannot read. The claims are
+# read only when the group has a job folder. rc 2, printing what cs cannot
+# read, as _claims_naming.
+_group_held_jobs() {  # group dir
+    local d claims group id member jobs=""
     for d in "$1/.cs/local/jobs"/*; do
-        ! _job_closed "$d" || closed=yes
+        [ ! -d "$d" ] || jobs=yes
     done
-    [ -n "$closed" ] || return 0
+    [ -n "$jobs" ] || return 0
     claims=$(_claims_naming group "$1") || { printf '%s\n' "$claims"; return 2; }
     while IFS=$'\037' read -r group id member _; do
-        [ -n "$id" ] && _job_closed "$1/.cs/local/jobs/$id" || continue
-        printf '%s\037%s\037%s\n' "$group" "$id" "$member"
+        [ -z "$id" ] || printf '%s\037%s\037%s\n' "$group" "$id" "$member"
     done <<< "$claims" | env LC_ALL=C sort -u
 }
 
-# Settles the closed jobs of the group cs -rm takes with the entry <name>
-# whose claims still stand (_group_unreleased_jobs): once the group is no
-# session, such a claim holds nothing, while its member's claude may still
-# write under it. Refuses the removal, naming each job; with <force> it
-# finishes the release of each instead (_job_close). Called directly: a
-# release that is refused stops the removal. The picker's delete, which
-# offers no force, refuses the same (unreleased_jobs_refusal in
-# tui/src/session.rs).
-_settle_group_closed_jobs() {  # name, [force]
-    local held group id member rc=0 removed=0 listed=""
-    held=$(_group_unreleased_jobs "$SESSIONS_ROOT/$1") || rc=$?
+# Settles the claims that name jobs of the group cs -rm takes with the entry
+# <name> (_group_held_jobs), its jobs with no outcome aside, which
+# _refuse_group_with_open_jobs and _group_abandon_jobs settle first: once the
+# group is no session, such a claim holds nothing, while its member's claude
+# may still write under it. Claims or a job record cs cannot read refuse the
+# removal in every mode, and "check" looks for nothing else, so cs -rm
+# --force refuses over them before it closes a job. "refuse" names each job
+# that holds a checkout; "release" finishes the release of each
+# (_job_close). Called directly: a release that is refused stops the removal.
+# The picker's delete, which offers no force, refuses the same
+# (unreleased_jobs_refusal in tui/src/session.rs).
+_settle_group_held_jobs() {  # name, check|refuse|release
+    local held group id member record rc=0 removed=0 listed=""
+    held=$(_group_held_jobs "$SESSIONS_ROOT/$1") || rc=$?
     [ "$rc" != 0 ] || [ -n "$held" ] || return 0
     _group_removed_by "$1" > /dev/null || removed=$?
     [ "$removed" != 1 ] || return 0
     [ "$rc" = 0 ] \
         || error "cs -rm: cs cannot read the claims ($held), so it cannot tell whether a job of $1 still holds a checkout; nothing was removed; repair that claim by hand, or delete it once no job uses it, then remove $1"
     while IFS=$'\037' read -r group id member; do
+        record="$SESSIONS_ROOT/$1/.cs/local/jobs/$id"
+        _job_record "$SESSIONS_ROOT/$1" "$id" \
+            || error "cs -rm: job $group/$id ($member) still holds a checkout, and cs cannot read its record $record/job; nothing was removed; repair that record and close the job, or remove $record by hand once no claude works for it"
         listed="${listed:+$listed, }$group/$id ($member)"
     done <<< "$held"
+    [ "$2" != check ] || return 0
     [ "$removed" = 0 ] \
         || error "cs -rm: $(_session_link_only_why "$1"); its jobs still hold a checkout: $listed; put the folder back under the sessions root, then close each again with /job close <id>"
-    [ -n "${2:-}" ] \
+    [ "$2" = release ] \
         || error "cs -rm: $1 has jobs that still hold a checkout: $listed; end each member's session, then close each again with /job close <id> in $1, or add --force"
     while IFS=$'\037' read -r group id member; do
         _job_close "$group" "$id" abandoned

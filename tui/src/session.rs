@@ -2034,16 +2034,16 @@ struct LiveClaim {
     dir: PathBuf,
 }
 
-/// The live claims under `<root>/.checkouts` whose `party` is the session at
-/// `path` (the sessions-root entry it names is the same folder), in name
+/// The live claims under `<root>/.checkouts` whose `party` is a session
+/// `names` accepts, given the sessions-root entry the claim names, in name
 /// order. A stale claim, whose group is no session or whose job folder is
 /// gone, holds nothing. `Err` names what cs cannot read: `.checkouts` or a
 /// claim folder that is a link, no folder or one cs cannot list or search, a
 /// claim that is no regular file or cannot be read, a claim holding a NUL
-/// byte (its folder), or a broken claim whose `party` is no name or this
-/// session. Twin of `_claims_naming` in lib/54-checkouts.sh, through
+/// byte (its folder), or a broken claim whose `party` is no name or one
+/// `names` accepts. Twin of `_claims_naming` in lib/54-checkouts.sh, through
 /// `_claim_folders` and `_claim_read`.
-fn claims_naming(root: &Path, path: &Path, party: ClaimParty) -> Result<Vec<LiveClaim>, PathBuf> {
+fn claims_naming(root: &Path, party: ClaimParty, names: impl Fn(&Path) -> bool) -> Result<Vec<LiveClaim>, PathBuf> {
     let mut found = Vec::new();
     let mut dirs = Vec::new();
     for dir in claim_entries(&root.join(".checkouts"))? {
@@ -2097,7 +2097,7 @@ fn claims_naming(root: &Path, path: &Path, party: ClaimParty) -> Result<Vec<Live
             ClaimParty::Group => group,
         };
         if broken {
-            if !claim_field_ok(named) || same_file(&root.join(named), path) {
+            if !claim_field_ok(named) || names(&root.join(named)) {
                 return Err(dir);
             }
             continue;
@@ -2105,7 +2105,7 @@ fn claims_naming(root: &Path, path: &Path, party: ClaimParty) -> Result<Vec<Live
         if !is_session_dir(&root.join(group)) || !root.join(group).join(".cs/local/jobs").join(job).is_dir() {
             continue;
         }
-        if same_file(&root.join(named), path) {
+        if names(&root.join(named)) {
             found.push(LiveClaim { group: group.to_owned(), job: job.to_owned(), member: member.to_owned(), dir });
         }
     }
@@ -2115,7 +2115,7 @@ fn claims_naming(root: &Path, path: &Path, party: ClaimParty) -> Result<Vec<Live
 /// The first live claim whose member is the session at `path`, as
 /// `(group, job, claim folder)`, read as [`claims_naming`] reads them.
 fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, String, PathBuf)>, PathBuf> {
-    let first = claims_naming(root, path, ClaimParty::Member)?.into_iter().next();
+    let first = claims_naming(root, ClaimParty::Member, |entry| same_file(entry, path))?.into_iter().next();
     Ok(first.map(|claim| (claim.group, claim.job, claim.dir)))
 }
 
@@ -2185,16 +2185,28 @@ fn take_claims_lock(root: &Path, name: &str) -> Result<ClaimsLock, String> {
     }
 }
 
+/// Whether renaming the sessions-root entry at `path` changes where the
+/// session at `entry` is: it is that session, or its folder lies inside the
+/// folder that moves. Renaming a link moves no folder.
+fn moves_with(entry: &Path, path: &Path) -> bool {
+    if same_file(entry, path) {
+        return true;
+    }
+    !path.symlink_metadata().is_ok_and(|m| m.is_symlink())
+        && fs::canonicalize(entry).is_ok_and(|real| real.ancestors().any(|dir| same_file(dir, path)))
+}
+
 /// Holds the claims for a rename of session `name` at `path`, until dropped,
-/// or says why it cannot be renamed: a live claim names it as its job's group
-/// or member, or cs cannot read a claim. A claim names both by session name.
+/// or says why it cannot be renamed: a live claim names it, or a session
+/// whose folder lies inside it, as its job's group or member, or cs cannot
+/// read a claim. A claim names both by session name.
 /// One whose group is no session holds nothing, while its member's claude may
 /// still write under it, and a member under another name can neither reopen
 /// its job nor see it closed.
 pub fn hold_claims_for_rename(root: &Path, name: &str, path: &Path) -> Result<ClaimsLock, String> {
     let lock = take_claims_lock(root, name)?;
     for party in [ClaimParty::Group, ClaimParty::Member] {
-        let claims = claims_naming(root, path, party).map_err(|what| {
+        let claims = claims_naming(root, party, |entry| moves_with(entry, path)).map_err(|what| {
             format!(
                 "cs cannot read the claims ({}), so it cannot tell whether a job holds a checkout; repair that claim by hand, or delete it once no job uses it",
                 what.display()
@@ -2366,30 +2378,44 @@ fn group_goes_with(root: &Path, name: &str, path: &Path) -> std::io::Result<bool
 }
 
 /// Why the picker refuses to remove session `name` at `path`, whatever it
-/// is granted: it is a group with closed jobs that a live claim still names,
-/// listed in the order of their ids. Once the group is no session, such a
-/// claim holds nothing, while its member's claude may still write under it.
+/// is granted: it is a group with jobs that a live claim still names, listed
+/// in the order of their ids. Once the group is no session, such a claim
+/// holds nothing, while its member's claude may still write under it.
 /// `cs -rm` refuses it too, and only its --force finishes their release; the
-/// picker offers no force. Claims cs cannot read refuse it as well. A link to
-/// a folder another entry of `root` is goes alone, and the group with that
-/// entry stays. Twin of `_settle_group_closed_jobs` and
-/// `_group_unreleased_jobs` in lib/54-groups.sh.
+/// picker offers no force. Claims cs cannot read refuse it as well, and so
+/// does such a job whose record it cannot. A link to a folder another entry
+/// of `root` is goes alone, and the group with that entry stays. Asked after
+/// [`open_jobs_refusal`], which names the jobs with no outcome. Twin of
+/// `_settle_group_held_jobs` and `_group_held_jobs` in lib/54-groups.sh.
 fn unreleased_jobs_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Option<String>> {
     let jobs = path.join(".cs/local/jobs");
-    let closed = |job: &Path| job.join("outcome").is_file();
     let Ok(listing) = fs::read_dir(&jobs) else { return Ok(None) };
-    if !listing.flatten().any(|entry| closed(&entry.path())) {
+    if !listing.flatten().any(|entry| entry.path().is_dir()) {
         return Ok(None);
     }
-    let held = claims_naming(root, path, ClaimParty::Group).map(|mut claims| {
-        claims.retain(|claim| closed(&jobs.join(&claim.job)));
-        let mut held: Vec<String> = claims.iter().map(|claim| format!("{}/{} ({})", claim.group, claim.job, claim.member)).collect();
-        held.sort();
+    let mut unread = None;
+    let held = claims_naming(root, ClaimParty::Group, |entry| same_file(entry, path)).map(|mut claims| {
+        claims.sort_by(|a, b| a.job.cmp(&b.job));
+        let mut held: Vec<String> = Vec::new();
+        for claim in claims {
+            let dir = jobs.join(&claim.job);
+            let job = format!("{}/{} ({})", claim.group, claim.job, claim.member);
+            if unread.is_none() && !matches!(job_member(&dir), Ok(Some(_))) {
+                unread = Some((job.clone(), dir));
+            }
+            held.push(job);
+        }
         held.dedup();
         held
     });
     if held.as_ref().is_ok_and(|held| held.is_empty()) || !group_goes_with(root, name, path)? {
         return Ok(None);
+    }
+    if let Some((job, dir)) = unread {
+        return Ok(Some(format!(
+            "cs -rm: job {job} still holds a checkout, and cs cannot read its record {0}/job; nothing was removed; repair that record and close the job, or remove {0} by hand once no claude works for it",
+            dir.display()
+        )));
     }
     Ok(Some(match held {
         Ok(held) => format!(

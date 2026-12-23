@@ -580,7 +580,9 @@ remove_session() {
         _refuse_unresolved_operation "$_name"
         if [ -z "$force" ]; then
             _refuse_group_with_open_jobs "$_name"
-            _settle_group_closed_jobs "$_name"
+            _settle_group_held_jobs "$_name" refuse
+        else
+            _settle_group_held_jobs "$_name" check
         fi
     done
     for _name in "${names[@]}"; do
@@ -618,9 +620,9 @@ _refuse_claimed_member() {  # name
 }
 
 # Takes the claims' mutex, .checkouts/.mutex.lock, which _claim_publish
-# holds while it places a claim, then refuses as _refuse_claimed_member
-# and _refuse_unresolved_operation do. The caller removes session <name>
-# holding it and lets it go with
+# holds while it places a claim, then refuses as _refuse_claimed_member,
+# _refuse_unresolved_operation and _settle_group_held_jobs do. The caller
+# removes session <name> holding it and lets it go with
 # _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock", so no claim lands
 # between this check and the removal. Called directly.
 _remove_hold_claims() {  # name
@@ -638,6 +640,7 @@ _remove_hold_claims() {  # name
     esac
     _refuse_claimed_member "$1"
     _refuse_unresolved_operation "$1"
+    _settle_group_held_jobs "$1" refuse
 }
 
 # Top-level entries of a session root that cs did not put there, one name
@@ -989,18 +992,17 @@ Add --delete-files to remove $them with --force"
     # released: --force does both; without it, a job made while the confirm
     # waited still refuses. The jobs with no outcome come first either way,
     # so the claim of one closed meanwhile is still seen. Its consent file
-    # goes once the session has. A claim placed on the session while the
-    # confirm waited refuses, as one before it did; the check holds the
-    # claims' mutex through the removal. A member is no group, so no job of
-    # its own closes before that check.
+    # goes once the session has. A claim placed on the session, or for a job
+    # of it, while the confirm waited refuses, as one before it did; that
+    # check holds the claims' mutex through the removal. A member is no
+    # group, so no job of its own closes before it.
     local group_gone="" group_rc=0
     group_gone=$(_group_removed_by "$session_name") || group_rc=$?
     if [ -n "$force" ]; then
         _group_abandon_jobs "$session_name"
-        _settle_group_closed_jobs "$session_name" "$force"
+        _settle_group_held_jobs "$session_name" release
     else
         _refuse_group_with_open_jobs "$session_name"
-        _settle_group_closed_jobs "$session_name"
     fi
 
     local drop_age_state=""
