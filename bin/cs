@@ -23358,14 +23358,14 @@ _settle_group_closed_jobs() {  # name, [force]
     _group_removed_by "$1" > /dev/null || removed=$?
     [ "$removed" != 1 ] || return 0
     [ "$rc" = 0 ] \
-        || error "cs -rm: cs cannot read the claims ($held), so it cannot tell whether a closed job of $1 still holds a checkout; nothing was removed"
+        || error "cs -rm: cs cannot read the claims ($held), so it cannot tell whether a job of $1 still holds a checkout; nothing was removed; repair that claim by hand, or delete it once no job uses it, then remove $1"
     while IFS=$'\037' read -r group id member; do
         listed="${listed:+$listed, }$group/$id ($member)"
     done <<< "$held"
     [ "$removed" = 0 ] \
-        || error "cs -rm: $(_session_link_only_why "$1"); its closed jobs still hold a checkout: $listed; put the folder back under the sessions root, then close each again with /job close <id>"
+        || error "cs -rm: $(_session_link_only_why "$1"); its jobs still hold a checkout: $listed; put the folder back under the sessions root, then close each again with /job close <id>"
     [ -n "${2:-}" ] \
-        || error "cs -rm: $1 has closed jobs that still hold a checkout: $listed; end each member's session, then close each again with /job close <id> in $1, or add --force"
+        || error "cs -rm: $1 has jobs that still hold a checkout: $listed; end each member's session, then close each again with /job close <id> in $1, or add --force"
     while IFS=$'\037' read -r group id member; do
         _job_close "$group" "$id" abandoned
     done <<< "$held"

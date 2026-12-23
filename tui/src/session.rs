@@ -2195,7 +2195,10 @@ pub fn hold_claims_for_rename(root: &Path, name: &str, path: &Path) -> Result<Cl
     let lock = take_claims_lock(root, name)?;
     for party in [ClaimParty::Group, ClaimParty::Member] {
         let claims = claims_naming(root, path, party).map_err(|what| {
-            format!("cs cannot read the claims ({}), so it cannot tell whether a job holds a checkout", what.display())
+            format!(
+                "cs cannot read the claims ({}), so it cannot tell whether a job holds a checkout; repair that claim by hand, or delete it once no job uses it",
+                what.display()
+            )
         })?;
         if let Some(LiveClaim { group, job, member, .. }) = claims.first() {
             return Err(format!("job {group}/{job} holds {member}'s checkout; close it with /job close {job} in {group} first"));
@@ -2390,11 +2393,11 @@ fn unreleased_jobs_refusal(root: &Path, name: &str, path: &Path) -> std::io::Res
     }
     Ok(Some(match held {
         Ok(held) => format!(
-            "cs -rm: {name} has closed jobs that still hold a checkout: {}; end each member's session, then close each again with /job close <id> in {name}, or remove it with cs -rm {name} --force, which closes each again",
+            "cs -rm: {name} has jobs that still hold a checkout: {}; end each member's session, then close each again with /job close <id> in {name}, or remove it with cs -rm {name} --force, which closes each again",
             held.join(", ")
         ),
         Err(what) => format!(
-            "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a closed job of {name} still holds a checkout; nothing was removed",
+            "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job of {name} still holds a checkout; nothing was removed; repair that claim by hand, or delete it once no job uses it, then remove {name}",
             what.display()
         ),
     }))
@@ -4461,7 +4464,7 @@ mod tests {
 
         assert_eq!(
             removed("studio"),
-            Err("cs -rm: studio has closed jobs that still hold a checkout: studio/mix (art), studio/paint (game); end each member's session, then close each again with /job close <id> in studio, or remove it with cs -rm studio --force, which closes each again".to_owned())
+            Err("cs -rm: studio has jobs that still hold a checkout: studio/mix (art), studio/paint (game); end each member's session, then close each again with /job close <id> in studio, or remove it with cs -rm studio --force, which closes each again".to_owned())
         );
         assert!(jobs.join("paint/job").is_file(), "the refused group is left whole");
 
@@ -4474,15 +4477,26 @@ mod tests {
         assert_eq!(
             removed("studio"),
             Err(format!(
-                "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a closed job of studio still holds a checkout; nothing was removed",
+                "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job of studio still holds a checkout; nothing was removed; repair that claim by hand, or delete it once no job uses it, then remove studio",
                 held[3].parent().unwrap().display()
             ))
         );
         assert!(jobs.join("paint/job").is_file(), "the group is left whole over a claim cs cannot read");
 
-        for released in [&held[0], &held[1], &held[3]] {
+        for released in [&held[1], &held[3]] {
             fs::remove_file(released).unwrap();
         }
+        fs::remove_file(jobs.join("paint/job")).unwrap();
+        fs::remove_file(jobs.join("paint/outcome")).unwrap();
+        assert_eq!(
+            removed("studio"),
+            Err(format!(
+                "cs -rm: job studio/paint (game) still holds a checkout, and cs cannot read its record {0}/job; nothing was removed; repair that record and close the job, or remove {0} by hand once no claude works for it",
+                jobs.join("paint").display()
+            )),
+            "a job folder with no record keeps the group while a claim names it"
+        );
+        fs::remove_file(&held[0]).unwrap();
         assert_eq!(removed("studio"), Ok(()));
         assert!(!studio.exists() && held[2].is_file(), "a group whose closed jobs hold nothing goes, whatever another group holds");
         let _ = fs::remove_dir_all(&root);

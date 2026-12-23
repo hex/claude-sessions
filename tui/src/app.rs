@@ -4534,15 +4534,33 @@ mod tests {
             assert_eq!(
                 rename(name),
                 Some((
-                    format!("Can't rename {name}: cs cannot read the claims ({}), so it cannot tell whether a job holds a checkout", claim.display()),
+                    format!("Can't rename {name}: cs cannot read the claims ({}), so it cannot tell whether a job holds a checkout; repair that claim by hand, or delete it once no job uses it", claim.display()),
                     StatusLevel::Error
                 ))
             );
             assert!(root.join(name).is_dir() && !root.join("calm").exists(), "{name} stays over a claim cs cannot read");
         }
+        // A session that is a folder inside proj moves with it; a link to proj
+        // moves nothing, and neither does another session.
+        std::fs::create_dir_all(root.join("proj/peer/.cs")).unwrap();
+        std::os::unix::fs::symlink(root.join("proj/peer"), root.join("peer")).unwrap();
+        std::fs::write(claim.join("claim"), "group: studio\njob: paint\nmember: peer\npath: /proj\n").unwrap();
+        assert_eq!(
+            rename("proj"),
+            Some((
+                "Can't rename proj: job studio/paint holds peer's checkout; close it with /job close paint in studio first".to_string(),
+                StatusLevel::Error
+            ))
+        );
+        assert!(root.join("peer/.cs").is_dir(), "the member's folder stays where its session leads");
         assert!(!tmp.join("argv").exists(), "cs-secrets is never asked to move anything");
+        std::fs::create_dir_all(root.join("other/.cs/local")).unwrap();
+        std::os::unix::fs::symlink(root.join("proj"), root.join("alias")).unwrap();
+        for (name, what) in [("alias", "a link to the folder"), ("other", "a session no claim names")] {
+            assert_eq!(rename(name), Some(("Renamed to: calm".to_string(), StatusLevel::Success)), "{what}");
+            if root.join("calm").is_symlink() { std::fs::remove_file(root.join("calm")).unwrap() } else { std::fs::remove_dir_all(root.join("calm")).unwrap() }
+        }
 
-        std::fs::write(claim.join("claim"), "group: studio\njob: paint\nmember: proj\npath: /proj\n").unwrap();
         std::fs::remove_dir_all(&job).unwrap();
         assert_eq!(rename("studio"), Some(("Renamed to: calm".to_string(), StatusLevel::Success)));
         std::env::remove_var("CS_BIN");

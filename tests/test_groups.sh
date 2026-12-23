@@ -3804,9 +3804,10 @@ test_cs_rm_force_abandons_a_groups_open_jobs() {
 # A close killed between outcome and release leaves a closed job's claim on
 # its checkout. cs -rm refuses the group then, before it asks and once the
 # answer is in, naming the job once however many claims name it; jobs with no
-# outcome are named first. A claim cs cannot read refuses --force too, and so
-# does a group only a link leads to, whose jobs nothing can close. --force
-# releases every claim, then removes the group.
+# outcome are named first. A claim cs cannot read refuses --force too, before
+# it closes any job, and so do a job whose record cs cannot read and a group
+# only a link leads to, whose jobs nothing can close. --force releases every
+# claim, then removes the group.
 test_cs_rm_refuses_a_group_whose_closed_job_kept_its_claim() {
     local studio="$CS_SESSIONS_ROOT/studio" copy="$CS_SESSIONS_ROOT/.checkouts/1-1" id claim refusal out rc=0 pid i=0
     _studio_with_game || return 1
@@ -3814,7 +3815,7 @@ test_cs_rm_refuses_a_group_whose_closed_job_kept_its_claim() {
     claim=$(_claim_dir "$CS_SESSIONS_ROOT/game")
     printf 'outcome: failed\n' > "$studio/.cs/local/jobs/$id/outcome"
     cp -R "$claim" "$copy" || return 1
-    refusal="Error: cs -rm: studio has closed jobs that still hold a checkout: studio/$id (game); end each member's session, then close each again with /job close <id> in studio, or add --force"
+    refusal="Error: cs -rm: studio has jobs that still hold a checkout: studio/$id (game); end each member's session, then close each again with /job close <id> in studio, or add --force"
     out=$("$CS_BIN" -rm studio <<< y 2>&1) || rc=$?
     assert_eq "1 $refusal" "$rc $out" "the refusal names the closed job once" || return 1
     mkdir "$studio/.cs/local/jobs/1-1-1" || return 1
@@ -3851,16 +3852,29 @@ test_cs_rm_refuses_a_group_whose_closed_job_kept_its_claim() {
     rm "$studio/notes.txt" || return 1
 
     cp "$claim/claim" "$TEST_TMPDIR/claim" && grep -v '^path: ' "$TEST_TMPDIR/claim" > "$claim/claim" || return 1
+    mkdir "$studio/.cs/local/jobs/1-1-1" || return 1
+    printf 'member: game\nmode: read\nself: no\ncreated: 1\n' > "$studio/.cs/local/jobs/1-1-1/job"
     rc=0
     out=$("$CS_BIN" -rm studio --force < /dev/null 2>&1) || rc=$?
-    assert_eq "1 Error: cs -rm: cs cannot read the claims ($claim), so it cannot tell whether a closed job of studio still holds a checkout; nothing was removed" \
+    assert_eq "1 Error: cs -rm: cs cannot read the claims ($claim), so it cannot tell whether a job of studio still holds a checkout; nothing was removed; repair that claim by hand, or delete it once no job uses it, then remove studio" \
         "$rc $out" "a claim of the group cs cannot read refuses --force" || return 1
-    cp "$TEST_TMPDIR/claim" "$claim/claim" || return 1
+    assert_not_exists "$studio/.cs/local/jobs/1-1-1/outcome" "and no job is closed first" || return 1
+    rm -r "$studio/.cs/local/jobs/1-1-1" && cp "$TEST_TMPDIR/claim" "$claim/claim" || return 1
+
+    local record="$studio/.cs/local/jobs/$id" force
+    mv "$record" "$TEST_TMPDIR/record" && mkdir "$record" && printf 'garbage\n' > "$record/job" || return 1
+    for force in "" --force; do
+        rc=0
+        out=$("$CS_BIN" -rm studio $force <<< y 2>&1) || rc=$?
+        assert_eq "1 Error: cs -rm: job studio/$id (game) still holds a checkout, and cs cannot read its record $record/job; nothing was removed; repair that record and close the job, or remove $record by hand once no claude works for it" \
+            "$rc $out" "a job whose record cs cannot read keeps the group (${force:-no --force})" || return 1
+    done
+    rm -r "$record" && mv "$TEST_TMPDIR/record" "$record" || return 1
 
     mv "$studio" "$TEST_TMPDIR/elsewhere" && ln -s "$TEST_TMPDIR/elsewhere" "$studio" || return 1
     rc=0
     out=$("$CS_BIN" -rm studio --force < /dev/null 2>&1) || rc=$?
-    assert_eq "1 Error: cs -rm: studio is a link to $TEST_TMPDIR/elsewhere, a folder with no entry of its own under $CS_SESSIONS_ROOT; a group must be a session under the sessions root; its closed jobs still hold a checkout: studio/$id (game); put the folder back under the sessions root, then close each again with /job close <id>" \
+    assert_eq "1 Error: cs -rm: studio is a link to $TEST_TMPDIR/elsewhere, a folder with no entry of its own under $CS_SESSIONS_ROOT; a group must be a session under the sessions root; its jobs still hold a checkout: studio/$id (game); put the folder back under the sessions root, then close each again with /job close <id>" \
         "$rc $out" "a group only a link leads to is refused, with the way out" || return 1
     rm "$studio" && mv "$TEST_TMPDIR/elsewhere" "$studio" || return 1
 
@@ -4350,7 +4364,7 @@ Error: job studio/paint is closed as abandoned, but its claim on game's checkout
     done
     rc=0
     out=$("$CS_BIN" -rm studio <<< y 2>&1) || rc=$?
-    assert_eq "1 Error: cs -rm: studio has closed jobs that still hold a checkout: studio/paint (game); end each member's session, then close each again with /job close <id> in studio, or add --force" \
+    assert_eq "1 Error: cs -rm: studio has jobs that still hold a checkout: studio/paint (game); end each member's session, then close each again with /job close <id> in studio, or add --force" \
         "$rc $out" "without --force the refusal names the job" || return 1
     ln -s "$studio" "$CS_SESSIONS_ROOT/alias" || return 1
     out=$("$CS_BIN" -rm alias --force < /dev/null 2>&1) || { echo "  FAIL: a link to the group does not go alone: $out"; return 1; }
