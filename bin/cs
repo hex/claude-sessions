@@ -21992,6 +21992,10 @@ _fence_policy() (
             echo "$name: unsafe sandbox pattern"; return 1 ;;
         esac
     done <<< "$writes"
+    if _fence_unity_member "$folder" "$root" "$writes"; then
+        echo "$name: Unity projects take exclusive jobs; recreate the job without --fenced"
+        return 1
+    fi
     _fence_resolve_grants "$folder" "$root" "$dir" "$writes" "$name" 2>&1 || return 1
     local why
     why=$(_fence_member_complement check "$folder" "${grants[@]}") || {
@@ -22010,8 +22014,28 @@ _fence_policy() (
     done
 )
 
-# No cache roots until the attended Unity trial.
+# No cache roots: a fenced job takes no Unity member (_fence_unity_member).
 _fence_unity_roots() { :; }
+
+# Whether <member> is a Unity member: a Unity project, which
+# ProjectSettings/ProjectVersion.txt marks, is its folder, a folder above it
+# up to the checkout's top, or a folder below it on the way to a write path,
+# that path included. A project elsewhere in the checkout does not count.
+_fence_unity_member() {  # physical member, checkout, writes
+    local p w
+    while IFS= read -r w; do
+        p="$2/${w%/}"
+        case "$p/" in "$1"/*) ;; *) p="$1" ;; esac
+        while :; do
+            if [ -e "$p/ProjectSettings/ProjectVersion.txt" ] || [ -L "$p/ProjectSettings/ProjectVersion.txt" ]; then
+                return 0
+            fi
+            [ "$p" != "$2" ] || break
+            p=${p%/*}
+        done
+    done <<< "$3"
+    return 1
+}
 
 # Seatbelt folds case. A name escapes _unattended_all_but only if its
 # first byte outside ! through ~ follows a prefix of a kept name.
