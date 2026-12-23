@@ -890,7 +890,13 @@ main() {
     fi
 
     if [ -n "$merge_feature" ]; then
-        local _known
+        # The claude of a live fenced take cannot write .git, where /finish
+        # merges.
+        local _known _fenced
+        _fenced=$(_claim_fenced_job_of "$session_name") \
+            || error "cannot verify the fenced take of $session_name; it cannot start"
+        [ -z "$_fenced" ] \
+            || error "fenced job $_fenced is taken by $session_name, and its fence closes .git, where /finish merges; close the job, then run: cs $session_name -finish $merge_feature"
         _known=$(_worktree_features "$session_name")
         case "
 $_known

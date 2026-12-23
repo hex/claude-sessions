@@ -482,7 +482,8 @@ _fence_prompt() {  # prompt
 
 # cs -fence-check <launch nonce>, the one command the guard lets a fenced
 # claude run before its other tools: two writes that show whether the sandbox
-# holds. The first, in the folder of the worker's requests, has to land. The
+# holds. The first, in the folder of the worker's requests, has to land, in the
+# place of whatever an earlier check left there and through no link. The
 # second, in the checkout's .git, has to be refused with EPERM, the sandbox's
 # answer. The guard opens the tools on the line printed for that end alone
 # (hooks/fence-guard.sh). A file that lands in .git stays, for the guard to
@@ -494,7 +495,8 @@ _fence_check_run() {  # launch nonce
     elif why=$(perl -MErrno=EPERM -MFcntl -e '
         my ($scratch, $target, $generation) = @ARGV;
         my ($first, $second);
-        open($first, ">", $scratch) && print({$first} "$generation\n") && close($first)
+        unlink $scratch;
+        sysopen($first, $scratch, O_WRONLY | O_CREAT | O_EXCL) && print({$first} "$generation\n") && close($first)
             or die "cannot write $scratch: $!\n";
         sysopen($second, $target, O_WRONLY | O_CREAT | O_EXCL)
             and die "the sandbox let the write of $target through\n";
