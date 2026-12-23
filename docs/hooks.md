@@ -1073,10 +1073,10 @@ conversation's cwd. A shell command that holds `cd dir && ...` leaves the cwd in
 whatever folder its shell is in. A claude that only inherits the variable (a
 `claude -p` the lead ran, a claude opened in another project) is not the
 conversation the state names, as only the lead's SessionStart binds it, so the
-mod judges that claude by its own cwd. Once found, the folder holds until the mod
-loads again: a `/clear` opens a conversation that the state does not name yet. The
-mod reads the transcript for the prompt bars from the same folder, because Claude
-Code keeps the file under the folder it started in. The filter chat key draws only
+mod judges that claude by its own cwd. After a `/clear` the state names the
+conversation before it until SessionStart binds the one it opened, and the mod keeps
+the folder meanwhile. The mod reads the transcript for the prompt bars from the same
+folder, because a shell's `cd` does not move that file. The filter chat key draws only
 while the cwd is the session's folder, because `cs-filter-chat` reads its setting
 under the cwd.
 
@@ -1118,8 +1118,8 @@ even when the shell carried one. cs writes no settings file.
 
 When Claude Code loads the plugin, at process start or on a plugin reload but
 not on `/clear`, the mod writes `.cs/local/cs.heartbeat` (one UTC
-timestamp) when the cwd has `.cs/local`, the sessions root has an entry for it (as
-for the button), and `cs -vet-session` passes, and `cs -doctor` reports the mod by
+timestamp) when the session's folder, found as above, has `.cs/local`, the sessions
+root has an entry for it (as for the button), and `cs -vet-session` passes, and `cs -doctor` reports the mod by
 that file inside a session: `last loaded <stamp> in this session` as OK, or a WARN
 when the directory is there and no heartbeat is, naming the ways that happens
 (no cs launch since the install, function hooks withheld by
@@ -1328,8 +1328,8 @@ the reloaded pane knows it. A run stopped before the mod's
 files leaves the mod at its previous version, and the record still names it, so
 running `cs -update` again finishes the install. When
 Claude Code loads the plugin, the mod writes `.cs/local/cs-update.heartbeat`
-(one UTC timestamp) when the cwd has `.cs/local`, the sessions root names the directory (as
-for the pane) and `cs -vet-session` passes, and `cs -doctor` reports the
+(one UTC timestamp) when the session's folder has `.cs/local`, the sessions root names it
+(as for the pane) and `cs -vet-session` passes, and `cs -doctor` reports the
 mod from that file through the same `_doctor_check_mod` check it runs for
 the `cs` mod: OK naming when it last loaded in this session, or a WARN naming the
 ways it has not (no cs launch since the install, function hooks withheld by

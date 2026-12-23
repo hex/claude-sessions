@@ -332,9 +332,9 @@ let filterChatVetRefused = false
 // append after the one before it, and whether one that failed has been said.
 let recording: Promise<void> = Promise.resolve()
 let recordFailureSaid = false
-// The session folder this claude was found to lead (ledFolder); undefined
-// until it is, and in a claude that leads none.
-let led: string | undefined
+// The conversation this claude was last found to lead its session with
+// (ledFolder); undefined until it is, and in a claude that leads none.
+let ledAs: string | undefined
 // Counts presses of the clear button: a press acts only if no later press or
 // prompt came while cs was answering it.
 let pressCount = 0
@@ -527,7 +527,7 @@ export function register(on: On) {
   lastRefusal = undefined
   filterChatVetRefused = false
   recording = Promise.resolve(); recordFailureSaid = false
-  led = undefined
+  ledAs = undefined
   featuresWord = undefined; featuresReading = false; featuresClock = undefined; featuresComplaint = undefined
   fileSettings = new Map(); settingsInFlight = undefined; settingsComplaint = undefined
   railFile = undefined; prompts = []; drawnRows = new Map(); shown = new Map(); denied = new Set(); denySaid = false; notYetSaid = false; tailSaid = false; drawnRead = -1; redrawPending = false
@@ -2560,20 +2560,24 @@ async function sessionFolder($: EngineInterface): Promise<string> {
 // conversation. Every claude started under the launch inherits the variable (a
 // `claude -p` the lead ran, a claude opened in another project): the state
 // names none of them, as only the lead's SessionStart binds it, so each keeps
-// its own cwd and what the cwd makes it. The answer holds for the rest of the
-// load: a /clear opens a conversation the state names only once SessionStart
-// has bound it, and the lead's lines and colour do not wait for that.
+// its own cwd and what the cwd makes it. A /clear opens a conversation the
+// state names only once SessionStart has bound it: until then it names the one
+// this claude led before, which answers too. A state that names neither says
+// another claude took the lead.
 async function ledFolder($: EngineInterface): Promise<string | undefined> {
-  if (led !== undefined) return led
   const launched = await $.env.get("CLAUDE_SESSION_DIR")
-  if (launched && (await isCsSession($, launched)) && (await stateNamesConversation($, launched))) led = launched
-  return led
+  if (!launched) return undefined
+  if (ledAs !== undefined && (await stateNamesConversation($, launched, ledAs))) return launched
+  const id = await $.session.id()
+  if (!(await isCsSession($, launched)) || !(await stateNamesConversation($, launched, id))) return undefined
+  ledAs = id
+  return launched
 }
 
-// Whether the state of the session in directory `dir` names this conversation
+// Whether the state of the session in directory `dir` names conversation `id`
 // as the one cs launched. The value may be quoted and may carry trailing
 // spaces, as cs's own state readers allow.
-async function stateNamesConversation($: EngineInterface, dir: string): Promise<boolean> {
+async function stateNamesConversation($: EngineInterface, dir: string, id: string): Promise<boolean> {
   let state: string
   try {
     state = await $.fs.read(`${dir}/.cs/local/state`)
@@ -2581,7 +2585,7 @@ async function stateNamesConversation($: EngineInterface, dir: string): Promise<
     return false // no state: not a session cs launched
   }
   const lead = state.match(/^claude_session_id: *"?([^"\s]+)"?[ \t]*$/m)?.[1]
-  return lead !== undefined && lead === (await $.session.id())
+  return lead === id
 }
 
 // KEEP IN SYNC with isCsSession and resolvedPath in mods/cs-update (the two
@@ -2650,7 +2654,7 @@ async function ownsRotation($: EngineInterface): Promise<boolean> {
   const local = `${cwd}/.cs/local`
   if (!(await $.fs.exists(local)) || (await $.fs.exists(`${local}/disabled`))) return false
   if (!(await isCsSession($, cwd))) return false
-  return stateNamesConversation($, cwd)
+  return stateNamesConversation($, cwd, await $.session.id())
 }
 
 // The features word's press: /finish as if typed, on the one feature ready,

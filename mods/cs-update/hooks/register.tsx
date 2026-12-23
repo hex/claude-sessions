@@ -377,9 +377,9 @@ async function sessionFolder($: EngineInterface): Promise<string> {
   return (await ledFolder($)) ?? (await $.session.cwd())
 }
 
-// KEEP IN SYNC with the rule of ledFolder in mods/cs, which also keeps its
-// answer through a /clear: this mod acts only for the conversation the state
-// names, so it asks again each time.
+// KEEP IN SYNC with the rule of ledFolder in mods/cs, which also answers
+// between a /clear and the state naming the conversation it opened, and leaves
+// .cs/local/disabled, which isLead reads, to its callers.
 // The session folder this claude leads; undefined when it leads none. A shell
 // command that holds `cd dir && ...` leaves the conversation's cwd in dir, so
 // the cwd alone does not say where the session is. The launch exports the
