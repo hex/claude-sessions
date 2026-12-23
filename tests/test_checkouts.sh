@@ -793,18 +793,51 @@ test_fenced_take_cleanup() (
 
 run_test test_fenced_take_cleanup
 
+# What the fence policy reads for a job of studio: a mac whose sandbox works,
+# no settings tier of this machine, and studio's roster.
+_fence_policy_fixture() {
+    local f
+    for f in 01-manifests 52-spawn 52-unattended 54-fence; do
+        # shellcheck disable=SC1090
+        source "$SCRIPT_DIR/../lib/$f.sh" || return 1
+    done
+    mkdir -p "$TEST_TMPDIR/pm" "$SESSIONS_ROOT/studio/.cs/local/group" || return 1
+    _stub_uname "$TEST_TMPDIR" Darwin || return 1
+    printf '#!/bin/sh\nexit 0\n' > "$TEST_TMPDIR/pm/sandbox-exec" && chmod +x "$TEST_TMPDIR/pm/sandbox-exec" || return 1
+    export PATH="$TEST_TMPDIR/pm:$PATH" HOME="$TEST_TMPDIR/home"
+    export CS_CLAUDE_MANAGED_DIR="$HOME/managed" CS_CLAUDE_MANAGED_PREFS_DIR="$HOME/prefs"
+    unset CLAUDE_CONFIG_DIR
+    printf 'game\n' > "$SESSIONS_ROOT/studio/.cs/local/group/members"
+}
+
 test_fenced_gate_after_take() (
     local folder key base ref gen rc=0 out
     _reservation_fixture || return 1
     source "$SCRIPT_DIR/../lib/75-launch.sh" || return 1
+    _fence_policy_fixture || return 1
     _reserve paint game art/ || return 1
     ref="$key/fenced/studio@paint"
     gen=$(_claim_generation "$base/fenced/studio@paint") || return 1
     ( _claim_take "$ref" studio paint spawn game "$gen" ) || return 1
+    rm "$base/fenced/studio@paint/snapshot" || return 1
+    # A group's launch and an unattended run's each add settings of their own.
+    mkdir -p "$folder/.cs/local/group" "$SESSIONS_ROOT/.unattended/game" || return 1
+    printf 'audio\n' > "$folder/.cs/local/group/members"
     out=$(_launch_checkout_gate game "$folder" "" 2>&1) || rc=$?
-    assert_eq 1 "$rc" "second gate refuses" || return 1
-    assert_eq "Error: fenced job studio/paint is taken, but the launch fence is unavailable; game cannot start" "$out" "missing fence named" || return 1
-    assert_file_exists "$base/fenced/studio@paint/snapshot" "snapshot kept" || return 1
+    assert_eq 1 "$rc" "a taker with a roster is refused" || return 1
+    assert_eq "Error: fenced job studio/paint is taken by game, which is a group with a roster of its own, so its claude would get settings beside the fence; game cannot start" "$out" "name the roster" || return 1
+    rm "$folder/.cs/local/group/members" || return 1
+    printf 'running\n' > "$SESSIONS_ROOT/.unattended/game/state"
+    rc=0
+    out=$(_launch_checkout_gate game "$folder" "" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "a taker with a going run is refused" || return 1
+    assert_eq "Error: fenced job studio/paint is taken by game, which has an unattended run going, so its claude would get settings beside the fence; game cannot start" "$out" "name the run" || return 1
+    rm "$SESSIONS_ROOT/.unattended/game/state" || return 1
+    rc=0
+    _launch_checkout_gate game "$folder" "" || rc=$?
+    assert_eq 0 "$rc" "second gate passes the taker" || return 1
+    assert_eq "$ref" "$_CS_FENCED_REF" "the take its claude is bound to" || return 1
+    assert_file_exists "$base/fenced/studio@paint/snapshot" "missing snapshot written" || return 1
     assert_eq "$ref" "$(_claims_of_taker game)" "job stays taken" || return 1
 )
 
@@ -1039,6 +1072,10 @@ test_fenced_gate_by_identity() (
     gen=$(_claim_generation "$base/fenced/studio@sound") || return 1
     _claim_take "$key/fenced/studio@sound" studio sound spawn audio "$gen" || return 1
     ln -s "$folder/audio" "$SESSIONS_ROOT/mixer" || return 1
+    out=$(_launch_checkout_gate mixer "$SESSIONS_ROOT/mixer" "" first 2>&1) || rc=$?
+    assert_eq 1 "$rc" "first gate refuses the second name" || return 1
+    assert_eq "Error: fenced job studio/sound is taken by audio; open it with: cs audio" "$out" "first gate names the taker" || return 1
+    rc=0
     # The take is tied to the folder even if Git now discovers another root.
     git -C "$folder/audio" init -q || return 1
     out=$(_claim_fenced_job_of mixer) || rc=$?
@@ -1046,7 +1083,7 @@ test_fenced_gate_by_identity() (
     assert_eq studio/sound "$out" "same job through the second name" || return 1
     out=$(_launch_checkout_gate mixer "$SESSIONS_ROOT/mixer" "" 2>&1) || rc=$?
     assert_eq 1 "$rc" "final gate refuses" || return 1
-    assert_eq "Error: fenced job studio/sound is taken, but the launch fence is unavailable; mixer cannot start" "$out" "name the live take" || return 1
+    assert_eq "Error: fenced job studio/sound is taken by audio; open it with: cs audio" "$out" "name the live take" || return 1
 )
 
 run_test test_fenced_gate_by_identity
@@ -1201,7 +1238,7 @@ test_taken_folder_without_original_link() (
     ln -s "$folder" "$SESSIONS_ROOT/audio" || return 1
     out=$(_launch_checkout_gate mixer "$SESSIONS_ROOT/mixer" "" 2>&1) || rc=$?
     assert_eq 1 "$rc" "original link changed" || return 1
-    assert_eq "Error: fenced job studio/sound is taken, but the launch fence is unavailable; mixer cannot start" "$out" "nested checkout still occupied" || return 1
+    assert_eq "Error: fenced job studio/sound is taken by audio, which no longer names this folder; mixer cannot start" "$out" "nested checkout still occupied" || return 1
     rm "$SESSIONS_ROOT/audio" || return 1
     out=$(_claim_fenced_job_of game 2>&1) || return 1
     assert_eq "" "$out" "nonmember stays free" || return 1

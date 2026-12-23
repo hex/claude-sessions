@@ -4102,11 +4102,7 @@ run_test test_fenced_job_record
 
 # Hand-build a supported job record so the routing test also runs on Linux.
 _fenced_game_job() {
-    mkdir -p "$TEST_TMPDIR/pm" || return 1
-    _stub_uname "$TEST_TMPDIR" Darwin || return 1
-    printf "#!/bin/sh\nexit 0\n" > "$TEST_TMPDIR/pm/sandbox-exec" || return 1
-    chmod +x "$TEST_TMPDIR/pm/sandbox-exec" || return 1
-    export PATH="$TEST_TMPDIR/pm:$PATH"
+    _on_a_mac || return 1
     local job="$CS_SESSIONS_ROOT/studio/.cs/local/jobs/paint"
     _studio_with_consenting_game || return 1
     # The canary needs a disjoint member in the same checkout as game.
@@ -4116,6 +4112,14 @@ _fenced_game_job() {
     mkdir -p "$job" || return 1
     printf 'member: game\nmode: write\nself: no\nfenced: yes\nwrite: art/\ncreated: 1\n' > "$job/job" || return 1
     printf 'Paint\n' > "$job/brief.md"
+}
+
+# The claude started last got the fence of the take in <claim dir> as its
+# only settings, no member folder and no permission mode.
+_started_fenced() {  # claim dir, what
+    assert_eq "$(printf '%s\n' --settings "$1/fence.json" --name)" "$(_argv | sed -n 1,3p)" "$2: the fence, then --name" || return 1
+    assert_eq 1 "$(_argv | grep -c -e '^--settings' -e '^--add-dir' -e '^--permission-mode')" "$2: no other settings, folder or permission mode" || return 1
+    assert_file_exists "$1/fence.json" "$2: the fence is written" || return 1
 }
 
 test_fenced_send_and_gate() (
@@ -4128,16 +4132,53 @@ test_fenced_send_and_gate() (
     assert_eq $'studio\tpaint' "$(sed -n 2p "$seed")" "matching seed" || return 1
     token=$(sed -n 1p "$seed") || return 1
     out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$token" "$CS_BIN" game </dev/null 2>&1) || rc=$?
-    assert_eq 1 "$rc" "no unfenced worker" || return 1
-    assert_eq "Error: fenced job studio/paint is taken, but the launch fence is unavailable; game cannot start" "$(printf '%s\n' "$out" | tail -1)" "second gate" || return 1
+    assert_eq 0 "$rc" "the job's own window opens: $out" || return 1
+    _started_fenced "$dir" "spawned window" || return 1
     assert_eq "session: game" "$(sed -n 2p "$dir/taken")" "member is taker" || return 1
     assert_eq "launch: $token" "$(grep '^launch:' "$dir/taken")" "launch bound" || return 1
-    assert_file_exists "$dir/snapshot" "snapshot before refusal" || return 1
+    assert_file_exists "$dir/snapshot" "snapshot before the start" || return 1
     assert_not_exists "$seed" "spent seed" || return 1
-    assert_not_exists "$TEST_TMPDIR/argv" "no worker ran" || return 1
+    # Its window closed, and the member is opened again by hand.
+    rm "$TEST_TMPDIR/argv" || return 1
+    out=$("$CS_BIN" game <<< y 2>&1) || rc=$?
+    assert_eq 0 "$rc" "the taker opens again: $out" || return 1
+    _started_fenced "$dir" "reopened by hand" || return 1
+    # That resume fails, and the same open starts a second claude.
+    cat > "$TEST_TMPDIR/claude" << STUB
+#!/bin/bash
+printf '%s\n' "\$@" >> "$TEST_TMPDIR/argv-all"
+case "\$*" in *--resume*) exit 1 ;; esac
+exit 0
+STUB
+    out=$("$CS_BIN" game <<< y 2>&1) || rc=$?
+    assert_eq 0 "$rc" "the second claude ends well: $out" || return 1
+    assert_eq "$(printf '%s\n' --settings "$dir/fence.json" --name --settings "$dir/fence.json" --name)" \
+        "$(grep -A 2 '^--settings' "$TEST_TMPDIR/argv-all" | grep -v '^--$')" "both starts carry the fence" || return 1
 )
 
 run_test test_fenced_send_and_gate
+
+# claude remote-control takes no settings file, so no fenced take is served:
+# not by the window spawned for the job, nor by its taker opened by hand.
+test_fenced_take_is_not_served_remotely() (
+    local out rc=0 seed="$CS_SESSIONS_ROOT/.spawn/game.seed" token
+    _fenced_game_job && _in_group studio job-send paint > /dev/null || return 1
+    cp "$seed" "$TEST_TMPDIR/seed" && token=$(sed -n 1p "$seed") || return 1
+    out=$(CS_SPAWN_TOKEN="$token" "$CS_BIN" game --remote < /dev/null 2>&1) || rc=$?
+    assert_eq 1 "$rc" "the spawned window is not served" || return 1
+    assert_eq "Error: game's checkout is reserved by fenced job studio/paint" "$(printf '%s\n' "$out" | tail -1)" "the job is not taken" || return 1
+    cmp -s "$seed" "$TEST_TMPDIR/seed" || { echo "  FAIL: the seed is not staged as it was"; return 1; }
+    out=$(CS_SPAWN_TOKEN="$token" "$CS_BIN" game < /dev/null 2>&1) || { echo "  FAIL: the job's window did not open: $out"; return 1; }
+    rm "$TEST_TMPDIR/argv" || return 1
+    rc=0
+    out=$("$CS_BIN" game --remote < /dev/null 2>&1) || rc=$?
+    assert_eq 1 "$rc" "the taker is not served" || return 1
+    assert_eq "Error: fenced job studio/paint is taken by game, and claude remote-control starts without its fence; open it with: cs game" \
+        "$(printf '%s\n' "$out" | tail -1)" "the refusal names the open to use" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "claude never started" || return 1
+)
+
+run_test test_fenced_take_is_not_served_remotely
 
 test_fenced_send_running_member() (
     local game="$CS_SESSIONS_ROOT/game" out rc=0
