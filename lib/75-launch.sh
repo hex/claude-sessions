@@ -1066,6 +1066,12 @@ EOF
         fi
     fi
     _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended"
+    # A fenced worker's commits and results are requests, which the guard's
+    # receipts (receipt_text in hooks/fence-guard.sh) answer: its first prompt
+    # says in the same words what comes between one and the next.
+    if [ -n "$spawn_kick" ] && [ -n "$_CS_FENCED_REF" ]; then
+        spawn_kick="$spawn_kick cs answers each commit or result with a receipt. Acknowledge it with cs -request-ack <operation>; until then cs refuses the next request."
+    fi
 
     # Arming the ritual is an explicit action the user took seconds ago, so it
     # outranks a spawn seed staged earlier. The queue is already armed by this

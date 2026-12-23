@@ -61,6 +61,13 @@ guard_failure() {
     exit 2
 }
 
+# What a hook tells claude about the receipt of request <operation>, a
+# group's or a fenced worker's: the receipt, and the command that lets the
+# next request in.
+receipt_text() {  # operation, receipt
+    printf 'cs request %s: %s\nAcknowledge it with cs -request-ack %s; until then cs refuses the next request.' "$1" "$2" "$1"
+}
+
 group_drain() {
     local mode=$1 sessions=$2 group=$3 nonce=$4
     local meta="$sessions/$group/.cs" request input errors result rc=0 op event=PostToolUse
@@ -84,8 +91,7 @@ group_drain() {
             [ -n "$result" ] || return 0
             if [ "$mode" = group-stop ] && jq -e '.state=="completed" and .exit==0' <<< "$result" >/dev/null; then return 0; fi
             op=$(jq -er .operation <<< "$result") || guard_failure "invalid group receipt"
-            result="cs request $op: $result
-Acknowledge it with cs -request-ack $op; until then cs refuses the next request."
+            result=$(receipt_text "$op" "$result")
         fi
         if [ "$mode" = group-stop ]; then
             jq -nc --arg receipt "$result" '{decision:"block",reason:$receipt}'
@@ -225,7 +231,7 @@ command -v jq >/dev/null 2>&1 || guard_failure "jq unavailable"
 mode=$1 session=$2 requests=$3 claim=$4
 
 drain() {
-    local request result conversation rc=0 event=PostToolUse
+    local request result conversation op rc=0 event=PostToolUse
     [ ! -L "$requests" ] || exit 1
     for request in "$requests"/*; do
         [ -e "$request" ] || [ -L "$request" ] || continue
@@ -249,11 +255,14 @@ drain() {
             [ -n "$result" ] || result="$session request ${request##*/}: runner failed with exit $rc"
             result=$(jq -nc --arg why "${result:0:2048}" '{state:"refused",diagnostic:$why}')
         fi
-        if [ "$mode" = post ] || [ "$mode" = failure ]; then
+        if [ "$mode" = stop ] && jq -e '.state=="completed" and .exit==0' <<< "$result" >/dev/null; then return 0; fi
+        op=$(jq -r '.operation // empty' <<< "$result") || guard_failure "invalid receipt"
+        [ -z "$op" ] || result=$(receipt_text "$op" "$result")
+        if [ "$mode" = stop ]; then
+            jq -nc --arg receipt "$result" '{decision:"block",reason:$receipt}'
+        else
             [ "$mode" != failure ] || event=PostToolUseFailure
             jq -nc --arg event "$event" --arg receipt "$result" '{hookSpecificOutput:{hookEventName:$event,additionalContext:$receipt}}'
-        elif ! jq -e '.state=="completed" and .exit==0' <<< "$result" >/dev/null; then
-            jq -nc --arg receipt "$result" '{decision:"block",reason:$receipt}'
         fi
         return 0
     done
