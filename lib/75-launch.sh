@@ -1539,9 +1539,10 @@ EOF
 # claude's arguments for one start, in _CS_CLAUDE_ARGS: the rails of the
 # session's unattended run while it is going (_unattended_add_rails), then a
 # group's member folders (_group_attach_args), then the fence of the
-# session's fenced take (_fence_launch_args), which has neither of those
-# beside it (_launch_fenced_taker), then the site's own arguments, then the launch prompt when there is one, in claude's
-# one positional slot. Every site that starts claude builds its command line
+# session's fenced take (_fence_launch_args), which refuses to start beside
+# either, as the gate does (_launch_fenced_taker), then the site's own
+# arguments, then the launch prompt when there is one, in claude's one
+# positional slot. Every site that starts claude builds its command line
 # here, so none can start a going run without its rails. A start of a going
 # run, fresh or a resume, whose launch prompt is none, or only the /color
 # re-apply, which runs no model turn, takes the run's prompt for its queue

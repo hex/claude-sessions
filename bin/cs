@@ -22235,6 +22235,10 @@ _fence_launch_args() {
         rm -f -- "$dir/fence.ready" &&
         cs_write_atomic "$dir/fence.json" _fence_settings_json "$folder" "$root" "$dir" "$1" "$writes" "$gen" "$launch" "$nonce" ||
         { echo "cannot prepare fence from $dir/claim" >&2; return 1; }
+    # The fence is the only launch settings its claude gets. The gate refuses
+    # a taker that is a group or has an unattended run going, but not one
+    # that became either while an earlier claude of the same open ran.
+    [ "${#_CS_CLAUDE_ARGS[@]}" = 0 ] || { echo "cannot start with the fence of $dir/claim beside ${_CS_CLAUDE_ARGS[*]}" >&2; return 1; }
     _CS_CLAUDE_ARGS+=(--settings "$dir/fence.json")
     export CS_FENCE_TOP="$root" CS_FENCE_WRITES="$writes" CS_FENCE_CLAIM="$dir/claim" CS_FENCE_GENERATION="$gen"
 }
@@ -33724,9 +33728,10 @@ EOF
 # claude's arguments for one start, in _CS_CLAUDE_ARGS: the rails of the
 # session's unattended run while it is going (_unattended_add_rails), then a
 # group's member folders (_group_attach_args), then the fence of the
-# session's fenced take (_fence_launch_args), which has neither of those
-# beside it (_launch_fenced_taker), then the site's own arguments, then the launch prompt when there is one, in claude's
-# one positional slot. Every site that starts claude builds its command line
+# session's fenced take (_fence_launch_args), which refuses to start beside
+# either, as the gate does (_launch_fenced_taker), then the site's own
+# arguments, then the launch prompt when there is one, in claude's one
+# positional slot. Every site that starts claude builds its command line
 # here, so none can start a going run without its rails. A start of a going
 # run, fresh or a resume, whose launch prompt is none, or only the /color
 # re-apply, which runs no model turn, takes the run's prompt for its queue

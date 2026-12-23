@@ -435,6 +435,10 @@ _fence_launch_args() {
         rm -f -- "$dir/fence.ready" &&
         cs_write_atomic "$dir/fence.json" _fence_settings_json "$folder" "$root" "$dir" "$1" "$writes" "$gen" "$launch" "$nonce" ||
         { echo "cannot prepare fence from $dir/claim" >&2; return 1; }
+    # The fence is the only launch settings its claude gets. The gate refuses
+    # a taker that is a group or has an unattended run going, but not one
+    # that became either while an earlier claude of the same open ran.
+    [ "${#_CS_CLAUDE_ARGS[@]}" = 0 ] || { echo "cannot start with the fence of $dir/claim beside ${_CS_CLAUDE_ARGS[*]}" >&2; return 1; }
     _CS_CLAUDE_ARGS+=(--settings "$dir/fence.json")
     export CS_FENCE_TOP="$root" CS_FENCE_WRITES="$writes" CS_FENCE_CLAIM="$dir/claim" CS_FENCE_GENERATION="$gen"
 }
