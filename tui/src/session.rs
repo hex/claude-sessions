@@ -4259,8 +4259,8 @@ mod tests {
     }
 
     // The picker deletes a session's whole folder, so, as `cs -rm`, it keeps
-    // one that holds the folder of a member a live claim names, whatever it is
-    // granted. A link to that folder goes alone, and so does a session whose
+    // one that holds the folder of a member or a group a live claim or an open
+    // unattended job names, whatever it is granted. A link to that folder goes alone, and so does a session whose
     // name is only the start of the folder's. A group that holds its own
     // member is kept for its open job, as any group is.
     #[test]
@@ -4301,7 +4301,30 @@ mod tests {
         assert_eq!(remove("pro"), Ok(()), "a sibling holds no member");
         assert!(root.join("project/game/.cs/local").is_dir(), "the member's folder is still there");
 
+        fs::create_dir_all(root.join("outer")).unwrap();
+        fs::rename(root.join("studio"), root.join("outer/studio")).unwrap();
+        std::os::unix::fs::symlink(root.join("outer/studio"), root.join("studio")).unwrap();
+        assert_eq!(
+            remove("outer"),
+            Err(format!(
+                "cs -rm: job studio/paint holds game's checkout (claim {}), and the folder of studio lies inside outer; close it with /job close paint in studio, then remove outer",
+                held.display()
+            ))
+        );
         fs::remove_dir_all(&held).unwrap();
+        fs::write(root.join("studio/.cs/local/jobs/paint/job"), "member: game\nmode: read\nself: no\nroute: unattended\ntask: paint\ncreated: 1\n").unwrap();
+        for (outer, inside) in [("project", "game"), ("outer", "studio")] {
+            assert_eq!(
+                remove(outer),
+                Err(format!(
+                    "cs -rm: unattended job studio/paint is open for game, and the folder of {inside} lies inside {outer}; close it with /job close paint in studio, then remove {outer}"
+                ))
+            );
+        }
+        assert!(root.join("outer/studio/.cs/local").is_dir(), "the group's folder stays");
+
+        fs::remove_file(root.join("studio")).unwrap();
+        fs::rename(root.join("outer/studio"), root.join("studio")).unwrap();
         fs::remove_dir_all(root.join("studio/.cs/local/jobs/paint")).unwrap();
         nest("art", "studio");
         claim("1-3", "studio", "score", "art");

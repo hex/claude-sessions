@@ -2259,6 +2259,36 @@ Removed session: pro" "$out" "a link and a sibling hold no member" || return 1
     assert_file_exists "$root/project/game/.cs/README.md" "the member's folder is still there" || return 1
 }
 
+# A folder that holds the group of a live claim is kept too: with the group
+# gone, the claim holds nothing while the member's claude still writes.
+test_remove_keeps_a_folder_that_holds_a_claims_group() {
+    local root="$CS_SESSIONS_ROOT" name out rc=0
+    for name in project studio game; do create_test_session "$name" > /dev/null; done
+    _nest_session studio project && _live_claim 1-2 studio game || return 1
+    out=$("$CS_BIN" -rm project --force --delete-files < /dev/null 2>&1) || rc=$?
+    assert_eq "1 Error: cs -rm: job studio/paint holds game's checkout (claim $root/.checkouts/1-2), and the folder of studio lies inside project; close it with /job close paint in studio, then remove project" \
+        "$rc $out" "the refusal names the job, its claim and the group inside" || return 1
+    assert_file_exists "$root/project/studio/.cs/README.md" "the group's folder stays" || return 1
+}
+
+# An unattended job has no claim. Its open record keeps the folder that holds
+# its member's folder or its group's, but not the group's own.
+test_remove_keeps_a_folder_that_holds_an_unattended_job() {
+    local root="$CS_SESSIONS_ROOT" name out rc job="unattended job studio/paint is open for game, and the folder of"
+    for name in project other studio game; do create_test_session "$name" > /dev/null; done
+    mkdir -p "$root/studio/.cs/local/jobs/paint" || return 1
+    printf 'member: game\nmode: read\nself: no\nroute: unattended\ntask: paint\ncreated: 1\n' > "$root/studio/.cs/local/jobs/paint/job"
+    _nest_session game project && _nest_session studio other || return 1
+    for name in "project game" "other studio"; do
+        rc=0
+        out=$("$CS_BIN" -rm "${name% *}" --force --delete-files < /dev/null 2>&1) || rc=$?
+        assert_eq "1 Error: cs -rm: $job ${name#* } lies inside ${name% *}; close it with /job close paint in studio, then remove ${name% *}" \
+            "$rc $out" "the refusal names the job and ${name#* }" || return 1
+    done
+    assert_file_exists "$root/project/game/.cs/README.md" "the member's folder stays" || return 1
+    assert_file_exists "$root/other/studio/.cs/README.md" "the group's folder stays" || return 1
+}
+
 # A group's own jobs do not keep its folder: --force closes them and releases
 # their claims first, a member inside the group's folder or not.
 test_remove_force_takes_a_group_that_holds_its_own_member() {
@@ -2276,6 +2306,8 @@ test_remove_force_takes_a_group_that_holds_its_own_member() {
     assert_eq "" "$(cat "$root/.checkouts"/*/claim 2> /dev/null || true)" "no claim is left" || return 1
 }
 run_test test_remove_keeps_a_folder_that_holds_a_claimed_member
+run_test test_remove_keeps_a_folder_that_holds_a_claims_group
+run_test test_remove_keeps_a_folder_that_holds_an_unattended_job
 run_test test_remove_force_takes_a_group_that_holds_its_own_member
 run_test test_remove_member_leaves_no_consent_to_a_later_session_of_its_name
 run_test test_remove_member_takes_its_consent_out_of_every_group
