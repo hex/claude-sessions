@@ -4100,6 +4100,34 @@ test_fenced_job_record() (
 
 run_test test_fenced_job_record
 
+# job-new --fenced reads the whole fence policy before it makes anything, so
+# a job whose claude could never start leaves no job to close.
+test_fenced_job_new_applies_the_policy() (
+    local out rc=0 game="$CS_SESSIONS_ROOT/game" jobs="$CS_SESSIONS_ROOT/studio/.cs/local/jobs"
+    _on_a_mac && _studio_with_game || return 1
+    printf 'Paint\n' > "$TEST_TMPDIR/brief.md" || return 1
+    local -a args=(studio job-new --member game --mode write --fenced --write art/ --brief "$TEST_TMPDIR/brief.md")
+    mkdir "$game/ProjectSettings" && : > "$game/ProjectSettings/ProjectVersion.txt" || return 1
+    out=$(_in_group "${args[@]}" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "a Unity member is refused: $out" || return 1
+    assert_eq "Error: game: Unity projects take exclusive jobs; recreate the job without --fenced" "$out" "name the Unity rule" || return 1
+    assert_not_exists "$jobs" "no job made for a Unity member" || return 1
+    rm -r "$game/ProjectSettings" && mkdir -p "$HOME/.claude" || return 1
+    echo '{"sandbox":{"excludedCommands":["git"]}}' > "$HOME/.claude/settings.json"
+    rc=0
+    out=$(_in_group "${args[@]}" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "excluded commands are refused: $out" || return 1
+    assert_eq "Error: game: sandbox.excludedCommands in $HOME/.claude/settings.json" "$out" "name key and file" || return 1
+    assert_not_exists "$jobs" "no job made beside excluded commands" || return 1
+    echo '{}' > "$HOME/.claude/settings.json"
+    rc=0
+    out=$(_in_group "${args[@]}" 2>&1) || rc=$?
+    assert_eq 0 "$rc" "the same job is made once nothing stands against it: $out" || return 1
+    assert_eq "fenced: yes" "$(grep '^fenced:' "$jobs/$out/job")" "it declares the fence" || return 1
+)
+
+run_test test_fenced_job_new_applies_the_policy
+
 # Hand-build a supported job record so the routing test also runs on Linux.
 _fenced_game_job() {
     _on_a_mac || return 1
