@@ -578,7 +578,10 @@ remove_session() {
         _remote_refuse_live "$_name" "$SESSIONS_ROOT/$_name/.cs" ""
         _refuse_claimed_member "$_name"
         _refuse_unresolved_operation "$_name"
-        [ -n "$force" ] || _refuse_group_with_open_jobs "$_name"
+        if [ -z "$force" ]; then
+            _refuse_group_with_open_jobs "$_name"
+            _settle_group_closed_jobs "$_name"
+        fi
     done
     for _name in "${names[@]}"; do
         _remove_one_session "$_name" "$force" "$delete_files"
@@ -587,7 +590,7 @@ remove_session() {
 }
 
 # Refuses cs -rm of session <name>, --force or not, while a live claim names
-# it as a job's member (_claims_naming_member, architecture 5.8): the job
+# it as a job's member (_claims_naming, architecture 5.8): the job
 # holds its checkout until the group closes it. Names the first such job
 # and its claim folder. Called directly.
 _refuse_claimed_member() {  # name
@@ -606,15 +609,12 @@ _refuse_claimed_member() {  # name
             error "cs -rm: unattended job $group/$job is open for $1; close it with /job close $job in $group, then remove $1"
         done
     done
-    named=$(_claims_naming_member "$dir") || rc=$?
+    named=$(_claims_naming member "$dir") || rc=$?
     [ "$rc" = 0 ] \
         || error "cs -rm: cs cannot read the claims ($named), so it cannot tell whether a job holds $1's checkout; nothing was removed"
     [ -n "$named" ] || return 0
-    named="${named%%$'\n'*}"
-    group="${named%%$'\037'*}"
-    named="${named#*$'\037'}"
-    job="${named%%$'\037'*}"
-    error "cs -rm: job $group/$job holds $1's checkout (claim ${named#*$'\037'}); close it with /job close $job in $group, then remove $1"
+    IFS=$'\037' read -r group job _ named <<< "$named"
+    error "cs -rm: job $group/$job holds $1's checkout (claim $named); close it with /job close $job in $group, then remove $1"
 }
 
 # Takes the claims' mutex, .checkouts/.mutex.lock, which _claim_publish
@@ -985,18 +985,22 @@ Add --delete-files to remove $them with --force"
         return 0
     fi
 
-    # A group goes with its jobs closed: --force closes each as abandoned;
-    # without it, a job made while the confirm waited still refuses. Its
-    # consent file goes once the session has. A claim placed on the session
-    # while the confirm waited refuses, as one before it did; the check holds
-    # the claims' mutex through the removal. A member is no group, so no job
-    # of its own closes before that check.
+    # A group goes with its jobs closed, each as abandoned, and their claims
+    # released: --force does both; without it, a job made while the confirm
+    # waited still refuses. The jobs with no outcome come first either way,
+    # so the claim of one closed meanwhile is still seen. Its consent file
+    # goes once the session has. A claim placed on the session while the
+    # confirm waited refuses, as one before it did; the check holds the
+    # claims' mutex through the removal. A member is no group, so no job of
+    # its own closes before that check.
     local group_gone="" group_rc=0
     group_gone=$(_group_removed_by "$session_name") || group_rc=$?
     if [ -n "$force" ]; then
         _group_abandon_jobs "$session_name"
+        _settle_group_closed_jobs "$session_name" "$force"
     else
         _refuse_group_with_open_jobs "$session_name"
+        _settle_group_closed_jobs "$session_name"
     fi
 
     local drop_age_state=""

@@ -695,16 +695,16 @@ _claim_naming_job() {  # group, id
     printf '%s' "$found"
 }
 
-# The live claims whose member is the session whose folder is <dir>, one
-# "<group>\037<job>\037<claim dir>" line each, in name order
-# (_claim_folders). The member is that session when its sessions-root entry
-# is the same folder (-ef), so a name typed in another letter case or a
-# link to the folder counts. A stale claim (ruling 13) holds nothing and is
-# left out. rc 2, printing what it cannot read, when cs cannot read the
-# claims, when a claim holds a NUL byte, or when a claim it cannot read
-# names no member or this one.
-_claims_naming_member() {  # session dir
-    local folders d rec rc line group job member found=""
+# The live claims whose member, or whose group, is the session whose folder
+# is <dir>, one "<group>\037<job>\037<member>\037<claim dir>" line each, in
+# name order (_claim_folders). The claim names that session when the
+# sessions-root entry it names is the same folder (-ef), so a name typed in
+# another letter case or a link to the folder counts. A stale claim
+# (ruling 13) holds nothing and is left out. rc 2, printing what it cannot
+# read, when cs cannot read the claims, when a claim holds a NUL byte, or
+# when a claim it cannot read names no member (group) or this one.
+_claims_naming() {  # member|group, session dir
+    local folders d rec rc line group job member name found=""
     folders=$(_claim_folders) || { _claim_walk_problem "$folders"; return 2; }
     while IFS= read -r d; do
         [ -n "$d" ] || continue
@@ -718,7 +718,9 @@ _claims_naming_member() {  # session dir
                 job="${rec%%$'\037'*}"
                 rec="${rec#*$'\037'}"
                 member="${rec%%$'\037'*}"
-                [ ! "$SESSIONS_ROOT/$member" -ef "$1" ] || found="$found$group"$'\037'"$job"$'\037'"$d"$'\n'
+                name="$member"
+                [ "$1" = member ] || name="$group"
+                [ ! "$SESSIONS_ROOT/$name" -ef "$2" ] || found="$found$group"$'\037'"$job"$'\037'"$member"$'\037'"$d"$'\n'
                 ;;
             1 | 3) ;;
             *)
@@ -726,13 +728,13 @@ _claims_naming_member() {  # session dir
                     printf '%s\n' "$d"
                     return 2
                 fi
-                member=""
+                name=""
                 while IFS= read -r line || [ -n "$line" ]; do
                     case "$line" in
-                        "member: "?*) member="${line#member: }"; break ;;
+                        "$1: "?*) name="${line#"$1: "}"; break ;;
                     esac
                 done < "$d/claim"
-                if [ -z "$member" ] || ! _cs_claim_field_ok "$member" || [ "$SESSIONS_ROOT/$member" -ef "$1" ]; then
+                if [ -z "$name" ] || ! _cs_claim_field_ok "$name" || [ "$SESSIONS_ROOT/$name" -ef "$2" ]; then
                     printf '%s\n' "$d"
                     return 2
                 fi

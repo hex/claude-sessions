@@ -1642,6 +1642,9 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
     if let Some(refusal) = open_jobs_refusal(root, name, path)? {
         return Err(std::io::Error::other(refusal));
     }
+    if let Some(refusal) = unreleased_jobs_refusal(root, name, path)? {
+        return Err(std::io::Error::other(refusal));
+    }
     // Read the lock now, as `cs -rm`'s session_is_live does: the picker's row
     // was scanned earlier and the session may have opened since.
     if !grants.past_live_lock {
@@ -2015,17 +2018,33 @@ fn claim_entries(dir: &Path) -> Result<Vec<PathBuf>, PathBuf> {
     Ok(entries)
 }
 
-/// The first live claim under `<root>/.checkouts` whose member is the
-/// session at `path` (its sessions-root entry is the same folder), as
-/// `(group, job, claim folder)`; `Ok(None)` when none is. A stale claim,
-/// whose group is no session or whose job folder is gone, holds nothing.
-/// `Err` names what cs cannot read: `.checkouts` or a claim folder that is a
-/// link, no folder or one cs cannot list or search, a claim that is no
-/// regular file or cannot be read, a claim holding a NUL byte (its folder),
-/// or a broken claim that names no member or this one. Twin of
-/// `_claims_naming_member` in lib/54-checkouts.sh, through `_claim_folders`
-/// and `_claim_read`.
-fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, String, PathBuf)>, PathBuf> {
+/// The two sessions a claim names: the member whose checkout it holds, and
+/// the group whose job holds it.
+#[derive(Clone, Copy)]
+enum ClaimParty {
+    Member,
+    Group,
+}
+
+/// A live claim, as [`claims_naming`] lists it.
+struct LiveClaim {
+    group: String,
+    job: String,
+    member: String,
+    dir: PathBuf,
+}
+
+/// The live claims under `<root>/.checkouts` whose `party` is the session at
+/// `path` (the sessions-root entry it names is the same folder), in name
+/// order. A stale claim, whose group is no session or whose job folder is
+/// gone, holds nothing. `Err` names what cs cannot read: `.checkouts` or a
+/// claim folder that is a link, no folder or one cs cannot list or search, a
+/// claim that is no regular file or cannot be read, a claim holding a NUL
+/// byte (its folder), or a broken claim whose `party` is no name or this
+/// session. Twin of `_claims_naming` in lib/54-checkouts.sh, through
+/// `_claim_folders` and `_claim_read`.
+fn claims_naming(root: &Path, path: &Path, party: ClaimParty) -> Result<Vec<LiveClaim>, PathBuf> {
+    let mut found = Vec::new();
     let mut dirs = Vec::new();
     for dir in claim_entries(&root.join(".checkouts"))? {
         if !dir.file_name().and_then(|n| n.to_str()).is_some_and(checkout_key_ok) {
@@ -2073,8 +2092,12 @@ fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, Strin
             || first_field(&text, "path: ").is_empty()
             || !job_id_ok(job)
             || (fenced && dir.file_name().and_then(|n| n.to_str()) != Some(format!("{group}@{job}").as_str()));
+        let named = match party {
+            ClaimParty::Member => member,
+            ClaimParty::Group => group,
+        };
         if broken {
-            if !claim_field_ok(member) || same_file(&root.join(member), path) {
+            if !claim_field_ok(named) || same_file(&root.join(named), path) {
                 return Err(dir);
             }
             continue;
@@ -2082,11 +2105,18 @@ fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, Strin
         if !is_session_dir(&root.join(group)) || !root.join(group).join(".cs/local/jobs").join(job).is_dir() {
             continue;
         }
-        if same_file(&root.join(member), path) {
-            return Ok(Some((group.to_owned(), job.to_owned(), dir)));
+        if same_file(&root.join(named), path) {
+            found.push(LiveClaim { group: group.to_owned(), job: job.to_owned(), member: member.to_owned(), dir });
         }
     }
-    Ok(None)
+    Ok(found)
+}
+
+/// The first live claim whose member is the session at `path`, as
+/// `(group, job, claim folder)`, read as [`claims_naming`] reads them.
+fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, String, PathBuf)>, PathBuf> {
+    let first = claims_naming(root, path, ClaimParty::Member)?.into_iter().next();
+    Ok(first.map(|claim| (claim.group, claim.job, claim.dir)))
 }
 
 /// The claims' mutex, `.checkouts/.mutex.lock` at the sessions root, held
@@ -2267,26 +2297,7 @@ fn open_jobs_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Op
             }
         }
     }
-    if open.is_empty() && unread.is_none() {
-        return Ok(None);
-    }
-    let mut owners: Vec<String> = fs::read_dir(root)
-        .and_then(|listing| listing.map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned())).collect::<Result<Vec<_>, _>>())
-        .map_err(|e| {
-            std::io::Error::other(format!(
-                "could not list {} ({e}), so cannot tell whether removing {name} removes its group; refusing to remove it",
-                root.display()
-            ))
-        })?
-        .into_iter()
-        .filter(|entry| {
-            !entry.starts_with('.')
-                && root.join(entry).symlink_metadata().is_ok_and(|m| !m.file_type().is_symlink())
-                && same_file(&root.join(entry), path)
-        })
-        .collect();
-    owners.sort();
-    if owners.first().is_some_and(|owner| owner != name) {
+    if (open.is_empty() && unread.is_none()) || !group_goes_with(root, name, path)? {
         return Ok(None);
     }
     if let Some(record) = unread {
@@ -2305,6 +2316,68 @@ fn open_jobs_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Op
         "cs -rm: {name} has jobs with no outcome: {}; close each with /job close <id> in {name}, or remove it with cs -rm {name} --force, which closes each as abandoned",
         open.join(", ")
     )))
+}
+
+/// Whether removing the entry `name` at `path` takes the group that folder is
+/// with it: false when another entry of `root` is that folder and `name` is a
+/// link to it. Twin of `_group_removed_by` in lib/54-groups.sh. Errors when
+/// `root` cannot be listed, so an entry that keeps the group is never missed.
+fn group_goes_with(root: &Path, name: &str, path: &Path) -> std::io::Result<bool> {
+    let mut owners: Vec<String> = fs::read_dir(root)
+        .and_then(|listing| listing.map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned())).collect::<Result<Vec<_>, _>>())
+        .map_err(|e| {
+            std::io::Error::other(format!(
+                "could not list {} ({e}), so cannot tell whether removing {name} removes its group; refusing to remove it",
+                root.display()
+            ))
+        })?
+        .into_iter()
+        .filter(|entry| {
+            !entry.starts_with('.')
+                && root.join(entry).symlink_metadata().is_ok_and(|m| !m.file_type().is_symlink())
+                && same_file(&root.join(entry), path)
+        })
+        .collect();
+    owners.sort();
+    Ok(!owners.first().is_some_and(|owner| owner != name))
+}
+
+/// Why the picker refuses to remove session `name` at `path`, whatever it
+/// is granted: it is a group with closed jobs that a live claim still names,
+/// listed in the order of their ids. Once the group is no session, such a
+/// claim holds nothing, while its member's claude may still write under it.
+/// `cs -rm` refuses it too, and only its --force finishes their release; the
+/// picker offers no force. Claims cs cannot read refuse it as well. A link to
+/// a folder another entry of `root` is goes alone, and the group with that
+/// entry stays. Twin of `_settle_group_closed_jobs` and
+/// `_group_unreleased_jobs` in lib/54-groups.sh.
+fn unreleased_jobs_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Option<String>> {
+    let jobs = path.join(".cs/local/jobs");
+    let closed = |job: &Path| job.join("outcome").is_file();
+    let Ok(listing) = fs::read_dir(&jobs) else { return Ok(None) };
+    if !listing.flatten().any(|entry| closed(&entry.path())) {
+        return Ok(None);
+    }
+    let held = claims_naming(root, path, ClaimParty::Group).map(|mut claims| {
+        claims.retain(|claim| closed(&jobs.join(&claim.job)));
+        let mut held: Vec<String> = claims.iter().map(|claim| format!("{}/{} ({})", claim.group, claim.job, claim.member)).collect();
+        held.sort();
+        held.dedup();
+        held
+    });
+    if held.as_ref().is_ok_and(|held| held.is_empty()) || !group_goes_with(root, name, path)? {
+        return Ok(None);
+    }
+    Ok(Some(match held {
+        Ok(held) => format!(
+            "cs -rm: {name} has closed jobs that still hold a checkout: {}; end each member's session, then close each again with /job close <id> in {name}, or remove it with cs -rm {name} --force, which closes each again",
+            held.join(", ")
+        ),
+        Err(what) => format!(
+            "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a closed job of {name} still holds a checkout; nothing was removed",
+            what.display()
+        ),
+    }))
 }
 
 /// What `cs -spawn` stages under `$SESSIONS_ROOT/.spawn/` for a session name,
@@ -4073,7 +4146,7 @@ mod tests {
     }
 
     // `cs -rm` refuses a member that a live claim names, whatever it is
-    // granted (_claims_naming_member, lib/54-checkouts.sh), so the picker's
+    // granted (_claims_naming, lib/54-checkouts.sh), so the picker's
     // removal does too, in its words; a stale claim, whose job folder is
     // gone, holds nothing.
     #[test]
