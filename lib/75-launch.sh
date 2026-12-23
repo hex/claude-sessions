@@ -1487,9 +1487,11 @@ EOF
         # stays to start a fresh one if it cannot and to detach a vault.
         # CS_LEAD_PID is this shell's pid and claude is its child here, so the
         # hooks know the lead by the claim its SessionStart writes (cs_is_lead).
-        SECONDS=0
         local rc=0
         _claude_launch_args "$session_name" "$launch_prompt" --name "$claude_name" --resume "$resume_id"
+        # SECONDS says how long claude lived, for the quick-failure check
+        # below, so it starts after cs has built the command line.
+        SECONDS=0
         # shellcheck disable=SC2086
         $CLAUDE_CODE_BIN "${_CS_CLAUDE_ARGS[@]}" || rc=$?
         # A claude can end because its session was removed under it
