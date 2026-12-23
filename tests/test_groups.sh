@@ -3801,6 +3801,75 @@ test_cs_rm_force_abandons_a_groups_open_jobs() {
     assert_eq "$art_before" "$(_folder_as_it_is "$art")" "art is as it was" || return 1
 }
 
+# A close killed between outcome and release leaves a closed job's claim on
+# its checkout. cs -rm refuses the group then, before it asks and once the
+# answer is in, naming the job once however many claims name it; jobs with no
+# outcome are named first. A claim cs cannot read refuses --force too, and so
+# does a group only a link leads to, whose jobs nothing can close. --force
+# releases every claim, then removes the group.
+test_cs_rm_refuses_a_group_whose_closed_job_kept_its_claim() {
+    local studio="$CS_SESSIONS_ROOT/studio" copy="$CS_SESSIONS_ROOT/.checkouts/1-1" id claim refusal out rc=0 pid i=0
+    _studio_with_game || return 1
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$CS_SESSIONS_ROOT/game")
+    printf 'outcome: failed\n' > "$studio/.cs/local/jobs/$id/outcome"
+    cp -R "$claim" "$copy" || return 1
+    refusal="Error: cs -rm: studio has closed jobs that still hold a checkout: studio/$id (game); end each member's session, then close each again with /job close <id> in studio, or add --force"
+    out=$("$CS_BIN" -rm studio <<< y 2>&1) || rc=$?
+    assert_eq "1 $refusal" "$rc $out" "the refusal names the closed job once" || return 1
+    mkdir "$studio/.cs/local/jobs/1-1-1" || return 1
+    printf 'member: game\nmode: read\nself: no\ncreated: 1\n' > "$studio/.cs/local/jobs/1-1-1/job"
+    rc=0
+    out=$("$CS_BIN" -rm studio <<< y 2>&1) || rc=$?
+    assert_eq "1 Error: cs -rm: studio has jobs with no outcome: studio/1-1-1 (game); close each with /job close <id> in studio, or add --force to close each as abandoned" \
+        "$rc $out" "a job with no outcome is named first" || return 1
+    rm -r "$studio/.cs/local/jobs/1-1-1" || return 1
+
+    # The claims stand again while the confirm waits.
+    mkdir "$TEST_TMPDIR/aside" && mv "$claim" "$copy" "$TEST_TMPDIR/aside" || return 1
+    printf 'mine\n' > "$studio/notes.txt"
+    mkfifo "$TEST_TMPDIR/answer" || return 1
+    CS_ASSUME_TTY=1 "$CS_BIN" -rm studio < "$TEST_TMPDIR/answer" > "$TEST_TMPDIR/rm.out" 2>&1 &
+    pid=$!
+    exec 7> "$TEST_TMPDIR/answer"
+    until grep -q -F "Also deletes files cs did not create:" "$TEST_TMPDIR/rm.out"; do
+        i=$((i + 1))
+        if [ "$i" -gt 100 ]; then
+            exec 7>&-
+            wait "$pid"
+            echo "  FAIL: cs -rm never reached its confirm: $(cat "$TEST_TMPDIR/rm.out")"
+            return 1
+        fi
+        sleep 0.1
+    done
+    mv "$TEST_TMPDIR/aside"/* "$CS_SESSIONS_ROOT/.checkouts" || { exec 7>&-; wait "$pid"; return 1; }
+    printf 'y\n' >&7
+    exec 7>&-
+    rc=0
+    wait "$pid" || rc=$?
+    assert_eq "1 $refusal" "$rc $(tail -n 1 "$TEST_TMPDIR/rm.out")" "the check after the answer refuses too" || return 1
+    rm "$studio/notes.txt" || return 1
+
+    cp "$claim/claim" "$TEST_TMPDIR/claim" && grep -v '^path: ' "$TEST_TMPDIR/claim" > "$claim/claim" || return 1
+    rc=0
+    out=$("$CS_BIN" -rm studio --force < /dev/null 2>&1) || rc=$?
+    assert_eq "1 Error: cs -rm: cs cannot read the claims ($claim), so it cannot tell whether a closed job of studio still holds a checkout; nothing was removed" \
+        "$rc $out" "a claim of the group cs cannot read refuses --force" || return 1
+    cp "$TEST_TMPDIR/claim" "$claim/claim" || return 1
+
+    mv "$studio" "$TEST_TMPDIR/elsewhere" && ln -s "$TEST_TMPDIR/elsewhere" "$studio" || return 1
+    rc=0
+    out=$("$CS_BIN" -rm studio --force < /dev/null 2>&1) || rc=$?
+    assert_eq "1 Error: cs -rm: studio is a link to $TEST_TMPDIR/elsewhere, a folder with no entry of its own under $CS_SESSIONS_ROOT; a group must be a session under the sessions root; its closed jobs still hold a checkout: studio/$id (game); put the folder back under the sessions root, then close each again with /job close <id>" \
+        "$rc $out" "a group only a link leads to is refused, with the way out" || return 1
+    rm "$studio" && mv "$TEST_TMPDIR/elsewhere" "$studio" || return 1
+
+    out=$("$CS_BIN" -rm studio --force < /dev/null 2>&1) || { echo "  FAIL: --force did not remove the group: $out"; return 1; }
+    assert_not_exists "$studio" "the group is removed" || return 1
+    assert_not_exists "$claim" "the claim on game's checkout is released" || return 1
+    assert_not_exists "$copy" "and so is its copy" || return 1
+}
+
 _fold_in_c() {
     /usr/bin/env -i PATH="$PATH" LC_ALL=C /bin/bash -c 'source "$1"; _cs_fold "$2"' \
         bash "$SCRIPT_DIR/../lib/54-checkouts.sh" "$1"
@@ -4076,6 +4145,7 @@ run_test test_cs_rm_refuses_a_member_while_a_claim_holds_a_nul
 run_test test_cs_rm_refuses_a_group_with_open_jobs
 run_test test_cs_rm_force_abandons_a_groups_open_jobs
 run_test test_cs_rm_refuses_a_group_whose_job_outcome_is_a_folder
+run_test test_cs_rm_refuses_a_group_whose_closed_job_kept_its_claim
 test_fenced_job_record() (
     local out rc=0 id
     _studio_with_game || return 1
@@ -4224,6 +4294,42 @@ exit 1" "$(cat "$TEST_TMPDIR/close")" "the close names the session to end" || re
 )
 
 run_test test_fenced_close_waits_for_the_worker
+
+# A closed job keeps its group while its worker's claude runs, as the claim
+# of a group that is no session holds nothing: cs -rm refuses, and --force
+# is refused by the release, however often it runs. A link to the group's
+# folder goes alone. Once that claude has ended, --force releases the claim
+# and removes the group.
+test_cs_rm_waits_for_the_worker_of_a_closed_job() (
+    local out rc dir token try studio="$CS_SESSIONS_ROOT/studio"
+    _fenced_game_job && _in_group studio job-send paint > /dev/null || return 1
+    dir="$(_claim_dir "$CS_SESSIONS_ROOT/game")/fenced/studio@paint"
+    token=$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/game.seed") || return 1
+    out=$(CS_SPAWN_TOKEN="$token" "$CS_BIN" game < /dev/null 2>&1) || { echo "  FAIL: the job's window did not open: $out"; return 1; }
+    printf 'claude --name game\n' > "$TEST_TMPDIR/ps-lines"
+    for try in first second; do
+        rc=0
+        out=$("$CS_BIN" -rm studio --force < /dev/null 2>&1) || rc=$?
+        assert_eq "1 Error: session game still runs with the fence of studio/paint; its reservation stays until that session is closed
+Error: job studio/paint is closed as abandoned, but its claim on game's checkout stays; run cs -group job-close paint again to release it" \
+            "$rc $out" "the $try --force names the session to end" || return 1
+        assert_file_exists "$studio/.cs/local/jobs/paint/job" "the group stays after the $try --force" || return 1
+        assert_file_exists "$dir/claim" "and so does the reservation" || return 1
+    done
+    rc=0
+    out=$("$CS_BIN" -rm studio <<< y 2>&1) || rc=$?
+    assert_eq "1 Error: cs -rm: studio has closed jobs that still hold a checkout: studio/paint (game); end each member's session, then close each again with /job close <id> in studio, or add --force" \
+        "$rc $out" "without --force the refusal names the job" || return 1
+    ln -s "$studio" "$CS_SESSIONS_ROOT/alias" || return 1
+    out=$("$CS_BIN" -rm alias --force < /dev/null 2>&1) || { echo "  FAIL: a link to the group does not go alone: $out"; return 1; }
+    assert_file_exists "$dir/claim" "the link took no reservation with it" || return 1
+    : > "$TEST_TMPDIR/ps-lines"
+    out=$("$CS_BIN" -rm studio --force < /dev/null 2>&1) || { echo "  FAIL: --force did not remove the group: $out"; return 1; }
+    assert_not_exists "$dir" "the reservation is released" || return 1
+    assert_not_exists "$studio" "the group is removed" || return 1
+)
+
+run_test test_cs_rm_waits_for_the_worker_of_a_closed_job
 
 # claude remote-control takes no settings file, so no fenced take is served:
 # not by the window spawned for the job, nor by its taker opened by hand.

@@ -4333,6 +4333,68 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    // A claim whose group is no session holds nothing, so `cs -rm` keeps a
+    // group while a claim still names one of its closed jobs, and the picker
+    // does too, whatever it is granted, naming each such job once however
+    // many claims name it. Another group's claim keeps nothing, a link to
+    // the group's folder goes alone, and a claim of the group cs cannot read
+    // refuses.
+    #[test]
+    fn remove_session_path_refuses_a_group_whose_closed_job_holds_a_checkout() {
+        let root = std::env::temp_dir().join(format!("cs-rm-group-unreleased-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let studio = root.join("studio");
+        let jobs = studio.join(".cs/local/jobs");
+        for (group, id, member) in [("studio", "paint", "game"), ("studio", "mix", "art"), ("studio", "score", "game"), ("crew", "paint", "peer")] {
+            let job = root.join(group).join(".cs/local/jobs").join(id);
+            fs::create_dir_all(&job).unwrap();
+            fs::write(job.join("job"), format!("member: {member}\nmode: read\nself: no\ncreated: 1\n")).unwrap();
+            fs::write(job.join("outcome"), "outcome: abandoned\n").unwrap();
+        }
+        let claim = |dir: &str, group: &str, id: &str, member: &str| {
+            let dir = root.join(".checkouts").join(dir);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("claim"), format!("group: {group}\njob: {id}\nmember: {member}\npath: /{member}\n")).unwrap();
+            dir.join("claim")
+        };
+        let held = [
+            claim("1-1", "studio", "paint", "game"),
+            claim("1-2/fenced/studio@paint", "studio", "paint", "game"),
+            claim("1-2/fenced/crew@paint", "crew", "paint", "peer"),
+            claim("1-3", "studio", "mix", "art"),
+        ];
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+        let removed = |name: &str| remove_session_path(&root, name, &root.join(name), every).map(|_| ()).map_err(|e| e.to_string());
+
+        assert_eq!(
+            removed("studio"),
+            Err("cs -rm: studio has closed jobs that still hold a checkout: studio/mix (art), studio/paint (game); end each member's session, then close each again with /job close <id> in studio, or remove it with cs -rm studio --force, which closes each again".to_owned())
+        );
+        assert!(jobs.join("paint/job").is_file(), "the refused group is left whole");
+
+        let alias = root.join("alias");
+        std::os::unix::fs::symlink(&studio, &alias).unwrap();
+        assert_eq!(removed("alias"), Ok(()));
+        assert!(alias.symlink_metadata().is_err() && jobs.is_dir(), "a link to the group's folder goes alone");
+
+        fs::write(&held[3], "group: studio\njob: mix\nmember: art\n").unwrap();
+        assert_eq!(
+            removed("studio"),
+            Err(format!(
+                "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a closed job of studio still holds a checkout; nothing was removed",
+                held[3].parent().unwrap().display()
+            ))
+        );
+        assert!(jobs.join("paint/job").is_file(), "the group is left whole over a claim cs cannot read");
+
+        for released in [&held[0], &held[1], &held[3]] {
+            fs::remove_file(released).unwrap();
+        }
+        assert_eq!(removed("studio"), Ok(()));
+        assert!(!studio.exists() && held[2].is_file(), "a group whose closed jobs hold nothing goes, whatever another group holds");
+        let _ = fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn remove_session_path_lists_rules_without_changing_excludes() {
         let tmp = std::env::temp_dir().join(format!("cs-rm-excludes-{}", std::process::id()));
