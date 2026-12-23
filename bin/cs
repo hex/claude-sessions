@@ -22207,7 +22207,13 @@ _fence_settings_json() {
        hooks:{PreToolUse:hook("";"pre"),PostToolUse:hook("Bash";"post"),PostToolUseFailure:hook("Bash";"failure"),Stop:hook("";"stop")}}' <<< "$metadata"
 }
 
-_fence_launch_args() {
+# Adds the fence of <session>'s live fenced take to _CS_CLAUDE_ARGS and
+# exports what the worker's hooks and commands read; nothing for a session
+# with none. It also makes the folder the worker's requests go in, where the
+# guard's first command writes: the fence grants that folder, not the .cs/local
+# above it, so no claude it holds can make it. rc 1, saying why, when a step
+# fails.
+_fence_launch_args() {  # session[, ref of the take]
     local folder root dir gen writes launch nonce
     local token="$SESSIONS_ROOT/.checkouts/.takers/$1" ref="" generation="" token_id=""
     local taken_ref="${2:-}" record kind group job member taker
@@ -22230,6 +22236,7 @@ _fence_launch_args() {
         [ "$(_claim_taken_field "$dir" generation)" = "$gen" ] &&
         launch=$(_claim_taken_field "$dir" launch) && [ -n "$launch" ] &&
         [ ! -L "$dir/fence.json" ] && _fence_policy "$1" "$folder" "$taken_ref" &&
+        cs_mkdir_inside "$folder/.cs/local/job/requests" &&
         nonce=$(_claim_new_generation) && [ ! -L "$dir/fence.launch" ] &&
         cs_write_atomic "$dir/fence.launch" echo "$nonce" &&
         rm -f -- "$dir/fence.ready" &&
