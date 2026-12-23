@@ -63,8 +63,7 @@ export function paletteColor(name: string | undefined): string | undefined {
 // Doctor observes the mod RUNNING, not merely installed: under a managed
 // machine's policy a mod can load and never run. Written when the plugin loads
 // (process start or reload; session.start does not fire on /clear). Path is
-// relative to the session's cwd, which under cs is the session directory (or
-// its worktree).
+// relative to the session's folder.
 export const HEARTBEAT = '.cs/local/cs.heartbeat'
 // Written by /wrap's last pass: the conversation it wrapped.
 export const WRAPPED = '.cs/local/wrapped'
@@ -333,6 +332,9 @@ let filterChatVetRefused = false
 // append after the one before it, and whether one that failed has been said.
 let recording: Promise<void> = Promise.resolve()
 let recordFailureSaid = false
+// The session folder this claude was found to lead (ledFolder); undefined
+// until it is, and in a claude that leads none.
+let led: string | undefined
 // Counts presses of the clear button: a press acts only if no later press or
 // prompt came while cs was answering it.
 let pressCount = 0
@@ -525,6 +527,7 @@ export function register(on: On) {
   lastRefusal = undefined
   filterChatVetRefused = false
   recording = Promise.resolve(); recordFailureSaid = false
+  led = undefined
   featuresWord = undefined; featuresReading = false; featuresClock = undefined; featuresComplaint = undefined
   fileSettings = new Map(); settingsInFlight = undefined; settingsComplaint = undefined
   railFile = undefined; prompts = []; drawnRows = new Map(); shown = new Map(); denied = new Set(); denySaid = false; notYetSaid = false; tailSaid = false; drawnRead = -1; redrawPending = false
@@ -540,8 +543,9 @@ export function register(on: On) {
     readSettingsLater($)
     // Only in a cs session; anywhere else the mod stays silent. Nor while git
     // tracks the session's control files: the heartbeat would change them.
-    if ((await $.fs.exists(`${e.cwd}/.cs/local`)) && (await isCsSession($, e.cwd)) && (await sessionVetted($, e.cwd))) {
-      await $.fs.write(`${e.cwd}/${HEARTBEAT}`, `${new Date().toISOString()}\n`)
+    const folder = (await ledFolder($)) ?? e.cwd
+    if ((await $.fs.exists(`${folder}/.cs/local`)) && (await isCsSession($, folder)) && (await sessionVetted($, folder))) {
+      await $.fs.write(`${folder}/${HEARTBEAT}`, `${new Date().toISOString()}\n`)
     }
     return next(e)
   })
@@ -1289,7 +1293,8 @@ export const FILTER_CHAT_MODE = 'filter chat · /filter-chat to switch'
 // The cells the footer's mode labels take at the right of the status line's
 // row, as the engine joins them. cs-filter-chat adds its label on the way to
 // the engine, so this mod's hook sees it or not by the order the two loaded
-// in: while filter chat is on the label is counted either way.
+// in: while the filter chat key draws and reads on, the label is counted
+// either way.
 export function modesWidth(modes: readonly string[], filterChat: boolean): number {
   return cellWidth((filterChat && !modes.includes(FILTER_CHAT_MODE) ? [...modes, FILTER_CHAT_MODE] : modes).join(' & '))
 }
@@ -2541,21 +2546,28 @@ async function readState($: EngineInterface): Promise<string | undefined> {
   }
 }
 
-// KEEP IN SYNC with sessionFolder in mods/cs-update.
-// The session's folder. A shell command that holds `cd dir && ...` leaves the
-// conversation's cwd in dir, so the cwd alone does not say where the session
-// is. The launch exports the folder as CLAUDE_SESSION_DIR, as the hooks read
-// it first, and that is the answer when the sessions root names the folder
-// and its state names this conversation. Every claude started under the launch
-// inherits the variable (a `claude -p` the lead ran, a teammate, a claude
-// opened in another project): the state names none of them, as only the lead's
-// SessionStart binds it, so each keeps its own cwd and what the cwd makes it.
+// The session's folder: the one this claude leads, else the conversation's cwd.
 async function sessionFolder($: EngineInterface): Promise<string> {
-  const cwd = await $.session.cwd()
+  return (await ledFolder($)) ?? (await $.session.cwd())
+}
+
+// KEEP IN SYNC with the rule of ledFolder in mods/cs-update.
+// The session folder this claude leads; undefined when it leads none. A shell
+// command that holds `cd dir && ...` leaves the conversation's cwd in dir, so
+// the cwd alone does not say where the session is. The launch exports the
+// folder as CLAUDE_SESSION_DIR, as the hooks read it first, and that is the
+// answer when the sessions root names the folder and its state names this
+// conversation. Every claude started under the launch inherits the variable (a
+// `claude -p` the lead ran, a claude opened in another project): the state
+// names none of them, as only the lead's SessionStart binds it, so each keeps
+// its own cwd and what the cwd makes it. The answer holds for the rest of the
+// load: a /clear opens a conversation the state names only once SessionStart
+// has bound it, and the lead's lines and colour do not wait for that.
+async function ledFolder($: EngineInterface): Promise<string | undefined> {
+  if (led !== undefined) return led
   const launched = await $.env.get("CLAUDE_SESSION_DIR")
-  if (!launched || launched === cwd) return cwd
-  if ((await isCsSession($, launched)) && (await stateNamesConversation($, launched))) return launched
-  return cwd
+  if (launched && (await isCsSession($, launched)) && (await stateNamesConversation($, launched))) led = launched
+  return led
 }
 
 // Whether the state of the session in directory `dir` names this conversation

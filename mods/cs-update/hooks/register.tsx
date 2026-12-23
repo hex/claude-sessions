@@ -121,15 +121,16 @@ export function register(on: On, options: PluginOptions) {
       registered = true
       await $.command.register(COMMANDS['cs-update'])
     }
-    if ((await $.fs.exists(`${e.cwd}/.cs/local`)) && (await mayWriteControlFiles($, e.cwd))) {
-      await $.fs.write(`${e.cwd}/${HEARTBEAT}`, `${new Date().toISOString()}\n`)
+    const folder = (await ledFolder($)) ?? e.cwd
+    if ((await $.fs.exists(`${folder}/.cs/local`)) && (await mayWriteControlFiles($, folder))) {
+      await $.fs.write(`${folder}/${HEARTBEAT}`, `${new Date().toISOString()}\n`)
     }
     // `shown` is this load's: a reload runs register() again and then this
     // hook, so a pending update whose pane was dismissed and never installed
     // gets its pane back; the one an installed update causes finds the DONE
     // marker instead.
-    if (!shown && await isLead($, e.cwd)) {
-      if (!(await restoreMarker($, e.cwd)) && wanted) {
+    if (!shown && await isLead($, folder)) {
+      if (!(await restoreMarker($, folder)) && wanted) {
         const pending = await $.env.get('CS_UPDATE_AVAILABLE')
         // The launch's own question was answered no for this version: one
         // line says it is still there, and the pane waits for /cs-update.
@@ -137,7 +138,7 @@ export function register(on: On, options: PluginOptions) {
         if (pending && declined === pending) {
           shown = true
           $.ui.toast(TOASTS.declined(pending))
-        } else if (pending) { shown = true; await openPane($, e.cwd, pending) }
+        } else if (pending) { shown = true; await openPane($, folder, pending) }
       }
     }
     return next(e)
@@ -371,18 +372,23 @@ function watchRun($: EngineInterface, cwd: string) {
   })
 }
 
-// KEEP IN SYNC with sessionFolder in mods/cs.
-// The session's folder. A shell command that holds `cd dir && ...` leaves the
-// conversation's cwd in dir, so the cwd alone does not say where the session
-// is. The launch exports the folder as CLAUDE_SESSION_DIR, and that is the
-// answer when this conversation is its lead. Every claude started under the
-// launch inherits the variable; none of them is the lead, so each keeps its
-// own cwd.
+// The session's folder: the one this claude leads, else the conversation's cwd.
 async function sessionFolder($: EngineInterface): Promise<string> {
-  const cwd = await $.session.cwd()
+  return (await ledFolder($)) ?? (await $.session.cwd())
+}
+
+// KEEP IN SYNC with the rule of ledFolder in mods/cs, which also keeps its
+// answer through a /clear: this mod acts only for the conversation the state
+// names, so it asks again each time.
+// The session folder this claude leads; undefined when it leads none. A shell
+// command that holds `cd dir && ...` leaves the conversation's cwd in dir, so
+// the cwd alone does not say where the session is. The launch exports the
+// folder as CLAUDE_SESSION_DIR, and that is the answer when this conversation
+// is its lead. Every claude started under the launch inherits the variable;
+// none of them is the lead, so each keeps its own cwd.
+async function ledFolder($: EngineInterface): Promise<string | undefined> {
   const launched = await $.env.get('CLAUDE_SESSION_DIR')
-  if (!launched || launched === cwd) return cwd
-  return (await isLead($, launched)) ? launched : cwd
+  return launched && (await isLead($, launched)) ? launched : undefined
 }
 
 // Every write this mod makes into .cs/local asks this first: the sessions root

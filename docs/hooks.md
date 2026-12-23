@@ -1071,12 +1071,14 @@ exports and the hooks read first, when the sessions root names that folder and i
 conversation's cwd. A shell command that holds `cd dir && ...` leaves the cwd in
 `dir`, so the lead keeps its keys, its count, its `/clear` and its log lines
 whatever folder its shell is in. A claude that only inherits the variable (a
-`claude -p` the lead ran, a teammate, a claude opened in another project) is not
-the conversation the state names, as only the lead's SessionStart binds it, so the
-mod judges that claude by its own cwd. The mod reads the transcript for the prompt
-bars from the same folder, because Claude Code keeps the file under the folder it
-started in. The filter chat key draws only while the cwd is the session's folder,
-because `cs-filter-chat` reads its setting under the cwd.
+`claude -p` the lead ran, a claude opened in another project) is not the
+conversation the state names, as only the lead's SessionStart binds it, so the
+mod judges that claude by its own cwd. Once found, the folder holds until the mod
+loads again: a `/clear` opens a conversation that the state does not name yet. The
+mod reads the transcript for the prompt bars from the same folder, because Claude
+Code keeps the file under the folder it started in. The filter chat key draws only
+while the cwd is the session's folder, because `cs-filter-chat` reads its setting
+under the cwd.
 
 The button is for the lead conversation of a cs session only: past the threshold
 the mod also checks that the session's folder has `.cs/local`, that `.cs/local/disabled` is
