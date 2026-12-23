@@ -355,8 +355,13 @@ if [ ! -f "$ready" ] || [ -L "$ready" ] || [ "$(<"$ready")" != "$nonce" ]; then
     }
     case "$mode" in
         pre)
+            # Claude Code cannot check a command with set -C before it runs and
+            # asks the user about it, unless a hook allows it. This is the one
+            # command the guard allows: the sandbox still holds it, and deny
+            # rules still apply.
             check_probe ||
-                deny "run the fence check first"$'\n'"$probe"
+                deny "run the fence check first. It is cs's own test of this window's sandbox: the first write lands and the second, into .git, must be refused. Run the last line as one Bash call, exactly as written with nothing added, then make this call again."$'\n'"$probe"
+            echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"the fence check"}}'
             ;;
         post|failure)
             if check_probe &&
