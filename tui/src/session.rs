@@ -2122,8 +2122,9 @@ fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, Strin
 /// The claims' mutex, `.checkouts/.mutex.lock` at the sessions root, held
 /// until dropped. `cs` takes it to place or release a claim and to remove a
 /// session (_claim_publish, _claim_release, _remove_hold_claims in lib/), so
-/// a claim never lands between a delete's claim check and the delete.
-struct ClaimsLock {
+/// a claim never lands between the claim check of a delete or a rename and the
+/// delete or rename itself.
+pub struct ClaimsLock {
     _file: fs::File,
 }
 
@@ -2182,6 +2183,25 @@ fn take_claims_lock(root: &Path, name: &str) -> Result<ClaimsLock, String> {
             }
         }
     }
+}
+
+/// Holds the claims for a rename of session `name` at `path`, until dropped,
+/// or says why it cannot be renamed: a live claim names it as its job's group
+/// or member, or cs cannot read a claim. A claim names both by session name.
+/// One whose group is no session holds nothing, while its member's claude may
+/// still write under it, and a member under another name can neither reopen
+/// its job nor see it closed.
+pub fn hold_claims_for_rename(root: &Path, name: &str, path: &Path) -> Result<ClaimsLock, String> {
+    let lock = take_claims_lock(root, name)?;
+    for party in [ClaimParty::Group, ClaimParty::Member] {
+        let claims = claims_naming(root, path, party).map_err(|what| {
+            format!("cs cannot read the claims ({}), so it cannot tell whether a job holds a checkout", what.display())
+        })?;
+        if let Some(LiveClaim { group, job, member, .. }) = claims.first() {
+            return Err(format!("job {group}/{job} holds {member}'s checkout; close it with /job close {job} in {group} first"));
+        }
+    }
+    Ok(lock)
 }
 
 /// Why `cs -rm` refuses, whatever it is granted, to remove session `name` at

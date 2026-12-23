@@ -2493,6 +2493,14 @@ impl App {
                     StatusLevel::Error,
                 );
             } else {
+                let _claims = match session::hold_claims_for_rename(&root, &old_name, &old) {
+                    Ok(lock) => lock,
+                    Err(refusal) => {
+                        self.set_status(format!("Can't rename {old_name}: {refusal}"), StatusLevel::Error);
+                        self.mode = Mode::Normal;
+                        return;
+                    }
+                };
                 match self.rename_session(&root, &old_name, &new_name) {
                     Ok(RenameOutcome::Done) => {
                         rename_claude_projects_dir(&old, &new);
