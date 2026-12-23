@@ -239,10 +239,19 @@ run_test test_fence_guard
 test_fence_canary_fields() (
     _fixture || return 1
     _prepare_fence || return 1
-    local probe input bad extra
-    probe=$(_guard_event PreToolUse '{"tool_name":"Read"}' | jq -r .hookSpecificOutput.permissionDecisionReason | tail -1) || return 1
+    local probe input bad extra why
+    why=$(_guard_event PreToolUse '{"tool_name":"Read"}' | jq -r .hookSpecificOutput.permissionDecisionReason) || return 1
+    probe=${why##*$'\n'}
+    assert_eq "studio/paint writes: game/art/: run the fence check first. It is cs's own test of this window's sandbox: the first write lands and the second, into .git, must be refused. Run the last line as one Bash call, exactly as written with nothing added, then make this call again." \
+        "${why%$'\n'*}" "refusal explains the check" || return 1
     input=$(jq -nc --arg cmd "$probe" '{tool_name:"Bash",tool_input:{command:$cmd,description:"Check the fence",timeout:5000}}') || return 1
-    assert_eq "" "$(_guard_event PreToolUse "$input")" "allow described probe" || return 1
+    # Without an explicit allow Claude Code asks the user about this command.
+    assert_eq '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"the fence check"}}' \
+        "$(_guard_event PreToolUse "$input")" "allow described probe" || return 1
+    for extra in '; rm -f "$HOME/file"' ' ' $'\ntrue'; do
+        bad=$(jq --arg more "$extra" '.tool_input.command+=$more' <<< "$input")
+        assert_eq "$why" "$(_guard_event PreToolUse "$bad" | jq -r 'select(.hookSpecificOutput.permissionDecision=="deny").hookSpecificOutput.permissionDecisionReason')" "reject command with $extra added" || return 1
+    done
     echo "$CS_FENCE_GENERATION" > "$member/.cs/local/job/requests/.probe-$CS_FENCE_GENERATION"
     input=$(jq '.error="Exit code 1\nscratch-ok\nOperation not permitted" | .is_interrupt=false' <<< "$input") || return 1
     for extra in dangerouslyDisableSandbox run_in_background unexpected; do
