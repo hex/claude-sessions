@@ -768,6 +768,15 @@ test('session.start writes a heartbeat under the session meta dir', async () => 
   expect(text).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z\n$/)
 })
 
+// Claude Code raises session.start on a reload too, with the cwd a shell
+// command left.
+test('a reload with the cwd in a subfolder writes the heartbeat in the session\'s folder', async () => {
+  envVars.CLAUDE_SESSION_DIR = '/work'
+  cwdPath = '/work/tui'; realPaths['/work/tui'] = '/work/tui'
+  await hooks['session.start']($, { cwd: '/work/tui', surface: 'terminal', isInteractive: true }, async (e) => ({ cwd: e.cwd }))
+  expect(Object.keys(written)).toEqual(['/work/.cs/local/cs.heartbeat'])
+})
+
 // While git tracks the session's control files the mod adds nothing there: cs
 // is asked before the heartbeat lands, and its refusal is said once.
 test('a session whose control files git tracks gets no heartbeat', async () => {
@@ -1214,8 +1223,29 @@ test('with the cwd in another git repository inside the session, an armed handof
   await leadsFrom('/work/.claude/worktrees/game')
 })
 
+// The /clear opens a conversation with an id of its own, which the state names
+// only once SessionStart has bound it.
+test('with the cwd in a subfolder, a /clear the count ran leaves its line and gives the next conversation its colour before the state names it', async () => {
+  atFive()
+  envVars.CLAUDE_SESSION_DIR = '/work'
+  cwdPath = '/work/tui'; realPaths['/work/tui'] = '/work/tui'
+  arm(); percent = 80
+  await keys()
+  await turnComplete()
+  const run = $.command.run
+  $.command.run = async (args) => { if (args.command === 'clear') sessionId = 'uuid-next'; return run(args) }
+  try {
+    await tick(GRACE_SECONDS)
+    await band()
+  } finally {
+    $.command.run = run
+  }
+  expect(ran).toEqual([CLEAR, { command: 'color', args: 'red' }])
+  expect(await recorded()).toEqual([line('turn ended (answer), handoff armed'), line('count started'), line('/clear ran')])
+})
+
 // CLAUDE_SESSION_DIR is inherited by every claude started under the launch: a
-// `claude -p` the lead ran, a teammate, a claude opened in another project.
+// `claude -p` the lead ran, a claude opened in another project.
 // None is the conversation the session's state names.
 test('a claude that inherits CLAUDE_SESSION_DIR and is not the lead draws no key, counts nothing, clears nothing and writes nothing', async () => {
   envVars.CLAUDE_SESSION_DIR = '/work'
@@ -5023,6 +5053,16 @@ test('the filter chat key toggles this session, answers no chord, and colours it
   expect(files['/work/.cs/local/config']).toBe('CS_FILTER_CHAT=0\n')
   expect(ran).toEqual([])
   expect(invalidated).toEqual(['ui.render', 'ui.render'])
+})
+
+// cs-filter-chat reads its setting under the cwd.
+test('the filter chat key leaves while the cwd is in a subfolder of the session, and the rotate and wrap keys stay', async () => {
+  enableFilterChat()
+  envVars.CLAUDE_SESSION_DIR = '/work'
+  percent = 40
+  expect(bandWords(await keys())).toEqual(['rotate', ' · ', 'wrap', ' · ', 'filter chat ○'])
+  cwdPath = '/work/tui'; realPaths['/work/tui'] = '/work/tui'
+  expect(bandWords(await keys())).toEqual(['rotate', ' · ', 'wrap'])
 })
 
 test('a filter chat press refuses a session whose control files are tracked', async () => {

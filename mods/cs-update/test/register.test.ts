@@ -29,6 +29,8 @@ let runs: { argv: string[]; init: any }[]
 let runResult: { exitCode: number; stdout: string; stderr: string } | Error
 let commands: any[]
 let sessionId: string
+// The conversation's working directory.
+let cwdPath: string
 // Directories that exist with no file of their own, and where each path lands
 // once its links are followed (as `$.fs.stat(path, { resolve: true })` answers).
 let existing: Set<string>
@@ -48,7 +50,7 @@ let defaultWrite = async (path: string, text: string) => { written[path] = text 
 
 const $ = {
   env: { get: async (name: string) => envVars[name] },
-  session: { id: async () => sessionId, cwd: async () => '/work' },
+  session: { id: async () => sessionId, cwd: async () => cwdPath },
   fs: {
     read: async (path: string) => { if (path in files) return files[path]; throw new Error(`ENOENT ${path}`) },
     exists: async (path: string) => path in files || existing.has(path),
@@ -89,7 +91,7 @@ One change: the locked-session menu is single-keypress.
 - **Menu: keypress.** Cancel stays the default.
 `
 
-const start = () => hooks['session.start']($, { cwd: '/work' }, async () => 'started')
+const start = () => hooks['session.start']($, { cwd: cwdPath }, async () => 'started')
 const opens = () => panes.filter(p => p.op === 'open')
 // A `.map()` inside JSX lands as an array child, so both walkers flatten
 // arrays before reading an element's children.
@@ -145,6 +147,7 @@ beforeEach(() => {
   ;($ as any).env.get = async (name: string) => envVars[name]
   defaultWrite = async (path: string, text: string) => { written[path] = text }
   sessionId = 'uuid-lead'
+  cwdPath = '/work'
   load()
 })
 
@@ -318,6 +321,28 @@ test('a teammate (a session that is not the one cs launched) gets no pane', asyn
   sessionId = 'uuid-teammate'
   await start()
   expect(opens()).toHaveLength(0)
+})
+
+// A shell command that holds `cd dir && ...` leaves the cwd in dir; the launch
+// names the session's folder in CLAUDE_SESSION_DIR.
+test('with the cwd in a subfolder of the session, the lead gets the pane and its press marks the run in the session\'s folder', async () => {
+  envVars.CLAUDE_SESSION_DIR = '/work'
+  cwdPath = '/work/tui'; realPaths['/work/tui'] = '/work/tui'
+  await start()
+  expect(opens()).toHaveLength(1)
+  await buttons(await draw())[0].props.onPress()
+  expect(Object.keys(written)).toEqual(['/work/.cs/local/cs-update.heartbeat', '/work/' + DONE])
+  expect(written['/work/' + DONE]).toBe(finishedMarker)
+})
+
+test('a claude that inherits CLAUDE_SESSION_DIR and is not the lead gets no pane and writes nothing', async () => {
+  envVars.CLAUDE_SESSION_DIR = '/work'
+  cwdPath = '/other/project'; realPaths['/other/project'] = '/other/project'
+  sessionId = 'uuid-nested'
+  await start()
+  expect(opens()).toHaveLength(0)
+  expect(await runCommand()).toEqual({ text: REPLIES.notLead })
+  expect(written).toEqual({})
 })
 
 test('a quoted id in the state file still names the lead', async () => {
