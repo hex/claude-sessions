@@ -3215,6 +3215,29 @@ PSSTUB
     assert_eq "$sha" "$(git -C "$game" rev-parse HEAD)" "the worker's commit for the job lands" || return 1
 }
 
+# A member cs -adopt made is a link at the sessions root to a folder outside
+# it, so that folder has no entry of its own there: the take records the
+# link's name, and the worker's commits for the job land. A second link to
+# the folder is a session of its own, which did not take the job.
+test_an_adopted_members_worker_commits_its_job() {
+    local id game sha out rc=0
+    _studio_with_consenting_game || return 1
+    game="$TEST_TMPDIR/project"
+    mv "$CS_SESSIONS_ROOT/game" "$game" && ln -s "$game" "$CS_SESSIONS_ROOT/game" || return 1
+    ln -s "$game" "$CS_SESSIONS_ROOT/another" || return 1
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    _in_group studio job-send "$id" > /dev/null 2>&1 || return 1
+    out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/game.seed")" "$CS_BIN" game < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "session: game" "$(sed -n 2p "$(_claim_dir "$game")/taken")" "the take records the link's name" || return 1
+    mkdir -p "$game/art" && printf 'sky\n' > "$game/art/sky.txt"
+    out=$(_commit_for_job another "studio/$id" "Paint the sky" art/sky.txt 2>&1) || rc=$?
+    assert_eq "1" "$rc" "another link's session exits 1" || return 1
+    assert_eq "Error: job studio/$id was taken by session game, not another; nothing committed" "$out" "the refusal names the taker" || return 1
+    sha=$(_commit_for_job game "studio/$id" "Paint the sky" art/sky.txt) || return 1
+    assert_eq "$sha" "$(git -C "$game" rev-parse HEAD)" "the worker's commit for the job lands" || return 1
+}
+
 # An open that took its job with a seed and then stopped before the brief
 # arrived (here .cs/brief.md is a directory) keeps the seed, and the retry
 # its error names delivers the brief under the take it already holds: the
@@ -4140,6 +4163,7 @@ run_test test_accepting_job_mail_takes_the_job_before_it_queues_the_task
 run_test test_accepting_forged_job_mail_is_refused_with_nothing_queued
 run_test test_a_job_sent_by_mail_and_by_spawn_is_taken_once
 run_test test_an_accept_that_loses_the_take_keeps_the_winners_claim
+run_test test_an_adopted_members_worker_commits_its_job
 run_test test_an_open_that_took_its_job_and_stopped_delivers_the_brief_on_the_retry
 run_test test_a_group_opened_through_a_link_sends_jobs_in_its_folders_name
 run_test test_job_send_again_replaces_its_own_seed_and_a_failed_spawn_releases_its_claim
@@ -4257,7 +4281,7 @@ test_fenced_send_and_gate() (
     assert_eq 0 "$rc" "the job's own window opens: $out" || return 1
     _started_fenced "$dir" "spawned window" || return 1
     assert_eq there "$(cat "$TEST_TMPDIR/slot")" "the request folder as claude starts" || return 1
-    assert_eq "Spawned by studio. Your brief is .cs/brief.md: read it first. Then begin. Send results with: cs -msg studio -k result \"...\" cs answers each commit or result with a receipt. Acknowledge it with cs -request-ack <operation>; until then cs refuses the next request." \
+    assert_eq "Spawned by studio. Your brief is .cs/brief.md: read it first. Then begin. Send results with: cs -msg studio -k result \"...\". cs answers each commit or result with a receipt. Acknowledge it with cs -request-ack <operation>; until then cs refuses the next request." \
         "$(_argv | tail -n 1)" "the prompt says how to go on after a request" || return 1
     assert_eq "session: game" "$(sed -n 2p "$dir/taken")" "member is taker" || return 1
     assert_eq "launch: $token" "$(grep '^launch:' "$dir/taken")" "launch bound" || return 1
