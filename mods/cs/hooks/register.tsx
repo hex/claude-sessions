@@ -792,6 +792,14 @@ export function register(on: On) {
       // takes the row.
       let filterChatEligible = !e.props.hasSurvey && !armed
       if ((rotating || waiting > 0 || queued > 0 || mail > 0 || railing || featured || filterChatEligible) && !(await ownsRotation($))) { rotating = false; waiting = 0; queued = 0; mail = 0; railing = false; featured = undefined; filterChatEligible = false }
+      // cs-filter-chat reads its setting under the conversation's cwd, so the
+      // key draws only while that is the session's folder: anywhere else the
+      // two mods would read different files.
+      if (filterChatEligible) {
+        const folder = await sessionFolder($)
+        const cwd = await $.session.cwd()
+        if (folder !== cwd && (await resolvedPath($, folder)) !== (await resolvedPath($, cwd))) filterChatEligible = false
+      }
       // The named tick is remembered on every path, drawn or not, so a row's
       // report that moves nothing visible schedules no redraw.
       const named = namedIndex()

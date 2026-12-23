@@ -1075,7 +1075,8 @@ whatever folder its shell is in. A claude that only inherits the variable (a
 the conversation the state names, as only the lead's SessionStart binds it, so the
 mod judges that claude by its own cwd. The mod reads the transcript for the prompt
 bars from the same folder, because Claude Code keeps the file under the folder it
-started in.
+started in. The filter chat key draws only while the cwd is the session's folder,
+because `cs-filter-chat` reads its setting under the cwd.
 
 The button is for the lead conversation of a cs session only: past the threshold
 the mod also checks that the session's folder has `.cs/local`, that `.cs/local/disabled` is
