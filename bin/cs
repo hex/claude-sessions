@@ -21933,7 +21933,11 @@ _fence_managed_and_user_tiers() {  # check, session, physical member, allowed ro
     "$1" "$2" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" user "$3" "$4" || return 1
 }
 
-_fence_policy() (
+# Every check a fenced claude's start must pass, printing the first refusal
+# with rc 1. Without <checkout> and <writes>, <ref>'s claim gives both and is
+# itself checked. cs -group job-new passes them for a job it has not made
+# yet, whose <ref> names no claim.
+_fence_policy() (  # session, folder, ref[, checkout, writes]
     local name="$1" folder dir root p file group gen writes w roots
     local -a grants=()
     # Use the same switch readers without reporting an unattended run.
@@ -21953,8 +21957,12 @@ _fence_policy() (
             return 1
         fi
     done
-    dir=$(_claim_dir "$3") && root=$(_claim_checkout "$dir") && gen=$(_claim_generation "$dir") &&
-        writes=$(_claim_writes "$3") || { echo "$name: cannot verify fenced claim"; return 1; }
+    if [ "$#" = 5 ]; then
+        dir=$(_claim_dir "$3") && root="$4" && writes="$5"
+    else
+        dir=$(_claim_dir "$3") && root=$(_claim_checkout "$dir") && gen=$(_claim_generation "$dir") &&
+            writes=$(_claim_writes "$3")
+    fi || { echo "$name: cannot verify fenced claim"; return 1; }
     group=${3##*/}; group=${group%@*}
     file="$SESSIONS_ROOT/$group/.cs/local/group/outside"
     if [ -e "$file" ] || [ -L "$file" ]; then
@@ -21971,8 +21979,10 @@ _fence_policy() (
         p=${p%/*}
     done
     _claim_fenced_repo "${3%%/*}" "$root" "$name" 2>&1 || return 1
-    _claim_descriptor "$root" "$group" "${3##*@}" "$name" "$gen" <(printf '%s\n' "$writes" | tr '\n' '\000') |
-        cmp -s - "$dir/claim" || { echo "$name: changed launch descriptor"; return 1; }
+    if [ "$#" != 5 ]; then
+        _claim_descriptor "$root" "$group" "${3##*@}" "$name" "$gen" <(printf '%s\n' "$writes" | tr '\n' '\000') |
+            cmp -s - "$dir/claim" || { echo "$name: changed launch descriptor"; return 1; }
+    fi
     while IFS= read -r w; do
         case "/$w/" in */../*|*/./*|*/.git/*|*/.claude/*|*/.cs/*|//*)
             echo "$name: unsafe write entry $w"; return 1 ;;
@@ -23738,7 +23748,8 @@ _job_new() {
         [ "$(_fence_platform)" = darwin ] || error "cs -group job-new: fenced jobs require working sandbox-exec on macOS (platform $(uname -s))"
         [ "$self" = no ] || error "cs -group job-new: fenced self jobs need a dedicated launch and are disabled"
         rec=$(cs_checkout_key "$folder") || error "cannot identify the checkout of $member"
-        _claim_fenced_repo "${rec%%$'\037'*}" "$top" "$member" || exit 1
+        key="${rec%%$'\037'*}"
+        _claim_fenced_repo "$key" "$top" "$member" || exit 1
         rec=$(cs_checkout_claims "$folder") || { [ "$?" != 2 ] || error "cannot read claims on $top$(_claim_fenced_detail "$rec")"; }
         _claim_check_sessions "$top" "$_GROUP_NAME" "$rec"
     fi
@@ -23749,6 +23760,12 @@ _job_new() {
     now=$(date +%s)
     id="${_GROUP_GIVEN_JOB:-$now-$$-$RANDOM}"
     _job_id_ok "$id" || error "cs -group job-new: cs made a job id of the wrong shape: $id"
+    if [ "$fenced" = yes ]; then
+        # What would refuse the job's claude refuses the job here, while
+        # there is nothing to undo.
+        why=$(_fence_policy "$member" "$folder" "$key/fenced/$_GROUP_NAME@$id" "$top" "$(printf '%s\n' "${writes[@]}")") \
+            || error "$why"
+    fi
     jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
     # The roster lock, held from the membership check to the job record, as
     # cs -group rm holds it from its open-job check to the roster: a removal

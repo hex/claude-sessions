@@ -141,7 +141,11 @@ _fence_managed_and_user_tiers() {  # check, session, physical member, allowed ro
     "$1" "$2" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" user "$3" "$4" || return 1
 }
 
-_fence_policy() (
+# Every check a fenced claude's start must pass, printing the first refusal
+# with rc 1. Without <checkout> and <writes>, <ref>'s claim gives both and is
+# itself checked. cs -group job-new passes them for a job it has not made
+# yet, whose <ref> names no claim.
+_fence_policy() (  # session, folder, ref[, checkout, writes]
     local name="$1" folder dir root p file group gen writes w roots
     local -a grants=()
     # Use the same switch readers without reporting an unattended run.
@@ -161,8 +165,12 @@ _fence_policy() (
             return 1
         fi
     done
-    dir=$(_claim_dir "$3") && root=$(_claim_checkout "$dir") && gen=$(_claim_generation "$dir") &&
-        writes=$(_claim_writes "$3") || { echo "$name: cannot verify fenced claim"; return 1; }
+    if [ "$#" = 5 ]; then
+        dir=$(_claim_dir "$3") && root="$4" && writes="$5"
+    else
+        dir=$(_claim_dir "$3") && root=$(_claim_checkout "$dir") && gen=$(_claim_generation "$dir") &&
+            writes=$(_claim_writes "$3")
+    fi || { echo "$name: cannot verify fenced claim"; return 1; }
     group=${3##*/}; group=${group%@*}
     file="$SESSIONS_ROOT/$group/.cs/local/group/outside"
     if [ -e "$file" ] || [ -L "$file" ]; then
@@ -179,8 +187,10 @@ _fence_policy() (
         p=${p%/*}
     done
     _claim_fenced_repo "${3%%/*}" "$root" "$name" 2>&1 || return 1
-    _claim_descriptor "$root" "$group" "${3##*@}" "$name" "$gen" <(printf '%s\n' "$writes" | tr '\n' '\000') |
-        cmp -s - "$dir/claim" || { echo "$name: changed launch descriptor"; return 1; }
+    if [ "$#" != 5 ]; then
+        _claim_descriptor "$root" "$group" "${3##*@}" "$name" "$gen" <(printf '%s\n' "$writes" | tr '\n' '\000') |
+            cmp -s - "$dir/claim" || { echo "$name: changed launch descriptor"; return 1; }
+    fi
     while IFS= read -r w; do
         case "/$w/" in */../*|*/./*|*/.git/*|*/.claude/*|*/.cs/*|//*)
             echo "$name: unsafe write entry $w"; return 1 ;;

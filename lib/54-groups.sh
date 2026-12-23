@@ -1148,7 +1148,8 @@ _job_new() {
         [ "$(_fence_platform)" = darwin ] || error "cs -group job-new: fenced jobs require working sandbox-exec on macOS (platform $(uname -s))"
         [ "$self" = no ] || error "cs -group job-new: fenced self jobs need a dedicated launch and are disabled"
         rec=$(cs_checkout_key "$folder") || error "cannot identify the checkout of $member"
-        _claim_fenced_repo "${rec%%$'\037'*}" "$top" "$member" || exit 1
+        key="${rec%%$'\037'*}"
+        _claim_fenced_repo "$key" "$top" "$member" || exit 1
         rec=$(cs_checkout_claims "$folder") || { [ "$?" != 2 ] || error "cannot read claims on $top$(_claim_fenced_detail "$rec")"; }
         _claim_check_sessions "$top" "$_GROUP_NAME" "$rec"
     fi
@@ -1159,6 +1160,12 @@ _job_new() {
     now=$(date +%s)
     id="${_GROUP_GIVEN_JOB:-$now-$$-$RANDOM}"
     _job_id_ok "$id" || error "cs -group job-new: cs made a job id of the wrong shape: $id"
+    if [ "$fenced" = yes ]; then
+        # What would refuse the job's claude refuses the job here, while
+        # there is nothing to undo.
+        why=$(_fence_policy "$member" "$folder" "$key/fenced/$_GROUP_NAME@$id" "$top" "$(printf '%s\n' "${writes[@]}")") \
+            || error "$why"
+    fi
     jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
     # The roster lock, held from the membership check to the job record, as
     # cs -group rm holds it from its open-job check to the roster: a removal
