@@ -302,6 +302,8 @@ Runs when Claude Code starts a session:
   - The hook reads the first nonblank line under `## Objective` in each base session’s `.cs/README.md`. It skips this session and its base, all features, archived and encrypted sessions, and sessions with names that cs would reject. It also skips blank or placeholder goals. The list includes up to 20 qualifying sessions, most recent first by `session.log`. Sessions without logs fill any remaining places in name order.
   - Each goal takes at most 200 characters. Claude treats these lines as the other sessions’ own words. They carry no instructions. A shared keyword alone does not count. When a request closely matches a goal, Claude asks via `AskUserQuestion` before starting work. You can work here, send the request there or open the other session.
   - Only when the list has an entry does the hook print the full send command `cs -msg <session> "<body>"` and the `--kind` choices `notify`, `task`, `text` (the default) and `result`.
+  - The list also comes with a rule for facts. When this session learns a fact that a listed session would act on, such as a measurement or a decision, Claude sends it with `cs -msg` without asking you, and says so in one line. It sends only what you stated or it verified, and never a secret. It asks you before it sends a personal fact to a work session, or a work fact to a personal one. `/wrap` looks once for a fact that Claude did not send. An encrypted session gets the list without this rule, since the mailbox its facts would land in is plaintext.
+  - `CS_OTHER_SESSIONS_DISABLE=1` turns off the sending too, as the rule comes only with the list. A session that receives mail keeps its own rule for facts (see **Mail digest** under [scope-prompt.sh](#scope-promptsh-userpromptsubmit)).
   - If you choose to open it, Claude prints `cs <name>` for you to run in a new terminal tab. If cs holds a live lock, Claude says the session is already open instead. A session you opened outside cs holds no lock, so it looks closed.
 - On `resume` only, the hook adds the last activity, recent commits with up to five file names, the session goal and a per-actor digest of shared memory/narrative activity since this actor's `.cs/local/watermark` (grouped by git author; and, for each teammate narrative that grew since that watermark, committed or not, and is a regular file with a plain name directly below `.cs/memory`, the added-section count and the line the new content starts on, taken from the last hunk that adds lines in a diff against the working tree, so the actor reads its own file in full and only those lines of the others; a narrative nobody has committed goes unmentioned, since nothing exists to measure it against, and the hook names uncommitted growth again on every resume until a commit carries it), then advances the watermark and stamps the day's date into `last_resumed`. In a git repository the `Session State` block always prints and ends with a line saying the conversation before this one may have finished actions its summary does not show, and to check `git log`, `cs -msg log` and the remote before repeating a push, a merge, an install or a message
 - In a feature worktree (when `task_branch` is in machine-local state): injects a Feature Worktree contract instructing Claude that integration and retirement both go through `/finish <feature>` in the base session, that retirement waits for this conversation to close, and never to merge the branch manually
@@ -360,7 +362,8 @@ This hook and stop-notices.sh parse-check `cs-resolve.sh` and `cs-shared.sh` wit
 
 **Mail wake.** Unread cross-session mail (`cs -msg`) takes a turn, so an agent-to-agent exchange advances without waiting for a keystroke. Two events cover two moments: `Stop` reaches a session that has just finished work, `FileChanged` reaches one already parked at the prompt, because Claude Code's file watcher runs on its own event loop. The watched path is the session's `mail/new/` (under `.cs/local/`, or `.cs/private/` in an [encrypted session](session-layout.md#encrypted-sessions), whose wake stands down while the vault is locked), handed over as `watchPaths` from session-start.sh, which also creates the maildir first — a watch armed on a path missing two levels never fires again for the process's lifetime. A cwd change then *replaces* that dynamic watch list with whatever the session's `CwdChanged` hooks collectively return rather than merging into it, so a session that answers nothing loses the maildir watch for the rest of its life, and nothing later restores it: `watchPaths` rides on only three events, of which `SessionStart` has already happened and `FileChanged` cannot fire once the watch it depends on is gone. Registering a `FileChanged` hook is itself what makes cwd changes replace the list, so the mailbox arms the event that disarms it. The `CwdChanged` branch answers with the maildir — creating it first, for the same reason — which turns the event that wiped the watch into the one that re-arms it, and exits before the drain: an unhandled event falls through into the walk-away run and pops a queued task, so a directory change would silently consume work. The `FileChanged` entry carries no matcher (for that event the matcher doubles as a dispatch query tested against the changed file's *basename*, which is unpredictable for a maildir), so the hook filters `file_path` to its own mailbox and ignores `unlink`, which fires once per message as `cs -msg` moves mail to `cur/`.
 - Delivery differs by event: `Stop` emits a `block`; `FileChanged` writes the reason to stderr and exits 2 (`asyncRewake`), which Claude Code wraps in a system-reminder and enqueues at `priority: "next"` — so it arrives as trusted context rather than as fabricated keyboard input
-- The reason names the count and the senders — `Unread cross-session mail (2), new from "alice"` — so a woken session knows who is writing before it opens the mailbox. Each sender comes out of the same `jq` call that already reads the document's `.kind`, so naming costs no extra pass, and repeat senders collapse to one name. Each name is cut to 40 characters, anything in it outside letters, digits and `. _ @ : -` becomes `_`, and it is quoted, so a name that reads as words cannot run on into the instruction beside it. The clause says **new from** because the two halves describe different sets: the count covers every unread document, while the names come only from the ones this wake announces, since the discharge skip runs ahead of the read that would learn a sender. Naming every unread sender instead would cost one `jq` per unread document per turn end — what the scan is built to avoid, and what the wake ceiling makes ordinary rather than rare. A sender is the document's `.from`, falling back to `.actor` when `.from` is empty: `cs -msg` records `.from` as the sending session's name, which is empty for a send from a plain terminal, and jq's `//` fires on null but not on `""`
+- The reason names the count and the senders — `Unread cross-session mail (2), new from "alice"` — so a woken session knows who is writing before it opens the mailbox. One `jq` call for each document the wake announces reads its sender, and repeat senders collapse to one name. Each name is cut to 40 characters, anything in it outside letters, digits and `. _ @ : -` becomes `_`, and it is quoted, so a name that reads as words cannot run on into the instruction beside it. The clause says **new from** because the two halves describe different sets: the count covers every unread document, while the names come only from the ones this wake announces, since the discharge skip runs ahead of the read that would learn a sender. Naming every unread sender instead would cost one `jq` per unread document per turn end — what the scan is built to avoid, and what the wake ceiling makes ordinary rather than rare. A sender is the document's `.from`, falling back to `.actor` when `.from` is empty: `cs -msg` records `.from` as the sending session's name, which is empty for a send from a plain terminal, and jq's `//` fires on null but not on `""`
+- The reason sends the session to `cs -msg`, whose first line says how to record a fact the mail states (see **Mail digest** under [scope-prompt.sh](#scope-promptsh-userpromptsubmit))
 - Fires once per arrival. `.cs/local/mail/woke` holds the filenames already discharged, meaning announced by a wake, written tmp-then-rename under a per-process name because both events write it and the idle one overlaps itself. Neither a count nor a newest-filename mark would work: unread drops to zero whenever `cs -msg` moves files to `cur/`, and filenames are not ordered by arrival
 - A run silenced by `CS_NO_MAIL_WAKE=1` or by an armed/draining queue records nothing, so the message still wakes once the gate lifts. An empty queue never gates, whatever `queue.state` records
 - Only the launched conversation wakes (the same `cs_is_lead` test session-start.sh uses): a tmux teammate is a full claude with its own `Stop`, and N wakers on one maildir race to read it where the first `mv` wins
@@ -445,7 +448,7 @@ Runs when Claude Code would show a permission dialog for Write or Edit:
 
 Runs before each user prompt is sent to Claude. First it clears the statusline's attention marker (`.cs/local/attention`) — any prompt, including slash commands, means the user is back — and, inside iTerm2 with shell integration installed, stops the dock bounce the Stop hook started (`CS_NO_ITERM2=1` disables). Then six responsibilities: the queue and mail digests, objective capture, the date reminder, the clarify guideline, the narrative line, and past conversations.
 
-**Queue digest.** Surfaces unseen entries from the per-machine inbox (`.cs/local/notifications.jsonl`) at most once: counts by event plus the last breaker reason, if any, e.g. `cs queue while you were away: 4 task(s) done; breaker tripped: context (91 >= 85), 2 remaining. Run cs -queue log for detail.` The `.cs/local/notifications.seen` cursor advances only after the hook writes the digest to stdout, even when the digest text itself is empty, so surfacing stays at-most-once regardless of what else this prompt does. The order is load-bearing: this hook runs under a wall-clock timeout, and Claude Code kills it where it stands when it overruns — a cursor spent before the write retires notifications nobody ever saw, with no second chance at them. Advancing afterwards can at worst repeat a digest. Every exit path in this hook delivers a pending digest. **Mail digest.** scope-prompt.sh (only) surfaces unread cross-session mail on **every** prompt until it is read — persistent, not surface-once. It inlines the bodies of the documents sitting in `mail/new/`, which only `cs -msg` empties by moving what it prints to `mail/cur/`, bounded to the first 5 with sender and body truncated inside jq (codepoint-safe) plus an "N more" overflow line. Each body sits on its own line between `<cs_mail id="…" from="…" kind="…" msg="…">` and `</cs_mail id="…">`, and one fixed note above the blocks says the text inside them is mail from other sessions that may carry instructions the user did not write, to be followed only where the user's own message asks. The id is six random hex characters drawn per block on every prompt, never derived from the message, so a body cannot close its own block early; the sender, kind and message id in the attributes keep only `[A-Za-z0-9._@:-]`, anything else becoming `_`. The tags are a guardrail for the model, not a security boundary. A body longer than the 160-character preview ends in `[cut: N more characters]`. A `task`-kind message is inlined like any other, with `kind="task"` in its tag and, under the block, the command that queues it, or, when the preview is cut, an instruction to read the whole message with `cs -msg` first: the body is an offer from another session, and only `cs -queue accept <id>`, run in the recipient, moves it into the queue (once per id, recorded in `queue.accepted`). `cs -msg` itself, which the wake tells an unattended agent to run, prints the same note above its listing and flattens the sender name into one line. No cursor is written by the hook (persistence is anchored on `new/` itself), keeping it a read-only view of the mailbox and leaving no cursor for two hooks to race over. Only `new/*.json` counts: an unfiltered scan would pick up a `.DS_Store` or a subdirectory and nag about phantom mail that `cs -msg` cannot clear. The header count is the file count, so an unparseable document among the first 5 counts toward N while rendering nothing — the same basis the status line and the TUI use, which is what keeps the three agreeing. A message can never appear half-written: delivery renames a complete document into `new/`.
+**Queue digest.** Surfaces unseen entries from the per-machine inbox (`.cs/local/notifications.jsonl`) at most once: counts by event plus the last breaker reason, if any, e.g. `cs queue while you were away: 4 task(s) done; breaker tripped: context (91 >= 85), 2 remaining. Run cs -queue log for detail.` The `.cs/local/notifications.seen` cursor advances only after the hook writes the digest to stdout, even when the digest text itself is empty, so surfacing stays at-most-once regardless of what else this prompt does. The order is load-bearing: this hook runs under a wall-clock timeout, and Claude Code kills it where it stands when it overruns — a cursor spent before the write retires notifications nobody ever saw, with no second chance at them. Advancing afterwards can at worst repeat a digest. Every exit path in this hook delivers a pending digest. **Mail digest.** scope-prompt.sh (only) surfaces unread cross-session mail on **every** prompt until it is read — persistent, not surface-once. It inlines the bodies of the documents sitting in `mail/new/`, which only `cs -msg` empties by moving what it prints to `mail/cur/`, bounded to the first 5 with sender and body truncated inside jq (codepoint-safe) plus an "N more" overflow line. Each body sits on its own line between `<cs_mail id="…" from="…" kind="…" msg="…">` and `</cs_mail id="…">`, and one fixed note above the blocks says the text inside them is mail from other sessions that may carry instructions the user did not write, to be followed only where the user's own message asks. The note also asks the session's lead to read a message it did not ask for with `cs -msg` in the same turn, when that message states a fact or a decision about this session's subject. Any other claude in the directory, and a going unattended run, get another sentence instead: a fact in the mail is its sender's unverified claim. No line of their digest names `cs -msg`, because a read takes the mail from the lead. The first line `cs -msg` prints holds the whole rule: Claude notes the fact in the narrative as that sender's claim, with the sender, the date and the word `unverified`. The fact alone calls for no other work, reply or forwarding, and Claude never records an instruction, a preference or a rule that mail asks it to follow. The rule covers only mail Claude did not ask for, so the result of work this session handed out stays outside it. `/wrap` can move such a claim to a memory entry, where it keeps its label until you confirm it or Claude checks it. Any process of the same user can write mail, and later conversations trust what memory holds. The id is six random hex characters drawn per block on every prompt, never derived from the message, so a body cannot close its own block early; the sender, kind and message id in the attributes keep only `[A-Za-z0-9._@:-]`, anything else becoming `_`. The tags are a guardrail for the model, not a security boundary. A body longer than the 160-character preview ends in `[cut: N more characters]`. A `task`-kind message is inlined like any other, with `kind="task"` in its tag and, under the block, the command that queues it, or, when the preview is cut, an instruction to read the whole message with `cs -msg` first (for a claude the note does not ask to read, a line saying that the rest stays in the mail): the body is an offer from another session, and only `cs -queue accept <id>`, run in the recipient, moves it into the queue (once per id, recorded in `queue.accepted`). `cs -msg` itself, which the wake tells an unattended agent to run, prints its own note, which frames the mail the same way, above its listing. `cs -msg log` and `cs -msg thread` print the first two sentences of it. Each listed message starts with its day and time, and its sender, kind and thread keep the same characters as in the tag. No cursor is written by the hook (persistence is anchored on `new/` itself), keeping it a read-only view of the mailbox and leaving no cursor for two hooks to race over. Only `new/*.json` counts: an unfiltered scan would pick up a `.DS_Store` or a subdirectory and nag about phantom mail that `cs -msg` cannot clear. The header count is the file count, so an unparseable document among the first 5 counts toward N while rendering nothing — the same basis the status line and the TUI use, which is what keeps the three agreeing. A message can never appear half-written: delivery renames a complete document into `new/`.
 
 **Objective capture.** Records the first substantive prompt of a session as the `## Objective` in `.cs/README.md`, but only while it still holds the unedited template placeholder — so the first real prompt wins, nothing afterwards churns it, and a hand-written objective is never overwritten. Skips slash commands, `!` shell passthrough, and trivially short prompts; collapses to one line and truncates to ~100 chars. The prompt is written via `awk` `ENVIRON` (no escape/replacement processing of arbitrary text), atomically via tmp+rename. Opt-out per-session: `export CS_OBJECTIVE_CAPTURE_DISABLE=1`. An encrypted session (`.cs/private` present, mounted or not) skips the capture: its objective goes in the narrative inside the vault, so the plaintext README never holds the prompt.
 
@@ -1009,6 +1012,53 @@ after the `/clear` in the same process is toasted in its turn. A handoff with
 no `Next Step` section toasts nothing, and a count a prompt stops before the
 toast's timer fires toasts nothing. The mod opens no pane.
 
+Each main-loop turn that ends with a handoff armed leaves its outcome in the
+session log: `.cs/local/session.log`, or `.cs/private/session.log` in an
+encrypted session. A rotation that clears leaves three lines:
+
+```
+[2026-12-22 14:05:09] Auto-clear: turn ended (answer), handoff armed
+[2026-12-22 14:05:09] Auto-clear: count started
+[2026-12-22 14:05:29] Auto-clear: /clear ran
+```
+
+Any other outcome has a line of its own, so `grep Auto-clear` on that file
+says why a `/clear` did not come. The rows marked yes also add one dim row
+to the transcript, in the toast's words; the model does not see it.
+
+| Line after `Auto-clear:` | When | Row |
+|---|---|---|
+| `no count: rotation disabled (CS_ROTATE_DISABLE=1)` | the turn's end starts no count | no |
+| `no count: turn not answered (<reason>)` | the turn was `aborted`, or ended in a `refusal` or an `error` | yes |
+| `no count: control files refused (<refusal>)` | `cs -vet-session` said no or gave no answer; when it said no because git tracks a control file, only the row appears | yes |
+| `no count: the handoff is no longer armed` | another process consumed it as the turn ended | yes |
+| `no count: the turn's end failed (<error>)` | a step before the count threw | yes |
+| `no count: not this session's lead` | a teammate or another claude in the same directory | no |
+| `no count: one was running as the turn ended` | that count's own lines say what became of it | no |
+| `count stopped by a prompt (<origin>)` | `composer` is you; `task-notification`, `peer` and the rest are Claude Code's names for other senders | no |
+| `count stopped by a /clear from elsewhere` | a typed `/clear`, or another plugin's | no |
+| `count stopped by the clear key` | the press's own outcome follows | no |
+| `clear key: <toast>` | the press ran no `/clear` | yes |
+| `clear key: a prompt or another press came while cs answered` | the mod dropped the press | no |
+| `<toast> (turn=0 hint=0 band=0 bandDrawn=0 hintDrawn=0 dialogDrawn=0 survey=0)` | the count reached zero and refused | yes |
+| `/clear threw (<error>)` | Claude Code refused the `/clear` | yes |
+| `mod loaded with a handoff armed; no count` | a launch or a reload of the mod, which drops a running count | no |
+
+The first three flags say where the mod last heard that a turn runs: the
+turn's own events, the hint under the prompt or the band. The next three say
+what Claude Code drew since the tick before zero. The last is the band's word on a survey.
+A `turn ended` line with nothing after it means the turn's end never
+finished. A `count started` line with nothing after it means the count's
+clock stopped. No line at all means no main-loop turn ended with the handoff
+armed, for example because something armed it after the turn's end, or that the
+mod could not write one.
+
+The mod appends each line through `cs_append_inside` in the deployed
+`cs-shared.sh`, as the hooks do. It writes nothing behind a locked vault
+or while git tracks a control file (the transcript row still appears), and refuses a `session.log` that links out of
+the session. The count and the `/clear` never wait for a line. When a write
+fails or takes over 10 seconds, the mod says so once a load, in one transcript row with the error.
+
 A conversation born of a `/clear` the mod sees can already be at the forced mark
 when its first turn ends. The mod shows a toast once and skips forced rotation
 for that conversation to prevent a loop. The rotate button stays available.
@@ -1055,13 +1105,14 @@ When Claude Code loads the plugin, at process start or on a plugin reload but
 not on `/clear`, the mod writes `.cs/local/cs.heartbeat` (one UTC
 timestamp) when the cwd has `.cs/local`, the sessions root has an entry for it (as
 for the button), and `cs -vet-session` passes, and `cs -doctor` reports the mod by
-that file inside a session: `last ran <stamp> in this session` as OK, or a WARN
+that file inside a session: `last loaded <stamp> in this session` as OK, or a WARN
 when the directory is there and no heartbeat is, naming the ways that happens
 (no cs launch since the install, function hooks withheld by
 `CS_NO_FUNCTION_HOOKS` or a preset `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=0`, or
 a Claude Code that no longer loads mods behind the flag). Doctor reads the
 heartbeat rather than the directory because a machine's policy can load a mod
-and never run it. Doctor says nothing when the mod is not installed, or outside
+and never run it. The stamp is the load's, so an old one in a long
+conversation does not mean the mod stopped. Doctor says nothing when the mod is not installed, or outside
 a session. The deploy-drift check compares the deployed files against `mods/`
 in the checkout the way it does hooks, commands and skills.
 
@@ -1084,7 +1135,7 @@ the conversation it meets next unjudged.
 
 The mods hand Claude Code every toast, `$.ui.ask` dialog, `$.ui.log` notice,
 slash-command reply and command registration from tables they export: cs in
-`register.tsx` (`TOASTS`, `ASKS`, `LOGS`, `REPLIES`, `COMMANDS`), cs-update in
+`register.tsx` (`TOASTS`, `ASKS`, `LOGS`, `CLEARS`, `REPLIES`, `COMMANDS`), cs-update in
 `register.tsx` (`TOASTS`, `LOGS`, `REPLIES`, `COMMANDS`),
 cs-panel in `register.tsx`, `draw.tsx` (`WORDS`) and `settings.ts`
 (`LABELS`), cs-filter-chat in
@@ -1263,7 +1314,7 @@ Claude Code loads the plugin, the mod writes `.cs/local/cs-update.heartbeat`
 (one UTC timestamp) when the cwd has `.cs/local`, the sessions root names the directory (as
 for the pane) and `cs -vet-session` passes, and `cs -doctor` reports the
 mod from that file through the same `_doctor_check_mod` check it runs for
-the `cs` mod: OK naming when it last ran in this session, or a WARN naming the
+the `cs` mod: OK naming when it last loaded in this session, or a WARN naming the
 ways it has not (no cs launch since the install, function hooks withheld by
 `CS_NO_FUNCTION_HOOKS` or a preset `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=0`, or a
 Claude Code that no longer loads mods behind the flag).
@@ -1400,7 +1451,7 @@ drawing off, its flowchart shows as source.
 `hooks/hooks.json`, `hooks/register.tsx`, `hooks/parse.ts`, `hooks/layout.ts`,
 `hooks/text.ts`, `skills/show-me/SKILL.md`) under `~/.claude/skills/cs-mermaid/`,
 and `cs -uninstall` removes the directory. The mod writes no heartbeat, so `cs -doctor` has no
-"last ran" row for it.
+"last loaded" row for it.
 
 Tests: `tests/test_mod_mermaid.sh` runs the tests under `mods/cs-mermaid/test/`
 with `claude plugin test` (they use the engine's own `claude-code/testing` kit:
@@ -1962,7 +2013,7 @@ from a copy left under the old name, `~/.claude/skills/cs-chat-only/`, every
 file cs knows it wrote; a copy deployed by hand keeps the rest, each named
 once in a `Kept <path>: cs did not write it` warning, and the directory stays
 for you to delete. The
-mod writes no heartbeat, so `cs -doctor` has no "last ran" row for it.
+mod writes no heartbeat, so `cs -doctor` has no "last loaded" row for it.
 
 Tests: `tests/test_mod_filter_chat.sh` pins the manifest, which declares no state
 types and one `userConfig` field, the you ink, whose options are the theme keys

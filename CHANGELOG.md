@@ -6,6 +6,14 @@ All notable changes to cs are documented here. Release notes are also available 
 
 ## Unreleased
 
+### Features
+- When a session learns a fact that another listed session needs, such as a measurement or a decision, Claude sends it there with `cs -msg` without asking, and says so in one line. It asks first before it sends a personal fact to a work session, or a work fact to a personal one. The session that gets the mail notes the fact in its narrative as that sender's unverified claim. `/wrap` looks once for a fact that Claude did not send, and a claim it moves to a memory entry keeps its label. An encrypted session sends no facts by itself. `CS_OTHER_SESSIONS_DISABLE=1` turns off the list and the sending.
+- When a turn ends with a handoff armed, the `cs` mod writes what became of the automatic `/clear` to the session log, as `Auto-clear:` lines: the count's start, then the `/clear` or the reason it did not run. A missed `/clear` also leaves one dim row in the transcript, which outlasts the toast. When the `/clear` runs has not changed.
+
+### Changed
+- `cs -msg`, `cs -msg log` and `cs -msg thread` show the day of each message beside its time. The log and the thread start with the same warning about other sessions' instructions as `cs -msg`.
+- `cs -doctor` says `last loaded <time>` for the `cs` and `cs-update` mods, in place of `last ran`. The time is when Claude Code loaded the mod, not a sign that it still runs.
+
 ### Fixes
 - `tests/ci_wait.sh` retries a failed `gh run view` read up to four times, each wait twice the one before, so a network outage of a few minutes no longer ends a CI wait with exit 4. At the default 30-second interval it waits 7.5 minutes in all.
 

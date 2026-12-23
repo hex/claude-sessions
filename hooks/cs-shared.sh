@@ -1867,7 +1867,7 @@ _CS_CONFIG_SPEC=(
     'CS_DATE_REMINDER_DISABLE|Prompts|Date reminder|flagoff|flag|-|off|now|applies at your next prompt|Tells Claude the new date when a conversation runs past midnight.'
     'CS_STOP_QUESTIONS|Prompts|Ask questions with options|flag|flag|-|off|now|applies when the next turn ends|Asks Claude to use AskUserQuestion for multiple questions or direct requests for an answer in prose.'
     'CS_CLARIFY_DISABLE|Prompts|Clarifying questions|flagoff|flag|-|off|now|applies at your next prompt|Asks Claude to question an unclear request instead of guessing; a leading ~ skips one prompt.'
-    'CS_OTHER_SESSIONS_DISABLE|Prompts|Other sessions|flagoff|flag|-|off|now|applies at the next SessionStart|Asks where to work when a request matches the goal of another session.'
+    'CS_OTHER_SESSIONS_DISABLE|Prompts|Other sessions|flagoff|flag|-|off|now|applies at the next SessionStart|Asks where to work when a request matches the goal of another session, and sends others the facts they need.'
     'CS_NARRATIVE_PROMPT_DISABLE|Prompts|Narrative line|flagoff|flag|-|off|now|applies at your next prompt|Asks Claude, on each prompt, to note a finding in its narrative before it answers.'
     'CS_HISTORY_PROMPT_DISABLE|Prompts|Past conversations|flagoff|flag|-|off|now|applies at your next prompt|Adds to each prompt the lines of earlier conversations in this session that share its rarest words.'
     'CS_HISTORY_MIRROR_DISABLE|Prompts|Search mirror|flagoff|flag|-|off|now|applies at the next search of the notes|When Claude searches the session notes, runs the same search over earlier conversations and adds the hits.'

@@ -107,6 +107,9 @@ const FEATURES_POLL_MS = 30000
 const FEATURES_TIMEOUT_MS = 20000
 // How long cs may take to list its settings before the read counts as failed.
 const SETTINGS_TIMEOUT_MS = 10000
+// How long one append to the session log may take: each waits for the one
+// before it, so one that hung would hold back every later line unsaid.
+const RECORD_TIMEOUT_MS = 10000
 
 
 // The wrap key's question, and the answer that runs /wrap. `$.ui.ask` opens
@@ -215,7 +218,43 @@ export const LOGS = {
   settingsExited: (code: number, line: string) => `cs -config list exited ${code}: ${line}`,
   settingsUnreadable: (record: string) => `cs -config list gave a record the band cannot read: ${record}`,
   settingsUnread: (err: string) => `cs's settings could not be read: ${err}`,
+  appendExited: (code: number) => `bash exited ${code}`,
+  clearUnrecorded: (err: string) => `what became of the automatic /clear could not be written to session.log: ${err}`,
 } as const
+
+// What became of the automatic /clear at each main-loop turn that ended with a
+// handoff armed: the line the session log keeps of it and, for a /clear that
+// was missed, the transcript row that says so, in a toast's words. A /clear
+// that ran, a count somebody stopped, a press something overtook, a count that
+// already runs, a rotation the person switched off and a conversation that is
+// not the lead have no row.
+export type ClearRecord = { line: string; row?: string }
+const noCount = (why: string): ClearRecord => ({ line: `no count: ${why}`, row: `/clear did not run: ${why}` })
+// What a record says where the sender of a prompt or cs's refusal is not known.
+const ORIGIN_UNKNOWN = 'origin not given'
+const REFUSAL_GONE = 'the refusal has since been taken back'
+// What the count's zero was judged on, by the names of the state that holds it.
+export type ZeroFlags = { turn: boolean; hint: boolean; band: boolean; bandDrawn: boolean; hintDrawn: boolean; dialogDrawn: boolean; survey: boolean }
+export const CLEARS = {
+  turnEnded: (reason: string): ClearRecord => ({ line: `turn ended (${reason}), handoff armed` }),
+  turnEndFailed: (err: string) => noCount(`the turn's end failed (${err})`),
+  disabled: { line: 'no count: rotation disabled (CS_ROTATE_DISABLE=1)' },
+  notLead: { line: "no count: not this session's lead" },
+  unanswered: (reason: string) => noCount(`turn not answered (${reason})`),
+  disarmed: noCount('the handoff is no longer armed'),
+  counting: { line: 'no count: one was running as the turn ended' },
+  refused: (refusal: string): ClearRecord => ({ line: `no count: control files refused (${refusal})`, row: TOASTS.noRotation(refusal) }),
+  started: { line: 'count started' },
+  stoppedByPrompt: (origin: string): ClearRecord => ({ line: `count stopped by a prompt (${origin})` }),
+  stoppedByClear: { line: 'count stopped by a /clear from elsewhere' },
+  stoppedByKey: { line: 'count stopped by the clear key' },
+  keyRefused: (toast: string): ClearRecord => ({ line: `clear key: ${toast}`, row: toast }),
+  keyOvertaken: { line: 'clear key: a prompt or another press came while cs answered' },
+  zeroRefused: (toast: string, flags: ZeroFlags): ClearRecord => ({ line: `${toast} (${Object.entries(flags).map(([name, on]) => `${name}=${on ? 1 : 0}`).join(' ')})`, row: toast }),
+  cleared: { line: '/clear ran' },
+  clearThrew: (err: string): ClearRecord => ({ line: `/clear threw (${err})`, row: TOASTS.clearFailed(err) }),
+  loaded: { line: 'mod loaded with a handoff armed; no count' },
+} satisfies Record<string, ClearRecord | ((...args: never[]) => ClearRecord)>
 
 // `what` is the cs command a reply is about: `cs -queue add` or `cs -queue list`.
 export const REPLIES = {
@@ -290,6 +329,10 @@ let lastRefusal: string | undefined
 // The filter chat key reads off while it is set: the band's label says what
 // cs-filter-chat draws, and cs-filter-chat reads a refused session as off.
 let filterChatVetRefused = false
+// The records of the automatic /clear on their way to the session log, each
+// append after the one before it, and whether one that failed has been said.
+let recording: Promise<void> = Promise.resolve()
+let recordFailureSaid = false
 // Counts presses of the clear button: a press acts only if no later press or
 // prompt came while cs was answering it.
 let pressCount = 0
@@ -481,6 +524,7 @@ export function register(on: On) {
   finishWatch = undefined; finishTurnOver = false; finishShown = new Set(); finishGate = undefined; finishProblemShown = false
   lastRefusal = undefined
   filterChatVetRefused = false
+  recording = Promise.resolve(); recordFailureSaid = false
   featuresWord = undefined; featuresReading = false; featuresClock = undefined; featuresComplaint = undefined
   fileSettings = new Map(); settingsInFlight = undefined; settingsComplaint = undefined
   railFile = undefined; prompts = []; drawnRows = new Map(); shown = new Map(); denied = new Set(); denySaid = false; notYetSaid = false; tailSaid = false; drawnRead = -1; redrawPending = false
@@ -490,6 +534,7 @@ export function register(on: On) {
       await $.command.register(COMMANDS.queue)
       await $.command.register(COMMANDS.cs)
     }
+    void recordLoad($)
     await refreshRail($)
     readFeaturesLater($)
     readSettingsLater($)
@@ -580,16 +625,29 @@ export function register(on: On) {
   // whatever ended it, is where the press is over.
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
-      await changeFooter($, () => { working = IDLE })
-      finishTurnOver = true
-      await clearPressed($)
-      await refreshRail($)
-      readFeaturesLater($)
-      // The rotation below is decided from cs's current answer, so this
-      // read is waited for; the turn is over, nothing paints meanwhile.
-      await readSettings($)
+      // Asked beside the steps below, not ahead of them: the line is written
+      // even when one of them never returns, and the footer does not wait.
+      const armed = recordTurnEnd($, e.reason)
+      // Read before anything is waited for: a count that runs as the turn ends
+      // goes on, whatever ended the turn, and can clear before the steps below
+      // are through. That turn's end misses no /clear.
+      const counting = ticker !== undefined
+      const missed = (record: ClearRecord) => recordNoCount($, armed, counting ? CLEARS.counting : record)
+      try {
+        await changeFooter($, () => { working = IDLE })
+        finishTurnOver = true
+        await clearPressed($)
+        await refreshRail($)
+        readFeaturesLater($)
+        // The rotation below is decided from cs's current answer, so this
+        // read is waited for; the turn is over, nothing paints meanwhile.
+        await readSettings($)
+        await forceRotation($, e.reason, missed)
+      } catch (err) {
+        missed(CLEARS.turnEndFailed(String(err)))
+        throw err
+      }
     }
-    if (e.agentId === undefined) await forceRotation($, e.reason === 'answer')
     return next(e)
   })
 
@@ -606,7 +664,11 @@ export function register(on: On) {
   // A prompt entering the session, from anywhere, means the conversation is
   // not done with: the countdown stops and the prompt goes through untouched.
   on('prompt.submit', async ($, e, next) => {
-    if (ticker) stopCountdown($)
+    if (ticker) {
+      stopCountdown($)
+      // A Claude Code that names no origin must not fail the prompt over its record.
+      recordClear($, CLEARS.stoppedByPrompt(e.origin?.kind ?? ORIGIN_UNKNOWN))
+    }
     // A new turn asks afresh, as the Stop hook says it afresh each turn: the
     // band draws the handoff again, and its press asks cs before it clears.
     // A press still waiting on cs is dropped.
@@ -620,7 +682,10 @@ export function register(on: On) {
   // next conversation a birth; a run the engine refuses makes nothing.
   on('command.run', { command: 'clear' }, async ($, e, next) => {
     clearSeen = true
-    if (ticker) stopCountdown($)
+    if (ticker) {
+      stopCountdown($)
+      recordClear($, CLEARS.stoppedByClear)
+    }
     let result
     try {
       result = await next(e)
@@ -1953,10 +2018,12 @@ async function noteConversation($: EngineInterface, id: string): Promise<boolean
 // hook has returned (measured: a 0 ms timer scheduled in turn.complete ran the
 // command). A rejected run is not retried; the button stays for the person.
 // While a queue runs its tasks the /rotate is the Stop hook's to ask for, and
-// only the countdown on an armed handoff runs from here.
-async function forceRotation($: EngineInterface, answered: boolean) {
-  if ((fileValue('CS_ROTATE_DISABLE') ?? await $.env.get("CS_ROTATE_DISABLE")) === '1') return
-  if (!(await ownsRotation($))) return
+// only the countdown on an armed handoff runs from here. A way out that finds
+// no handoff armed, or never looks, goes to `missed`, which records it if one
+// was armed as the turn ended. The ways out that find one record themselves.
+async function forceRotation($: EngineInterface, reason: string, missed: (record: ClearRecord) => void) {
+  if ((fileValue('CS_ROTATE_DISABLE') ?? await $.env.get("CS_ROTATE_DISABLE")) === '1') return missed(CLEARS.disabled)
+  if (!(await ownsRotation($))) return missed(CLEARS.notLead)
   const id = await $.session.id()
   const cwd = await $.session.cwd()
   const marks = await contextMarks($, cwd, id)
@@ -1976,11 +2043,14 @@ async function forceRotation($: EngineInterface, answered: boolean) {
   // A turn that ended without an answer (aborted, say) still judges the
   // birth above, so a conversation that grew by working is never taken for
   // one born past the mark; it rotates nothing.
-  if (!answered) return
+  if (reason !== 'answer') return missed(CLEARS.unanswered(reason))
   if (await handoffArmed($)) {
-    if (!ticker && (await sessionVetted($, cwd))) startCountdown($)
+    if (ticker) recordClear($, CLEARS.counting)
+    else if (await sessionVetted($, cwd)) startCountdown($)
+    else recordClear($, CLEARS.refused(refusalNow()))
     return
   }
+  missed(CLEARS.disarmed)
   if (bornForced) return
   if (marks) {
     if (marks.verdict !== 'forced') return
@@ -2038,8 +2108,10 @@ function startCountdown($: EngineInterface) {
       if (left !== 0) throw err
       stopCountdown($)
       $.ui.toast(TOASTS.clearFailed(String(err)))
+      recordClear($, CLEARS.zeroRefused(TOASTS.clearFailed(String(err)), zeroFlags()))
     }
   })
+  recordClear($, CLEARS.started)
 }
 
 // The count holds at zero through the reads below: a prompt or a press
@@ -2059,12 +2131,17 @@ async function countZero($: EngineInterface) {
   // them. What kept a band from being raised is not known here.
   const unseen = !bandDrawn
   const refusal = waiting ?? (!armed ? TOASTS.countDisarmed : !lead ? TOASTS.countNotLead : waitsOnPerson() ?? (unseen && !hintDrawn ? TOASTS.countHidden : undefined))
-  if (refusal !== undefined) return $.ui.toast(refusal)
+  if (refusal !== undefined) {
+    $.ui.toast(refusal)
+    // Nothing is awaited since the state behind the refusal was last read, so
+    // these are the flags it was judged on.
+    return recordClear($, CLEARS.zeroRefused(refusal, zeroFlags()))
+  }
   if (!vetted) {
     // The vet toasts a refusal it has not said before; this zero says its
     // own either way.
     if (lastRefusal !== undefined && lastRefusal === told) $.ui.toast(TOASTS.noRotation(lastRefusal))
-    return
+    return recordClear($, CLEARS.zeroRefused(TOASTS.noRotation(refusalNow()), zeroFlags()))
   }
   // Said once the /clear has run: a toast shown before it leaves the screen
   // with the conversation (measured).
@@ -2089,11 +2166,93 @@ function waitsOnPerson(): string | undefined {
   return undefined
 }
 
+function zeroFlags(): ZeroFlags {
+  return { turn: working.turn, hint: working.hint, band: working.band, bandDrawn, hintDrawn, dialogDrawn, survey: bandSurvey }
+}
+
 function stopCountdown($: EngineInterface) {
   ticker?.cancel()
   ticker = undefined
   left = undefined
   $.ui.invalidate('ui.render')
+}
+
+// Records that a main-loop turn ended with a handoff armed, and says whether
+// one was. It never rejects, and nothing but a record waits on it: the read of
+// the marker may not come back.
+async function recordTurnEnd($: EngineInterface, reason: string): Promise<boolean> {
+  try {
+    if (!(await handoffArmed($))) return false
+  } catch (err) {
+    sayUnrecorded($, String(err instanceof Error ? err.message : err))
+    return false
+  }
+  recordClear($, CLEARS.turnEnded(reason))
+  return true
+}
+
+// Records a way out of a turn's end that starts no count, where a handoff was
+// armed as the turn ended.
+function recordNoCount($: EngineInterface, armed: Promise<boolean>, record: ClearRecord) {
+  void armed.then(was => { if (was) recordClear($, record) })
+}
+
+// A load runs no count, and the engine cancelled the one a reload found
+// running. Only the lead runs one, so no other conversation's load says so.
+async function recordLoad($: EngineInterface) {
+  try {
+    if ((await handoffArmed($)) && (await ownsRotation($))) recordClear($, CLEARS.loaded)
+  } catch (err) {
+    sayUnrecorded($, String(err instanceof Error ? err.message : err))
+  }
+}
+
+// Keeps one record of the automatic /clear: a missed one as a transcript row,
+// each as a line of the session log. Returns at once, the line stamped and its
+// append left to run, so no count and no /clear ever waits on it.
+function recordClear($: EngineInterface, { line, row }: ClearRecord) {
+  if (row !== undefined) $.ui.log(row)
+  const entry = `[${logStamp(new Date())}] Auto-clear: ${line.replace(/\s*[\r\n]+\s*/g, ' ')}\n`
+  recording = recording.then(() => appendToSessionLog($, entry))
+}
+
+// Local time, as the autosave hook stamps its lines in the same log.
+function logStamp(at: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`
+}
+
+// Appends its stdin to the session log of the directory $1, by the library
+// the hooks write that log with. A log behind a locked vault, or in a session
+// whose control files git tracks, takes no line, as from a hook; one that is
+// a link out of the session is refused with the link's name.
+const APPEND_TO_SESSION_LOG = [
+  '. "${CS_HOOKS_DIR:-$HOME/.claude/hooks/cs}/cs-shared.sh" || exit 1',
+  'dir=$(cs_private_dir "$1/.cs") || exit 0',
+  '! cs_files_tracked_notice "$1/.cs" "$1" > /dev/null || exit 0',
+  'cs_append_inside "$dir/session.log" cat',
+].join('\n')
+
+// Writes only in a cs session that .cs/local/disabled does not opt out: a
+// cloned repository can carry an armed handoff of its own.
+async function appendToSessionLog($: EngineInterface, entry: string) {
+  let failure: string | undefined
+  try {
+    const cwd = await $.session.cwd()
+    if ((await $.fs.exists(`${cwd}/.cs/local/disabled`)) || !(await isCsSession($, cwd))) return
+    const result = await $.process.run(['bash', '-c', APPEND_TO_SESSION_LOG, 'bash', cwd], { stdin: entry, timeoutMs: RECORD_TIMEOUT_MS })
+    if (result.exitCode !== 0) failure = result.stderr.split('\n').filter(l => l.trim() !== '').slice(-1)[0] ?? LOGS.appendExited(result.exitCode)
+  } catch (err) {
+    failure = String(err instanceof Error ? err.message : err)
+  }
+  if (failure !== undefined) sayUnrecorded($, failure)
+}
+
+// A record that could not be made is said once a load.
+function sayUnrecorded($: EngineInterface, failure: string) {
+  if (recordFailureSaid) return
+  recordFailureSaid = true
+  $.ui.log(LOGS.clearUnrecorded(failure))
 }
 
 // Toasts the armed handoff's next step for the count that scheduled it, if
@@ -2226,6 +2385,10 @@ async function sessionVetted($: EngineInterface, cwd: string): Promise<boolean> 
   filterChatVetRefused = refusal !== undefined
   return refusal === undefined
 }
+
+// The refusal a vet that just failed left, for the record of it. Another vet
+// answering in between can have taken it back.
+const refusalNow = () => lastRefusal ?? REFUSAL_GONE
 
 // The hooks' own rule (_handoff_is_unconsumed in hooks/cs-shared.sh): a
 // frontmatter block opened by `---` on the first line and CLOSED by the next
@@ -2683,13 +2846,25 @@ async function offerToStart($: EngineInterface, bin: string, count: number) {
 // prompt (a Stop hook's feedback) moves no press count.
 async function pressClear($: EngineInterface) {
   if (clearing) return
-  if (turnRunning()) return $.ui.toast(TOASTS.midTurn('/clear'))
-  if (ticker) stopCountdown($)
+  if (turnRunning()) {
+    $.ui.toast(TOASTS.midTurn('/clear'))
+    return recordClear($, CLEARS.keyRefused(TOASTS.midTurn('/clear')))
+  }
+  if (ticker) {
+    stopCountdown($)
+    recordClear($, CLEARS.stoppedByKey)
+  }
   const press = ++pressCount
   const vetted = await sessionVetted($, await $.session.cwd())
-  if (press !== pressCount) return
-  if (!vetted) return stopCountdown($)
-  if (turnRunning()) return $.ui.toast(TOASTS.midTurn('/clear'))
+  if (press !== pressCount) return recordClear($, CLEARS.keyOvertaken)
+  if (!vetted) {
+    stopCountdown($)
+    return recordClear($, CLEARS.keyRefused(TOASTS.noRotation(refusalNow())))
+  }
+  if (turnRunning()) {
+    $.ui.toast(TOASTS.midTurn('/clear'))
+    return recordClear($, CLEARS.keyRefused(TOASTS.midTurn('/clear')))
+  }
   await clearAndContinue($)
 }
 
@@ -2707,10 +2882,12 @@ async function clearAndContinue($: EngineInterface) {
     await $.command.run({ command: 'clear', args: '' })
   } catch (err) {
     clearSeen = false
+    recordClear($, CLEARS.clearThrew(String(err)))
     throw err
   } finally {
     clearing = false
   }
+  recordClear($, CLEARS.cleared)
 }
 
 // Starts the /finish watch. Whatever the record holds now belongs to an

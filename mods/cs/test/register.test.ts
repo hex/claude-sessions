@@ -1,8 +1,9 @@
 // ABOUTME: Unit tests for the cs mod against a fake engine `$`.
 // ABOUTME: Covers the band's gate (crit, working, survey), the three presses and the wrap key's two-press guard, the armed handoff and its next-step toast, the heartbeat, /queue, and the /finish toasts and gate word.
-import { test, expect, beforeEach } from 'bun:test'
+import { test, expect, beforeEach, afterEach, setSystemTime } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { labels as filterChatLabels } from '../../cs-filter-chat/hooks/words.ts'
 
@@ -53,6 +54,9 @@ let runs: { argv: string[]; init: any }[]
 let runResult: { exitCode: number; stdout: string; stderr: string } | Error
 // Answers for the next runs in order, ahead of runResult; empty means runResult answers.
 let nextRuns: ({ exitCode: number; stdout: string; stderr: string } | Error)[]
+// What each append to the session log was handed on its stdin, apart from `runs`, and what the append answers with (or rejects with).
+let records: string[]
+let recordResult: { exitCode: number; stdout: string; stderr: string } | Promise<never> | Error
 // Each `cs -config list --porcelain` the mod ran, apart from `runs`, and what it answers with (or rejects with).
 let settingsRuns: string[][]
 let settingsResult: { exitCode: number; stdout: string; stderr: string } | Promise<{ exitCode: number; stdout: string; stderr: string }> | Error
@@ -110,6 +114,11 @@ const $ = {
         settingsRuns.push(argv)
         if (settingsResult instanceof Error) throw settingsResult
         return settingsResult
+      }
+      if (argv[0] === 'bash') {
+        records.push(init.stdin)
+        if (recordResult instanceof Error) throw recordResult
+        return recordResult
       }
       runs.push({ argv, init })
       const r = nextRuns.length > 0 ? nextRuns.shift()! : runResult
@@ -214,6 +223,7 @@ beforeEach(() => {
   timers = []; invalidated = []; toasts = []; logs = []; asks = []; answer = WRAP_YES; modeAnswer = QUEUE_HERE; panes = []
   runs = []; runResult = { exitCode: 0, stdout: '', stderr: '' }; nextRuns = []; submitted = []; commands = []
   settingsRuns = []; settingsResult = { exitCode: 0, stdout: '', stderr: '' }
+  records = []; recordResult = { exitCode: 0, stdout: '', stderr: '' }
   compactedAt = []; compactResult = { messages: [] }
   availableCommands = []
   scrolls = []; scrollResult = {}; reads = []; mtimes = {}
@@ -1607,6 +1617,372 @@ test('a read that throws at zero ends the count and a toast says the /clear did 
   expect(JSON.stringify(await keys())).not.toMatch(/"in -?\d+s"/)
 })
 
+// Every turn that ends with a handoff armed leaves its outcome in the session
+// log, one line an exit, and a missed /clear one transcript row as well. The
+// stamp is local time, so the clock is set by local fields.
+const atFive = () => setSystemTime(new Date(2026, 11, 22, 14, 5, 9))
+afterEach(() => { setSystemTime() })
+const line = (outcome: string) => `[2026-12-22 14:05:09] Auto-clear: ${outcome}\n`
+// The lines appended since the last call, once the ones on their way are in.
+const recorded = async () => { await settle(); return records.splice(0) }
+
+test('a turn that ends unanswered with a handoff armed leaves its line, and one transcript row; with none armed it leaves neither', async () => {
+  atFive()
+  await turnComplete({ reason: 'aborted' })
+  expect(await recorded()).toEqual([])
+  arm()
+  await turnComplete({ reason: 'aborted', agentId: 'agent-1' })
+  expect(await recorded()).toEqual([])
+  await turnComplete({ reason: 'aborted' })
+  expect(await recorded()).toEqual([line('turn ended (aborted), handoff armed'), line('no count: turn not answered (aborted)')])
+  expect(logs).toEqual(['/clear did not run: turn not answered (aborted)'])
+  expect(toasts).toEqual([])
+})
+
+test('a count that clears leaves its turn end, its start and the /clear in the session log, and no transcript row', async () => {
+  atFive()
+  arm(); percent = 80
+  await keys()
+  await turnComplete()
+  await tick(GRACE_SECONDS)
+  expect(ran).toEqual([CLEAR])
+  expect(await recorded()).toEqual([line('turn ended (answer), handoff armed'), line('count started'), line('/clear ran')])
+  expect(logs).toEqual([])
+})
+
+test('a zero that refuses leaves its toast\'s words and what it was judged on in the session log, and the words alone as a transcript row', async () => {
+  atFive()
+  await countHiddenAtZero()
+  expect(await recorded()).toEqual([
+    line('turn ended (answer), handoff armed'),
+    line('count started'),
+    line(`${COUNT_HIDDEN} (turn=0 hint=0 band=0 bandDrawn=0 hintDrawn=0 dialogDrawn=0 survey=0)`),
+  ])
+  expect(logs).toEqual([COUNT_HIDDEN])
+  const drawn: [() => Promise<unknown>, string][] = [
+    [() => band({ hasSurvey: true }), '/clear did not run: a survey is waiting above the prompt (turn=0 hint=0 band=0 bandDrawn=1 hintDrawn=0 dialogDrawn=0 survey=1)'],
+    [() => footerHint(110, CYCLE, true), '/clear did not run: a turn is running (turn=0 hint=1 band=0 bandDrawn=0 hintDrawn=1 dialogDrawn=0 survey=0)'],
+  ]
+  for (const [draw, said] of drawn) {
+    await turnComplete()
+    await tickHidden(GRACE_SECONDS - 1)
+    await draw()
+    await tickHidden()
+    expect((await recorded()).at(-1)).toBe(line(said))
+  }
+})
+
+// A record that cannot be written, or never answers, costs the count nothing.
+test('an append to the session log that fails or hangs leaves the count and its /clear running, and a failure is said once', async () => {
+  const appends: [typeof recordResult, string[]][] = [
+    [new Error('spawn bash ENOENT'), ['what became of the automatic /clear could not be written to session.log: spawn bash ENOENT']],
+    [{ exitCode: 1, stdout: '', stderr: 'session.log: Permission denied\n' }, ['what became of the automatic /clear could not be written to session.log: session.log: Permission denied']],
+    [new Promise<never>(() => {}), []],
+  ]
+  for (const [answer, said] of appends) {
+    register(on as any)
+    ran = []; logs = []; timers = []; recordResult = answer
+    arm(); percent = 80
+    await keys()
+    await turnComplete()
+    await tick(GRACE_SECONDS)
+    await settle()
+    expect(ran).toEqual([CLEAR])
+    expect(logs).toEqual(said)
+  }
+})
+
+test('every other way an armed handoff starts no count, or loses the one it has, leaves a line of its own, and a transcript row where the /clear was missed', async () => {
+  atFive()
+  arm()
+  await keys()
+  const ended = 'turn ended (answer), handoff armed'
+  // Each step's lines, and the transcript rows it adds.
+  const leaves = async (lines: string[], rows: string[]) => {
+    expect(await recorded()).toEqual(lines.map(line))
+    expect(logs.splice(0)).toEqual(rows)
+  }
+  envVars.CS_ROTATE_DISABLE = '1'
+  await turnComplete()
+  await leaves([ended, 'no count: rotation disabled (CS_ROTATE_DISABLE=1)'], [])
+  delete envVars.CS_ROTATE_DISABLE
+
+  sessionId = 'uuid-teammate'
+  await turnComplete()
+  await leaves([ended, "no count: not this session's lead"], [])
+  sessionId = 'uuid-lead'
+
+  // A refusal over a file git tracks never gets here: the append drops its line.
+  const unanswered = 'cs -vet-session did not run: still running after 5000ms,\n  aborted'
+  const refused = 'no rotation in this session: ' + unanswered
+  runResult = new Error('still running after 5000ms,\n  aborted')
+  await turnComplete()
+  await leaves([ended, 'no count: control files refused (cs -vet-session did not run: still running after 5000ms, aborted)'], [refused])
+  runResult = VETTED
+
+  const usage = $.session.usage
+  $.session.usage = async () => { delete files[MARKER]; return usage() }
+  await turnComplete()
+  $.session.usage = usage
+  await leaves([ended, 'no count: the handoff is no longer armed'], ['/clear did not run: the handoff is no longer armed'])
+  arm()
+
+  await turnComplete()
+  await turnComplete()
+  await leaves([ended, 'count started', ended, 'no count: one was running as the turn ended'], [])
+  // A turn a Stop hook starts stops no count, so whatever ends that turn
+  // starts none and misses no /clear.
+  await turnComplete({ reason: 'aborted' })
+  await leaves(['turn ended (aborted), handoff armed', 'no count: one was running as the turn ended'], [])
+  envVars.CS_ROTATE_DISABLE = '1'
+  await turnComplete()
+  await leaves([ended, 'no count: one was running as the turn ended'], [])
+  delete envVars.CS_ROTATE_DISABLE
+  $.session.usage = async () => { throw new Error('EIO') }
+  await expect(turnComplete()).rejects.toThrow('EIO')
+  $.session.usage = usage
+  await leaves([ended, 'no count: one was running as the turn ended'], [])
+  await promptSubmit()
+  await leaves(['count stopped by a prompt (composer)'], [])
+  await turnComplete()
+  await hooks['prompt.submit']($, { text: 'go on', wait: false }, async (e) => ({ text: e.text }))
+  await leaves([ended, 'count started', 'count stopped by a prompt (origin not given)'], [])
+
+  await turnComplete()
+  await hooks['command.run:clear']($, { command: 'clear', args: '', origin: { kind: 'composer' } }, async () => ({ text: '' }))
+  await leaves([ended, 'count started', 'count stopped by a /clear from elsewhere'], [])
+
+  await turnComplete()
+  await findButton(await keys()).props.onPress()
+  await leaves([ended, 'count started', 'count stopped by the clear key', '/clear ran'], [])
+
+  const run = $.command.run
+  $.command.run = async () => { throw new Error('no session') }
+  await findButton(await keys()).props.onPress().catch(() => {})
+  $.command.run = run
+  await leaves(['/clear threw (Error: no session)'], ['/clear did not run: Error: no session'])
+
+  const clear = findButton(await keys())
+  runResult = new Error('still running after 5000ms,\n  aborted')
+  await clear.props.onPress()
+  await leaves(['clear key: no rotation in this session: cs -vet-session did not run: still running after 5000ms, aborted'], [refused])
+  runResult = VETTED
+  await turnStart('')
+  await clear.props.onPress()
+  await leaves(['clear key: /clear did not run: a turn is running'], ['/clear did not run: a turn is running'])
+  await turnComplete({ reason: 'aborted' })
+  await leaves(['turn ended (aborted), handoff armed', 'no count: turn not answered (aborted)'], ['/clear did not run: turn not answered (aborted)'])
+  // Two things can overtake a press while cs answers it.
+  for (const [overtake, lines, rows] of [
+    [() => turnStart(''), ['clear key: /clear did not run: a turn is running'], ['/clear did not run: a turn is running']],
+    [() => promptSubmit(), ['clear key: a prompt or another press came while cs answered'], []],
+  ] as [() => Promise<unknown>, string[], string[]][]) {
+    const answering = $.process.run
+    let answered!: () => void
+    $.process.run = async (argv: string[], init: any) => {
+      if (argv[1] !== '-vet-session') return answering(argv, init)
+      await new Promise<void>(resolve => { answered = resolve })
+      return VETTED
+    }
+    const pressed = clear.props.onPress()
+    await settle()
+    await overtake()
+    answered()
+    await pressed
+    $.process.run = answering
+    await leaves(lines, rows)
+    await turnComplete({ reason: 'aborted' })
+    await recorded(); logs = []
+  }
+
+  await turnComplete()
+  await tick(GRACE_SECONDS - 1)
+  runResult = new Error('still running after 5000ms,\n  aborted')
+  await tick()
+  runResult = VETTED
+  const flags = '(turn=0 hint=0 band=0 bandDrawn=1 hintDrawn=0 dialogDrawn=0 survey=0)'
+  await leaves([ended, 'count started', `no rotation in this session: cs -vet-session did not run: still running after 5000ms, aborted ${flags}`], [refused])
+  await turnComplete()
+  await tick(GRACE_SECONDS - 1)
+  // The one read fails: the append asks the disk too.
+  const exists = $.fs.exists
+  $.fs.exists = async () => { $.fs.exists = exists; throw new Error('EIO') }
+  await tickHidden()
+  await leaves([ended, 'count started', `/clear did not run: Error: EIO ${flags}`], ['/clear did not run: Error: EIO'])
+
+  $.session.usage = async () => { throw new Error('EIO') }
+  await expect(turnComplete()).rejects.toThrow('EIO')
+  $.session.usage = usage
+  await leaves([ended, 'no count: the turn\'s end failed (Error: EIO)'], ["/clear did not run: the turn's end failed (Error: EIO)"])
+
+  register(on as any)
+  await hooks['session.start']($, { cwd: '/work', surface: 'terminal', isInteractive: true }, async (e) => ({ cwd: e.cwd }))
+  await leaves(['mod loaded with a handoff armed; no count'], [])
+  sessionId = 'uuid-teammate'
+  await hooks['session.start']($, { cwd: '/work', surface: 'terminal', isInteractive: true }, async (e) => ({ cwd: e.cwd }))
+  await leaves([], [])
+})
+
+// A cloned repository can carry an armed handoff, and a person can opt a
+// session out: neither gets a file written.
+test('no line is written outside a cs session, or in one .cs/local/disabled opts out', async () => {
+  arm()
+  await turnComplete({ reason: 'aborted' })
+  expect(await recorded()).toHaveLength(2)
+  existing.add('/work/.cs/local/disabled')
+  await turnComplete({ reason: 'aborted' })
+  expect(await recorded()).toEqual([])
+  existing.delete('/work/.cs/local/disabled')
+  delete realPaths['/home/.claude-sessions/work']
+  await turnComplete({ reason: 'aborted' })
+  expect(await recorded()).toEqual([])
+})
+
+// The marker is read for the record alone at a load, and at the end of a turn
+// that starts no count.
+test('a handoff marker whose read never answers holds back no turn\'s end and no session start', async () => {
+  arm()
+  const read = $.fs.read
+  $.fs.read = (path: string) => path.endsWith('/pending-handoff') ? new Promise<string>(() => {}) : read(path)
+  const over = async (hook: Promise<unknown>) => {
+    let returned = false
+    void hook.then(() => { returned = true })
+    for (let i = 0; i < 20; i++) await settle()
+    return returned
+  }
+  try {
+    envVars.CS_ROTATE_DISABLE = '1'
+    expect(await over(turnComplete())).toBe(true)
+    delete envVars.CS_ROTATE_DISABLE
+    sessionId = 'uuid-teammate'
+    expect(await over(turnComplete())).toBe(true)
+    sessionId = 'uuid-lead'
+    expect(await over(turnComplete({ reason: 'aborted' }))).toBe(true)
+    expect(await over(hooks['session.start']($, { cwd: '/work', surface: 'terminal', isInteractive: true }, async (e) => ({ cwd: e.cwd })))).toBe(true)
+    expect(Object.keys(written)).toContain('/work/.cs/local/cs.heartbeat')
+  } finally {
+    $.fs.read = read
+  }
+})
+
+test('a turn\'s end and a load go on when the session cannot say where it is, and the record says once that it was not made', async () => {
+  arm()
+  envVars.CS_ROTATE_DISABLE = '1'
+  const cwd = $.session.cwd
+  const lost = ['what became of the automatic /clear could not be written to session.log: no session']
+  const failNext = () => { $.session.cwd = async () => { $.session.cwd = cwd; throw new Error('no session') } }
+  try {
+    failNext()
+    await turnComplete()
+    await settle()
+    expect(logs).toEqual(lost)
+    register(on as any)
+    logs = []
+    failNext()
+    await hooks['session.start']($, { cwd: '/work', surface: 'terminal', isInteractive: true }, async (e) => ({ cwd: e.cwd }))
+    await settle()
+    expect(logs).toEqual(lost)
+  } finally {
+    $.session.cwd = cwd
+  }
+})
+
+// The zero can land while a turn's end still waits on its reads.
+test('a turn that ends under a count misses nothing, though the count clears before the turn\'s end is through', async () => {
+  atFive()
+  arm(); percent = 80
+  await keys()
+  await turnComplete()
+  await tick(GRACE_SECONDS - 1)
+  await recorded()
+  const run = $.process.run
+  let listed!: () => void
+  $.process.run = async (argv: string[], init: any) => {
+    if (argv[1] === '-config') await new Promise<void>(resolve => { listed = resolve })
+    return run(argv, init)
+  }
+  const ended = turnComplete({ reason: 'aborted' })
+  await settle()
+  $.process.run = run
+  await tick()
+  expect(ran).toEqual([CLEAR])
+  listed()
+  await ended
+  expect(await recorded()).toEqual([line('turn ended (aborted), handoff armed'), line('/clear ran'), line('no count: one was running as the turn ended')])
+  expect(logs).toEqual([])
+})
+
+// The append runs here as it does under Claude Code: a real bash, the library
+// the hooks deploy, and directories on disk.
+test('a record is appended to the session log where the hooks keep it: in the vault when encrypted, nowhere while it is locked or git tracks a control file, never through a link out of the session', async () => {
+  atFive()
+  const root = realpathSync(mkdtempSync(`${tmpdir()}/cs-clear-record.`))
+  const dir = `${root}/garden`
+  const plain = `${dir}/.cs/local/session.log`
+  const sealed = `${dir}/.cs/private/session.log`
+  const run = $.process.run
+  $.process.run = async (argv: string[], init: any) => {
+    if (argv[0] !== 'bash') return run(argv, init)
+    const hooksDir = fileURLToPath(new URL('../../../hooks', import.meta.url))
+    const done = spawnSync('bash', argv.slice(1), { input: init.stdin, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: root, CS_HOOKS_DIR: hooksDir, CS_SESSIONS_ROOT: root } })
+    return { exitCode: done.status ?? 1, stdout: done.stdout, stderr: done.stderr }
+  }
+  const unanswered = line('turn ended (aborted), handoff armed') + line('no count: turn not answered (aborted)')
+  try {
+    mkdirSync(`${dir}/.cs/local`, { recursive: true })
+    cwdPath = dir; envVars.CS_SESSIONS_ROOT = root; realPaths = { [dir]: dir }
+    existing = new Set([`${dir}/.cs/local`])
+    files = {
+      [`${dir}/.cs/local/state`]: 'claude_session_id: uuid-lead\n',
+      [`${dir}/.cs/local/pending-handoff`]: 'next.md\n',
+      [`${dir}/.cs/handoffs/next.md`]: UNCONSUMED,
+    }
+    writeFileSync(plain, 'an earlier line\n')
+    await turnComplete({ reason: 'aborted' })
+    await settle()
+    expect(readFileSync(plain, 'utf8')).toBe(`an earlier line\n${unanswered}`)
+
+    writeFileSync(`${dir}/.cs/local/state`, 'claude_session_id: uuid-lead\n')
+    for (const args of [['init', '-q'], ['add', '-f', '.cs/local/state']]) {
+      expect(spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).status).toBe(0)
+    }
+    await turnComplete({ reason: 'aborted' })
+    await settle()
+    expect(readFileSync(plain, 'utf8')).toBe(`an earlier line\n${unanswered}`)
+    rmSync(`${dir}/.git`, { recursive: true })
+
+    rmSync(plain)
+    mkdirSync(`${dir}/.cs/vault-mnt/private`, { recursive: true })
+    symlinkSync('vault-mnt/private', `${dir}/.cs/private`)
+    await turnComplete({ reason: 'aborted' })
+    await settle()
+    expect(readFileSync(sealed, 'utf8')).toBe(unanswered)
+    expect(existsSync(plain)).toBe(false)
+
+    renameSync(`${dir}/.cs/vault-mnt`, `${root}/vault-away`)
+    await turnComplete({ reason: 'aborted' })
+    await settle()
+    expect(readFileSync(`${root}/vault-away/private/session.log`, 'utf8')).toBe(unanswered)
+    expect(existsSync(plain)).toBe(false)
+    expect(logs).toEqual(Array(4).fill('/clear did not run: turn not answered (aborted)'))
+
+    rmSync(`${dir}/.cs/private`)
+    writeFileSync(`${root}/outside`, 'not the session\'s\n')
+    symlinkSync(`${root}/outside`, plain)
+    logs = []
+    await turnComplete({ reason: 'aborted' })
+    await settle()
+    expect(readFileSync(`${root}/outside`, 'utf8')).toBe('not the session\'s\n')
+    expect(logs.sort()).toEqual([
+      '/clear did not run: turn not answered (aborted)',
+      `what became of the automatic /clear could not be written to session.log: cs_append_inside: ${plain} leads to ${root}/outside, outside the session ${dir}`,
+    ])
+  } finally {
+    $.process.run = run
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 // The SessionStart hook's own rule (_handoff_is_unconsumed): the frontmatter
 // must close, and the status must sit inside it.
 test('isUnconsumed follows the hook: unclosed frontmatter, or a status after it, is not armed', () => {
@@ -1768,7 +2144,7 @@ test('a pending session color leaves rendering and running-turn guards responsiv
     await settle()
     expect(runs.map(x => x.argv[2])).toEqual(['/work', 'list', 'start'])
     expect(submitted).toEqual([])
-    expect(logs).toEqual([])
+    expect(logs).toEqual(['/clear did not run: a turn is running'])
   } finally {
     $.command.run = run
   }

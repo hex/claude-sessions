@@ -355,6 +355,18 @@ test_sweep_resolves_actor_before_narrative_append() {
     fi
 }
 
+# A fact another session needed goes out in the moment it is learned; the sweep
+# looks once for one that did not. /wrap drops the sweep's own report, so its
+# combined report has to name the sends.
+test_sweep_sends_facts_other_sessions_missed() {
+    assert_file_contains "$SWEEP_PASS" '\*\*Facts other sessions needed\.\*\* Check `cs -msg log` first' \
+        "the narrative step looks for unsent facts, in the mail log first" || return 1
+    assert_file_contains "$COMMANDS_DIR/wrap.md" '^1\. \*\*Memory:\*\* .*`told <session>: <the fact>`' \
+        "the wrap report names each fact the sweep sent" || return 1
+    assert_file_contains "$SWEEP_PASS" '^   - \*\*A claim that came by mail keeps its label\.\*\* .* only with its sender, its date and the word `unverified`, in the entry and in its pointer, ' \
+        "a mail claim enters a memory entry only as one" || return 1
+}
+
 test_sweep_adds_check_tasks_and_keeps_the_entry() {
     # A rule-shaped entry usually carries the incident or measurement behind the rule,
     # which a check's failure message would lose, so a check that can carry the rule
@@ -661,6 +673,7 @@ run_test test_sweep_scopes_when_not_to_write
 run_test test_sweep_states_memory_pointer_format
 run_test test_sweep_demotes_pointers_to_the_archive_before_rewording
 run_test test_sweep_resolves_actor_before_narrative_append
+run_test test_sweep_sends_facts_other_sessions_missed
 run_test test_sweep_adds_check_tasks_and_keeps_the_entry
 run_test test_sweep_snags_propose_anchored_fixes_as_tasks
 run_test test_store_secret_opener_softened_and_stops_on_nothing
