@@ -4445,6 +4445,23 @@ test_fenced_take_is_not_served_remotely() (
 
 run_test test_fenced_take_is_not_served_remotely
 
+# /finish merges and removes a worktree, all in the .git the fence closes to
+# the taker's claude, so the open that would run it says so.
+test_fenced_take_finishes_no_feature() (
+    local out rc=0 token
+    _fenced_game_job && _in_group studio job-send paint > /dev/null || return 1
+    token=$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/game.seed") || return 1
+    out=$(CS_SPAWN_TOKEN="$token" "$CS_BIN" game < /dev/null 2>&1) || { echo "  FAIL: the job's window did not open: $out"; return 1; }
+    rm "$TEST_TMPDIR/argv" || return 1
+    out=$("$CS_BIN" game -finish sky < /dev/null 2>&1) || rc=$?
+    assert_eq 1 "$rc" "the open is refused" || return 1
+    assert_eq "Error: fenced job studio/paint is taken by game, and its fence closes .git, where /finish merges; close the job, then run: cs game -finish sky" \
+        "$(printf '%s\n' "$out" | tail -1)" "the refusal names the job and the way on" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "claude never started" || return 1
+)
+
+run_test test_fenced_take_finishes_no_feature
+
 test_fenced_send_running_member() (
     local game="$CS_SESSIONS_ROOT/game" out rc=0
     _fenced_game_job || return 1

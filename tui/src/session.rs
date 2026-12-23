@@ -4333,6 +4333,16 @@ mod tests {
         assert_eq!(remove("alias"), Ok(()), "a link goes alone");
         assert_eq!(remove("pro"), Ok(()), "a sibling holds no member");
         assert!(root.join("project/game/.cs/local").is_dir(), "the member's folder is still there");
+        fs::write(held.join("claim"), "group: studio\nmember: game\n").unwrap();
+        assert_eq!(
+            remove("project"),
+            Err(format!(
+                "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job of a session inside project holds a checkout; nothing was removed",
+                held.display()
+            )),
+            "a claim the picker cannot read keeps it too"
+        );
+        let held = claim("1-2", "studio", "paint", "game");
 
         fs::create_dir_all(root.join("outer")).unwrap();
         fs::rename(root.join("studio"), root.join("outer/studio")).unwrap();

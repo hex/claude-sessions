@@ -2421,6 +2421,29 @@ run_test test_missing_checkout_sealed
 run_test test_missing_checkout_uncertain
 run_test test_missing_claim_sealed
 
+# art is a session only a link leads to. Its claude can review the operation
+# its closed job left, and another session's cannot.
+test_linked_member_reviews_its_closed_job() (
+    _parallel_jobs || return 1
+    local store
+    store=$(_receipt_store) || return 1
+    echo art > "$REPO/art/a.txt"
+    _interrupt_before_commit || return 1
+    _parallel_commit art
+    assert_eq 137 "$RC" "helper interrupted" || return 1
+    rm -f "$TEST_TMPDIR/tools/git" "$TEST_TMPDIR/tools/ln" || return 1
+    mv "$history/studio@art" "$TEST_TMPDIR/removed" || return 1
+    _parallel_close art failed > /dev/null 2>&1 || return 1
+    : > "$TEST_TMPDIR/named"
+    CLAUDE_SESSION_NAME=game _commit_paths --job studio/art --accept-head
+    assert_eq "1 Error: job studio/art was taken by session art, not game; nothing committed" "$RC $ERR" "another session" || return 1
+    CLAUDE_SESSION_NAME=art _commit_paths --job studio/art --accept-head
+    assert_eq 0 "$RC" "its own session: $ERR" || return 1
+    assert_not_exists "$store/active" "reviewed" || return 1
+)
+
+run_test test_linked_member_reviews_its_closed_job
+
 _review_without_commit() (
     _parallel_jobs || return 1
     local store id sha base ref gen

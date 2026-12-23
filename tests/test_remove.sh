@@ -2257,6 +2257,12 @@ test_remove_keeps_a_folder_that_holds_a_claimed_member() {
     assert_eq "Removed session link: alias (project directory preserved)
 Removed session: pro" "$out" "a link and a sibling hold no member" || return 1
     assert_file_exists "$root/project/game/.cs/README.md" "the member's folder is still there" || return 1
+    printf 'group: studio\nmember: game\n' > "$root/.checkouts/1-2/claim"
+    rc=0
+    out=$("$CS_BIN" -rm project --force --delete-files < /dev/null 2>&1) || rc=$?
+    assert_eq "1 Error: cs -rm: cs cannot read the claims ($root/.checkouts/1-2), so it cannot tell whether a job of a session inside project holds a checkout; nothing was removed" \
+        "$rc $out" "a claim cs cannot read keeps it too" || return 1
+    assert_file_exists "$root/project/game/.cs/README.md" "and the member's folder in it" || return 1
 }
 
 # A folder that holds the group of a live claim is kept too: with the group

@@ -273,7 +273,9 @@ test_fence_canary_fields() (
         assert_not_exists "$claim/fence.ready" "stay closed on: $extra" || return 1
     done
     # A passed check exits 0, so a failed call never opens the tools.
-    bad=$(jq --arg text "Exit code 1"$'\n'"$FENCE_PASSED" 'del(.tool_response) | .hook_event_name="PostToolUseFailure" | .error=$text | .is_interrupt=false' <<< "$event") || return 1
+    # Claude Code 2.1.357 sends no tool_response with one; this one has it, so
+    # only the kind of the event keeps the tools closed.
+    bad=$(jq --arg text "Exit code 1"$'\n'"$FENCE_PASSED" '.hook_event_name="PostToolUseFailure" | .error=$text | .is_interrupt=false' <<< "$event") || return 1
     assert_eq '{"decision":"block","reason":"Fence check failed. Tools remain closed."}' "$(_guard_event PostToolUseFailure "$bad")" "a failed call" || return 1
     assert_not_exists "$claim/fence.ready" "a failed call opens nothing" || return 1
     assert_eq "" "$(_guard_event PostToolUse "$event")" "a passed check is answered in silence" || return 1
@@ -301,9 +303,14 @@ test_fence_check_fails() (
     out=$("${check[@]}" 0123 2>&1) || rc=$?
     assert_eq "1 fence check failed: 0123 is not the code of this window's fence check" "$rc $out" "another code" || return 1
     assert_not_exists "$scratch" "another code writes nothing" || return 1
+    # A link left there would take the write elsewhere, and the guard passes
+    # no check whose scratch file is one, so the check replaces it.
+    ln -s "$member/art/elsewhere" "$scratch" || return 1
     rc=0
     out=$("${check[@]}" "$nonce" 2>&1) || rc=$?
     assert_eq "1 fence check failed: the sandbox let the write of $target through" "$rc $out" "no sandbox" || return 1
+    assert_not_exists "$member/art/elsewhere" "the first write goes through no link" || return 1
+    [ ! -L "$scratch" ] || { echo "  FAIL: the link stays at $scratch"; return 1; }
     assert_eq "$CS_FENCE_GENERATION" "$(cat "$scratch")" "the first write landed" || return 1
     assert_file_exists "$target" "the guard can see what landed" || return 1
     rc=0
@@ -330,36 +337,65 @@ test_fence_check_fails() (
 
 run_test test_fence_check_fails
 
+# The sandbox Claude Code makes of fence.json, as a sandbox-exec profile. It
+# takes the folders of the Edit deny rules beside denyWrite, reads each without
+# regard to case, and holds what lies in a folder a pattern matches, at any
+# depth (measured, 2.1.357).
+_fence_sandbox_profile() {
+    jq -r '
+        def pattern: gsub("(?<set>\\[[^\\]]*\\])|(?<plain>[.+()])"; if .set then .set else "\\" + .plain end) | gsub("[*]"; "[^/]*");
+        "(version 1)(allow default)(deny file-write*",
+        ([.sandbox.filesystem.denyWrite[], (.permissions.deny[] | ltrimstr("Edit(/") | rtrimstr(")") | rtrimstr("/**"))] | unique[] |
+            if contains("[") then " (regex #\"^" + pattern + "(/.*)?$\")" else " (subpath \"" + . + "\")" end),
+        ")"' "$claim/fence.json"
+}
+
+# Whether a shell in <profile> can write <path> of the member, its folder made
+# before that shell starts, as one of an earlier launch is.
+_shell_writes() {  # profile, path
+    mkdir -p "$member/${2%/*}" && /usr/bin/sandbox-exec -p "$1" /usr/bin/touch "$member/$2" 2>/dev/null
+}
+
 test_fence_check_passes_in_a_sandbox() (
     [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 77
     local nonce scratch target out rc=0 profile entry
     local -a check
     _check_fixture || return 1
-    # Claude Code hands the sandbox the folders of the Edit deny rules beside
-    # denyWrite, and the sandbox reads each without regard to case (measured,
-    # 2.1.357).
-    profile=$(jq -r '
-        def pattern: gsub("(?<set>\\[[^\\]]*\\])|(?<plain>[.+()])"; if .set then .set else "\\" + .plain end) | gsub("[*]"; "[^/]*");
-        "(version 1)(allow default)(deny file-write*",
-        ([.sandbox.filesystem.denyWrite[], (.permissions.deny[] | ltrimstr("Edit(/") | rtrimstr(")") | rtrimstr("/**"))] | unique[] |
-            if contains("[") then " (regex #\"^" + pattern + "$\")" else " (subpath \"" + . + "\")" end),
-        ")"' "$claim/fence.json") || return 1
+    profile=$(_fence_sandbox_profile) || return 1
     out=$(/usr/bin/sandbox-exec -p "$profile" "${check[@]}" "$nonce" 2>&1) || rc=$?
     assert_eq "0 $FENCE_PASSED" "$rc $out" "the refused write passes" || return 1
     assert_eq "$CS_FENCE_GENERATION" "$(cat "$scratch")" "the first write landed" || return 1
     assert_not_exists "$target" "the second did not" || return 1
     assert_eq "" "$(_guard_event PostToolUse "$(_bash_event "cs -fence-check $nonce" "$out")")" "the guard takes its answer" || return 1
     assert_eq "$nonce" "$(cat "$claim/fence.ready")" "the tools are open" || return 1
-    mkdir -p "$member/.cs/memory" "$member/.cs/plans" || return 1
     for entry in .cs/memory/note .cs/plans/note art/page; do
-        /usr/bin/sandbox-exec -p "$profile" /usr/bin/touch "$member/$entry" || { echo "  FAIL: the fence keeps a worker's shell from $entry"; return 1; }
+        _shell_writes "$profile" "$entry" || { echo "  FAIL: the fence keeps a worker's shell from $entry"; return 1; }
     done
-    for entry in .cs/local/state .CS/local/state .claude/settings.json other; do
-        ! /usr/bin/sandbox-exec -p "$profile" /usr/bin/touch "$member/$entry" 2>/dev/null || { echo "  FAIL: the fence lets a worker's shell write $entry"; return 1; }
+    for entry in .cs/local/state .CS/local/state .cs/handoffs/note .cs/local/queue/task .claude/settings.json other/page; do
+        ! _shell_writes "$profile" "$entry" || { echo "  FAIL: the fence lets a worker's shell write $entry"; return 1; }
     done
 )
 
 run_test test_fence_check_passes_in_a_sandbox
+
+# A job that takes the member's whole folder leaves the member's settings and
+# what cs keeps in .cs closed to its shell.
+test_fence_whole_member_in_a_sandbox() (
+    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 77
+    local profile entry
+    _fixture || return 1
+    sed 's|write: game/art/|write: game/|' "$claim/claim" > "$claim/new" && mv "$claim/new" "$claim/claim" || return 1
+    _prepare_fence || return 1
+    profile=$(_fence_sandbox_profile) || return 1
+    for entry in src/deep/page .cs/memory/note .cs/plans/note .cs/local/job/requests/one; do
+        _shell_writes "$profile" "$entry" || { echo "  FAIL: the fence keeps a worker's shell from $entry"; return 1; }
+    done
+    for entry in .cs/README.md .cs/handoffs/note .cs/narrative-archive/a/note .cs/local/state .cs/local/queue/task .cs/local/job/other/one .claude/settings.json; do
+        ! _shell_writes "$profile" "$entry" || { echo "  FAIL: the fence lets a worker's shell write $entry"; return 1; }
+    done
+)
+
+run_test test_fence_whole_member_in_a_sandbox
 
 # claude runs the command its own prompt gives it, so each start with a fence
 # says it there.
