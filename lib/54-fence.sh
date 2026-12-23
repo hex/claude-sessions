@@ -409,7 +409,10 @@ _fence_settings_json() {
       {env:{CLAUDE_CODE_EXPERIMENTAL_CODE_MODE:"0"},
        sandbox:{enabled:true,failIfUnavailable:true,allowUnsandboxedCommands:false,autoAllowBashIfSandboxed:true,
         filesystem:{allowWrite:($allow|split("\n")),denyWrite:$paths}},
-       permissions:{deny:([$paths[] | "Edit(/"+.+")"] + $cs + [$protected[] | "Edit(/"+.+"/**)"])},
+       # Under a folder whose Edit rule holds a character set, Claude Code
+       # refuses every Bash redirect, a granted one too. So the sets go to the
+       # sandbox alone, and the guard holds the file tools to the write set.
+       permissions:{deny:([$paths[] | select(contains("[")|not) | "Edit(/"+.+")"] + $cs + [$protected[] | "Edit(/"+.+"/**)"])},
        hooks:{PreToolUse:hook("";"pre"),PostToolUse:hook("Bash";"post"),PostToolUseFailure:hook("Bash";"failure"),Stop:hook("";"stop")}}' <<< "$metadata"
 }
 
