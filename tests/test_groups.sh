@@ -4227,9 +4227,9 @@ _started_fenced() {  # claim dir, what
 }
 
 test_fenced_send_and_gate() (
-    local out rc=0 dir seed="$CS_SESSIONS_ROOT/.spawn/game.seed" token
+    local out rc=0 dir game="$CS_SESSIONS_ROOT/game" seed="$CS_SESSIONS_ROOT/.spawn/game.seed" token
     _fenced_game_job || return 1
-    dir="$(_claim_dir "$CS_SESSIONS_ROOT/game")/fenced/studio@paint"
+    dir="$(_claim_dir "$game")/fenced/studio@paint"
     out=$(_in_group studio job-send paint 2>&1) || rc=$?
     assert_eq 0 "$rc" "consenting member receives fenced spawn" || return 1
     assert_file_exists "$dir/claim" "published to fenced ref" || return 1
@@ -4258,6 +4258,15 @@ STUB
     assert_eq 0 "$rc" "the second claude ends well: $out" || return 1
     assert_eq "$(printf '%s\n' --settings "$dir/fence.json" --name --settings "$dir/fence.json" --name)" \
         "$(grep -A 2 '^--settings' "$TEST_TMPDIR/argv-all" | grep -v '^--$')" "both starts carry the fence" || return 1
+    # A roster written while the first claude ran would put other settings
+    # beside the fence of the second, so the second does not start.
+    cp "$TEST_TMPDIR/claude" "$TEST_TMPDIR/claude-plain" && mkdir -p "$game/.cs/local/group" || return 1
+    sed "s|exit 1 ;;|echo backend > '$game/.cs/local/group/members'; exit 1 ;;|" "$TEST_TMPDIR/claude-plain" > "$TEST_TMPDIR/claude"
+    out=$("$CS_BIN" game <<< y 2>&1) || rc=$?
+    assert_eq "1 cannot start with the fence of $dir/claim beside --add-dir=$CS_SESSIONS_ROOT/backend --settings $CS_SESSIONS_ROOT/.groups/launch/game/settings.json
+Error: cannot prepare fenced settings for game" "$rc $(printf '%s\n' "$out" | tail -2)" "the fence takes no other settings beside it" || return 1
+    cp "$TEST_TMPDIR/claude-plain" "$TEST_TMPDIR/claude" && rm -r "$game/.cs/local/group" || return 1
+    rc=0
     # A fence cs cannot write is no fence, so nothing starts.
     rm "$TEST_TMPDIR/argv-all" "$dir/fence.json" && ln -s "$TEST_TMPDIR/elsewhere" "$dir/fence.json" || return 1
     out=$("$CS_BIN" game <<< y 2>&1) || rc=$?
