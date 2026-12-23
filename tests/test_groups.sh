@@ -4243,24 +4243,30 @@ _started_fenced() {  # claim dir, what
 test_fenced_send_and_gate() (
     local out rc=0 dir game="$CS_SESSIONS_ROOT/game" seed="$CS_SESSIONS_ROOT/.spawn/game.seed" token
     _fenced_game_job || return 1
+    # Each start also records whether claude finds the folder its guard's
+    # first command writes in.
+    echo "if [ -d '$game/.cs/local/job/requests' ]; then echo there; else echo absent; fi >> '$TEST_TMPDIR/slot'" >> "$TEST_TMPDIR/claude"
     dir="$(_claim_dir "$game")/fenced/studio@paint"
     out=$(_in_group studio job-send paint 2>&1) || rc=$?
     assert_eq 0 "$rc" "consenting member receives fenced spawn" || return 1
     assert_file_exists "$dir/claim" "published to fenced ref" || return 1
     assert_eq $'studio\tpaint' "$(sed -n 2p "$seed")" "matching seed" || return 1
     token=$(sed -n 1p "$seed") || return 1
+    assert_not_exists "$game/.cs/local/job" "no request folder before the start" || return 1
     out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$token" "$CS_BIN" game </dev/null 2>&1) || rc=$?
     assert_eq 0 "$rc" "the job's own window opens: $out" || return 1
     _started_fenced "$dir" "spawned window" || return 1
+    assert_eq there "$(cat "$TEST_TMPDIR/slot")" "the request folder as claude starts" || return 1
     assert_eq "session: game" "$(sed -n 2p "$dir/taken")" "member is taker" || return 1
     assert_eq "launch: $token" "$(grep '^launch:' "$dir/taken")" "launch bound" || return 1
     assert_file_exists "$dir/snapshot" "snapshot before the start" || return 1
     assert_not_exists "$seed" "spent seed" || return 1
     # Its window closed, and the member is opened again by hand.
-    rm "$TEST_TMPDIR/argv" || return 1
+    rm -r "$TEST_TMPDIR/argv" "$game/.cs/local/job" || return 1
     out=$("$CS_BIN" game <<< y 2>&1) || rc=$?
     assert_eq 0 "$rc" "the taker opens again: $out" || return 1
     _started_fenced "$dir" "reopened by hand" || return 1
+    assert_eq $'there\nthere' "$(cat "$TEST_TMPDIR/slot")" "the request folder as the reopened claude starts" || return 1
     # That resume fails, and the same open starts a second claude.
     cat > "$TEST_TMPDIR/claude" << STUB
 #!/bin/bash
@@ -4280,9 +4286,17 @@ STUB
     assert_eq "1 cannot start with the fence of $dir/claim beside --add-dir=$CS_SESSIONS_ROOT/backend --settings $CS_SESSIONS_ROOT/.groups/launch/game/settings.json
 Error: cannot prepare fenced settings for game" "$rc $(printf '%s\n' "$out" | tail -2)" "the fence takes no other settings beside it" || return 1
     cp "$TEST_TMPDIR/claude-plain" "$TEST_TMPDIR/claude" && rm -r "$game/.cs/local/group" || return 1
+    # Nor is there a start with no folder for the worker's requests.
+    rm -r "$TEST_TMPDIR/argv-all" "$game/.cs/local/job" && : > "$game/.cs/local/job" || return 1
+    rc=0
+    out=$("$CS_BIN" game <<< y 2>&1) || rc=$?
+    assert_eq "1 Error: cannot prepare fenced settings for game" "$rc $(printf '%s\n' "$out" | tail -1)" "no request folder, no start" || return 1
+    assert_eq 1 "$(printf '%s\n' "$out" | grep -c "^mkdir: .*$game/.cs/local/job.*: Not a directory$")" "mkdir says why: $out" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv-all" "claude never started" || return 1
+    rm "$game/.cs/local/job" || return 1
     rc=0
     # A fence cs cannot write is no fence, so nothing starts.
-    rm "$TEST_TMPDIR/argv-all" "$dir/fence.json" && ln -s "$TEST_TMPDIR/elsewhere" "$dir/fence.json" || return 1
+    rm "$dir/fence.json" && ln -s "$TEST_TMPDIR/elsewhere" "$dir/fence.json" || return 1
     out=$("$CS_BIN" game <<< y 2>&1) || rc=$?
     assert_eq "1 Error: cannot prepare fenced settings for game" "$rc $(printf '%s\n' "$out" | tail -1)" "no fence, no start" || return 1
     assert_not_exists "$TEST_TMPDIR/argv-all" "claude never started" || return 1

@@ -31,7 +31,7 @@ _fixture() {
     ref=$(_claim_identity "$top")/fenced/studio@paint
     claim=$(_claim_dir "$ref") || return 1
     job="$SESSIONS_ROOT/studio/.cs/local/jobs/paint"
-    mkdir -p "$TEST_TMPDIR/pm" "$HOME/.claude" "$member/.cs/local/job/requests" "$member/art" "$claim" "$job" || return 1
+    mkdir -p "$TEST_TMPDIR/pm" "$HOME/.claude" "$member/.cs/local" "$member/art" "$claim" "$job" || return 1
     _stub_uname "$TEST_TMPDIR" "${1:-Darwin}" || return 1
     if [ "${1:-Darwin}" = Darwin ]; then
         printf '#!/bin/sh\nexit 0\n' > "$TEST_TMPDIR/pm/sandbox-exec" || return 1
@@ -97,7 +97,7 @@ test_fence_coverage_gaps() (
     assert_eq 1 "$rc" "covered siblings and granted contents $why" || return 1
 
     for entry in "art 2" Ünicode ".cs copy" "Ar 2" ".cs/local/job/requests copy"; do
-        mkdir "$member/$entry" && touch "$member/$entry/x" || return 1
+        mkdir -p "$member/$entry" && touch "$member/$entry/x" || return 1
         rc=0
         why=$(_fence_refusal game "$member" "$ref") || rc=$?
         assert_eq "game: the fence cannot stop Bash writing to $member/$entry. Rename or move it, then launch again." "$why" "uncovered name $entry" || return 1
