@@ -164,73 +164,73 @@ _CS_LOCAL_NAMES='
  out out5 out_l out_sum outcome output outside over
  overwrites own own_key own_part own_rest owned_dir owner owns_base
  p pad pad_len padding page pair pane panes_flag
- panes_in_window parent parent_proj parents parsed part password past_frontmatter
- path paths paths_check pattern patterns payload pb pct
- peer peer_writes peers pending pending_handoff pending_ver perms_count person
- phys pid pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open
- placeholders plain plan platform pointer porcelain pos pq
- pre prefix prefix_real prefs present preserved prev prev_org
- previous prior prior_binding prior_color private probe probe_rc probe_status
- profile prog program proj proj_dir project prompt prompted
- prune ps_out pubfile public_handoff publication_lock published purge_err purge_rc
- qdir qualified query question queued quoted r r4
- ra ran ranges raw rc rc_file read_kc readable
- reader reading readme reads real real_dir real_path real_pwd
- real_root real_target reason reasons rec receipt recipient_args recipient_digest
- recipients_dir record record_path recorded recorded_head records redact_keys redact_values
- ref references refs refusal refuse refused regenerable registered
- rel relative releases_url relpath rem remaining remedy remote
- remote_flag remote_in_window remote_mode remote_version remove remove_err removed repair
- replay reply reply_parent reply_thread repo repo_name request requests
- rerun reserve reset reset_epoch resolved response rest restore
- result results resume resume_flag resume_id retired review_id reviewer
- revocation_args rewrite rewritten rg rgb rgbs ro role
- root root_known root_p root_seen roots roster rot_id rotate
- rotations rounds route row rows rpath rule rules
- run run_file runner runs s said salt salt_tmp
- same sample samples saved sb scope script script_dir
- scrub sdir sealed search_files search_globs sec second secret_count
- secret_counts secret_indicator secret_word secrets secrets_json secrets_script secs section
- sections seed seen seen_names seen_vars seg segments segs
- selected self self_bin self_id sender sent sentence sep
- seq service service_word session session_color session_dir session_link session_name
- session_real session_reals sessions sessions_root set sets settings settings_file
- settings_lock settled sha sha7 shadow shadow_sha shared shell
- shell_config shift should_store shown sid sig_tmp since size
- sizes skill skills_dir skip skipped slabel slot slrc
- slug snap snapshot snapshot_dir sorted source source_backend sources
- space span spare spawn spawn_args spawn_dir spawn_kick spawner
- spec spelled spid split split_line sq src src_dev
- src_space src_version srclog srv stage staged staging stale
- stale_record stalls stamp stamped start start5 started startgone
- startref startw state state_file statements states status status_icon
- status_text statuses stayed staying stem step steps stop
- stops store store_real stored stored_names stores strip_name stripped
- stuck sub subbin subfolder submodules subrc suffix sum
- sums switched system sz t tab table tag
- tag_filter tags tail taken taken_ref taker tampered tarball
- target target_backend target_dir target_files targets task task_args task_branch
- task_count tasks text tgroup them theme thread through
- tid tier timeline timeline_branch timeline_file timeout timer tip
- tips_rc title tjob tkey tlaunch tmember tmp tmpdir
- to todo tok token token_id tokens toks tool
- tools top total tracked tracked_tree_is_ours trailers transcript transcripts
- transport trash_cmd trash_err trash_paths trashed tree tries trimmed
- trip trusted try ts tty tui_bin tui_flags tui_output
- typed unattended unchanged uncopied unpinned unpinned_files unread unreadable
- unresolved unruled unsigned untargeted until untracked untracked_count untracked_listing
- untrusted unusable_age up update_arg update_cache_dir updated upper upto
- url usage use_age used user users_copies utf8_rc uuid
- v v1 v2 val value value_max valued var
- var_name vault vault_locked ver verb verdict version via
- via_tmux w w1 w2 w3 w5 wait waited
- wakes want warn was weight what when where
- wholesale why wid width win window with_sig within
- witness witness_file wk woke word words wrap_w wrapper
- wrc writer writes written wt wt_base wt_base_dir wt_base_name
- wt_branch wt_common wt_count wt_dir wt_dirty wt_json wt_listing wt_name
- wt_real wt_root wt_shown wt_task wt_them wt_top wt_untracked x
- xy y y1 y2 yes zsh_completion_dirs zsh_dir
+ panes_in_window parent parent_proj parents parsed part party password
+ past_frontmatter path paths paths_check pattern patterns payload pb
+ pct peer peer_writes peers pending pending_handoff pending_ver perms_count
+ person phys pid pidlist pinned pinned_keys placeholder_bytes placeholder_fill
+ placeholder_open placeholders plain plan platform pointer porcelain pos
+ pq pre prefix prefix_real prefs present preserved prev
+ prev_org previous prior prior_binding prior_color private probe probe_rc
+ probe_status profile prog program proj proj_dir project prompt
+ prompted prune ps_out pubfile public_handoff publication_lock published purge_err
+ purge_rc qdir qualified query question queued quoted r
+ r4 ra ran ranges raw rc rc_file read_kc
+ readable reader reading readme reads real real_dir real_path
+ real_pwd real_root real_target reason reasons rec receipt recipient_args
+ recipient_digest recipients_dir record record_path recorded recorded_head records redact_keys
+ redact_values ref references refs refusal refuse refused regenerable
+ registered rel relative releases_url relpath rem remaining remedy
+ remote remote_flag remote_in_window remote_mode remote_version remove remove_err removed
+ repair replay reply reply_parent reply_thread repo repo_name request
+ requests rerun reserve reset reset_epoch resolved response rest
+ restore result results resume resume_flag resume_id retired review_id
+ reviewer revocation_args rewrite rewritten rg rgb rgbs ro
+ role root root_known root_p root_seen roots roster rot_id
+ rotate rotations rounds route row rows rpath rule
+ rules run run_file runner runs s said salt
+ salt_tmp same sample samples saved sb scope script
+ script_dir scrub sdir sealed search_files search_globs sec second
+ secret_count secret_counts secret_indicator secret_word secrets secrets_json secrets_script secs
+ section sections seed seen seen_names seen_vars seg segments
+ segs selected self self_bin self_id sender sent sentence
+ sep seq service service_word session session_color session_dir session_link
+ session_name session_real session_reals sessions sessions_root set sets settings
+ settings_file settings_lock settled sha sha7 shadow shadow_sha shared
+ shell shell_config shift should_store shown sid sig_tmp since
+ size sizes skill skills_dir skip skipped slabel slot
+ slrc slug snap snapshot snapshot_dir sorted source source_backend
+ sources space span spare spawn spawn_args spawn_dir spawn_kick
+ spawner spec spelled spid split split_line sq src
+ src_dev src_space src_version srclog srv stage staged staging
+ stale stale_record stalls stamp stamped start start5 started
+ startgone startref startw state state_file statements states status
+ status_icon status_text statuses stayed staying stem step steps
+ stop stops store store_real stored stored_names stores strip_name
+ stripped stuck sub subbin subfolder submodules subrc suffix
+ sum sums switched system sz t tab table
+ tag tag_filter tags tail taken taken_ref taker tampered
+ tarball target target_backend target_dir target_files targets task task_args
+ task_branch task_count tasks text tgroup them theme thread
+ through tid tier timeline timeline_branch timeline_file timeout timer
+ tip tips_rc title tjob tkey tlaunch tmember tmp
+ tmpdir to todo tok token token_id tokens toks
+ tool tools top total tracked tracked_tree_is_ours trailers transcript
+ transcripts transport trash_cmd trash_err trash_paths trashed tree tries
+ trimmed trip trusted try ts tty tui_bin tui_flags
+ tui_output typed unattended unchanged uncopied unpinned unpinned_files unread
+ unreadable unresolved unruled unsigned untargeted until untracked untracked_count
+ untracked_listing untrusted unusable_age up update_arg update_cache_dir updated upper
+ upto url usage use_age used user users_copies utf8_rc
+ uuid v v1 v2 val value value_max valued
+ var var_name vault vault_locked ver verb verdict version
+ via via_tmux w w1 w2 w3 w5 wait
+ waited wakes want warn was weight what when
+ where wholesale why wid width win window with_sig
+ within witness witness_file wk woke word words wrap_w
+ wrapper wrc writer writes written wt wt_base wt_base_dir
+ wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty wt_json wt_listing
+ wt_name wt_real wt_root wt_shown wt_task wt_them wt_top wt_untracked
+ x xy y y1 y2 yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -31241,13 +31241,15 @@ remove_session() {
 # Refuses cs -rm of session <name>, --force or not, while a live claim names
 # as a job's member (_claims_naming, architecture 5.8) that session, or one
 # whose folder lies inside the folder that goes (_cs_entry_inside): the job
-# holds its checkout until the group closes it. Names the first such job
+# holds its checkout until the group closes it. So does a claim whose group
+# lies inside, which holds nothing once its group is no session, and an open
+# unattended job, which has no claim. Names the first such job
 # and its claim folder. A job of <name> itself whose member lies inside does
 # not refuse here: _refuse_group_with_open_jobs, _group_abandon_jobs and
 # _settle_group_held_jobs settle those. Called directly. Twin of
 # claimed_member_refusal in tui/src/session.rs.
 _refuse_claimed_member() {  # name
-    local dir="$SESSIONS_ROOT/$1" named rc=0 group job member claim
+    local dir="$SESSIONS_ROOT/$1" named rc=0 group job member claim party inside held=""
     [ -e "$dir" ] || return 0
     # Unattended jobs reserve no checkout. Check their open records too.
     local owner record
@@ -31258,8 +31260,17 @@ _refuse_claimed_member() {  # name
             [ -d "$record" ] && ! _job_closed "$record" || continue
             job="${record##*/}"
             _job_record "$owner" "$job" && [ "$_JOB_ROUTE" = unattended ] || continue
-            [ "$SESSIONS_ROOT/$_JOB_MEMBER" -ef "$dir" ] || continue
-            error "cs -rm: unattended job $group/$job is open for $1; close it with /job close $job in $group, then remove $1"
+            [ ! "$SESSIONS_ROOT/$_JOB_MEMBER" -ef "$dir" ] \
+                || error "cs -rm: unattended job $group/$job is open for $1; close it with /job close $job in $group, then remove $1"
+            [ -z "$held" ] && [ ! "$owner" -ef "$dir" ] || continue
+            if _cs_entry_inside "$SESSIONS_ROOT/$_JOB_MEMBER" "$dir"; then
+                inside="$_JOB_MEMBER"
+            elif _cs_entry_inside "$owner" "$dir"; then
+                inside="$group"
+            else
+                continue
+            fi
+            held="cs -rm: unattended job $group/$job is open for $_JOB_MEMBER, and the folder of $inside lies inside $1; close it with /job close $job in $group, then remove $1"
         done
     done
     named=$(_claims_naming member "$dir") || rc=$?
@@ -31269,13 +31280,21 @@ _refuse_claimed_member() {  # name
         IFS=$'\037' read -r group job _ named <<< "$named"
         error "cs -rm: job $group/$job holds $1's checkout (claim $named); close it with /job close $job in $group, then remove $1"
     fi
-    named=$(_claims_naming member "$dir" _cs_entry_inside) || rc=$?
-    [ "$rc" = 0 ] \
-        || error "cs -rm: cs cannot read the claims ($named), so it cannot tell whether a job holds the checkout of a session inside $1; nothing was removed"
-    while IFS=$'\037' read -r group job member claim; do
-        [ -n "$group" ] && [ ! "$SESSIONS_ROOT/$group" -ef "$dir" ] || continue
-        error "cs -rm: job $group/$job holds $member's checkout (claim $claim), and the folder of $member lies inside $1; close it with /job close $job in $group, then remove $1"
-    done <<< "$named"
+    [ -z "$held" ] || error "$held"
+    # A link goes alone, so no claim but one on the entry itself, a claim cs
+    # cannot read included, keeps it.
+    [ ! -L "$dir" ] || return 0
+    for party in member group; do
+        named=$(_claims_naming "$party" "$dir" _cs_entry_inside) || rc=$?
+        [ "$rc" = 0 ] \
+            || error "cs -rm: cs cannot read the claims ($named), so it cannot tell whether a job of a session inside $1 holds a checkout; nothing was removed"
+        while IFS=$'\037' read -r group job member claim; do
+            [ -n "$group" ] && [ ! "$SESSIONS_ROOT/$group" -ef "$dir" ] || continue
+            inside="$member"
+            [ "$party" = member ] || inside="$group"
+            error "cs -rm: job $group/$job holds $member's checkout (claim $claim), and the folder of $inside lies inside $1; close it with /job close $job in $group, then remove $1"
+        done <<< "$named"
+    done
 }
 
 # Takes the claims' mutex, .checkouts/.mutex.lock, which _claim_publish

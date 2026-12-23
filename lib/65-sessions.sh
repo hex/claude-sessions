@@ -594,13 +594,15 @@ remove_session() {
 # Refuses cs -rm of session <name>, --force or not, while a live claim names
 # as a job's member (_claims_naming, architecture 5.8) that session, or one
 # whose folder lies inside the folder that goes (_cs_entry_inside): the job
-# holds its checkout until the group closes it. Names the first such job
+# holds its checkout until the group closes it. So does a claim whose group
+# lies inside, which holds nothing once its group is no session, and an open
+# unattended job, which has no claim. Names the first such job
 # and its claim folder. A job of <name> itself whose member lies inside does
 # not refuse here: _refuse_group_with_open_jobs, _group_abandon_jobs and
 # _settle_group_held_jobs settle those. Called directly. Twin of
 # claimed_member_refusal in tui/src/session.rs.
 _refuse_claimed_member() {  # name
-    local dir="$SESSIONS_ROOT/$1" named rc=0 group job member claim
+    local dir="$SESSIONS_ROOT/$1" named rc=0 group job member claim party inside held=""
     [ -e "$dir" ] || return 0
     # Unattended jobs reserve no checkout. Check their open records too.
     local owner record
@@ -611,8 +613,17 @@ _refuse_claimed_member() {  # name
             [ -d "$record" ] && ! _job_closed "$record" || continue
             job="${record##*/}"
             _job_record "$owner" "$job" && [ "$_JOB_ROUTE" = unattended ] || continue
-            [ "$SESSIONS_ROOT/$_JOB_MEMBER" -ef "$dir" ] || continue
-            error "cs -rm: unattended job $group/$job is open for $1; close it with /job close $job in $group, then remove $1"
+            [ ! "$SESSIONS_ROOT/$_JOB_MEMBER" -ef "$dir" ] \
+                || error "cs -rm: unattended job $group/$job is open for $1; close it with /job close $job in $group, then remove $1"
+            [ -z "$held" ] && [ ! "$owner" -ef "$dir" ] || continue
+            if _cs_entry_inside "$SESSIONS_ROOT/$_JOB_MEMBER" "$dir"; then
+                inside="$_JOB_MEMBER"
+            elif _cs_entry_inside "$owner" "$dir"; then
+                inside="$group"
+            else
+                continue
+            fi
+            held="cs -rm: unattended job $group/$job is open for $_JOB_MEMBER, and the folder of $inside lies inside $1; close it with /job close $job in $group, then remove $1"
         done
     done
     named=$(_claims_naming member "$dir") || rc=$?
@@ -622,13 +633,21 @@ _refuse_claimed_member() {  # name
         IFS=$'\037' read -r group job _ named <<< "$named"
         error "cs -rm: job $group/$job holds $1's checkout (claim $named); close it with /job close $job in $group, then remove $1"
     fi
-    named=$(_claims_naming member "$dir" _cs_entry_inside) || rc=$?
-    [ "$rc" = 0 ] \
-        || error "cs -rm: cs cannot read the claims ($named), so it cannot tell whether a job holds the checkout of a session inside $1; nothing was removed"
-    while IFS=$'\037' read -r group job member claim; do
-        [ -n "$group" ] && [ ! "$SESSIONS_ROOT/$group" -ef "$dir" ] || continue
-        error "cs -rm: job $group/$job holds $member's checkout (claim $claim), and the folder of $member lies inside $1; close it with /job close $job in $group, then remove $1"
-    done <<< "$named"
+    [ -z "$held" ] || error "$held"
+    # A link goes alone, so no claim but one on the entry itself, a claim cs
+    # cannot read included, keeps it.
+    [ ! -L "$dir" ] || return 0
+    for party in member group; do
+        named=$(_claims_naming "$party" "$dir" _cs_entry_inside) || rc=$?
+        [ "$rc" = 0 ] \
+            || error "cs -rm: cs cannot read the claims ($named), so it cannot tell whether a job of a session inside $1 holds a checkout; nothing was removed"
+        while IFS=$'\037' read -r group job member claim; do
+            [ -n "$group" ] && [ ! "$SESSIONS_ROOT/$group" -ef "$dir" ] || continue
+            inside="$member"
+            [ "$party" = member ] || inside="$group"
+            error "cs -rm: job $group/$job holds $member's checkout (claim $claim), and the folder of $inside lies inside $1; close it with /job close $job in $group, then remove $1"
+        done <<< "$named"
+    done
 }
 
 # Takes the claims' mutex, .checkouts/.mutex.lock, which _claim_publish

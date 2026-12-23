@@ -2229,11 +2229,13 @@ pub fn hold_claims_for_rename(root: &Path, name: &str, path: &Path) -> Result<Cl
 /// Why `cs -rm` refuses, whatever it is granted, to remove session `name` at
 /// `path`: a live claim names it as a job's member ([`claim_naming_member`]),
 /// or names one whose folder lies inside the folder that goes
-/// ([`entry_inside`]), or cs cannot read the claims. A job of `name` itself
-/// whose member lies inside does not refuse here: [`open_jobs_refusal`] and
+/// ([`entry_inside`]), as a job's member or group, or cs cannot read the
+/// claims. An open unattended job, which has no claim, refuses as a claim
+/// does. A job of `name` itself whose member lies inside does not refuse here: [`open_jobs_refusal`] and
 /// [`unreleased_jobs_refusal`] do. Twin of `_refuse_claimed_member` in
 /// lib/65-sessions.sh; the messages are its.
 fn claimed_member_refusal(root: &Path, name: &str, path: &Path) -> Option<String> {
+    let mut unattended_inside = None;
     // Unattended jobs have no checkout claim. Match the folder even
     // when the user selected another name for the same member.
     if let Ok(entries) = fs::read_dir(root) {
@@ -2249,13 +2251,29 @@ fn claimed_member_refusal(root: &Path, name: &str, path: &Path) -> Option<String
                 let Some(job) = dir.file_name().and_then(|n| n.to_str()) else { continue };
                 if !job_id_ok(job) || dir.join("outcome").is_file() { continue; }
                 let Ok(Some(member)) = job_member(&dir) else { continue };
-                if same_file(&root.join(member), path) && fs::read(dir.join("job"))
+                if !fs::read(dir.join("job"))
                     .is_ok_and(|data| data.split(|&b| b == b'\n').any(|line| line == b"route: unattended"))
                 {
+                    continue;
+                }
+                if same_file(&root.join(&member), path) {
                     return Some(format!(
                         "cs -rm: unattended job {group}/{job} is open for {name}; close it with /job close {job} in {group}, then remove {name}"
                     ));
                 }
+                if unattended_inside.is_some() || same_file(&owner, path) {
+                    continue;
+                }
+                let inside = if entry_inside(&root.join(&member), path) {
+                    member.as_str()
+                } else if entry_inside(&owner, path) {
+                    group
+                } else {
+                    continue;
+                };
+                unattended_inside = Some(format!(
+                    "cs -rm: unattended job {group}/{job} is open for {member}, and the folder of {inside} lies inside {name}; close it with /job close {job} in {group}, then remove {name}"
+                ));
             }
         }
     }
@@ -2274,18 +2292,33 @@ fn claimed_member_refusal(root: &Path, name: &str, path: &Path) -> Option<String
             ))
         }
     }
-    match claims_naming(root, ClaimParty::Member, |entry| entry_inside(entry, path)) {
-        Ok(claims) => claims.into_iter().find(|claim| !same_file(&root.join(&claim.group), path)).map(|LiveClaim { group, job, member, dir }| {
-            format!(
-                "cs -rm: job {group}/{job} holds {member}'s checkout (claim {}), and the folder of {member} lies inside {name}; close it with /job close {job} in {group}, then remove {name}",
-                dir.display()
-            )
-        }),
-        Err(what) => Some(format!(
-            "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job holds the checkout of a session inside {name}; nothing was removed",
-            what.display()
-        )),
+    // A link goes alone, so no claim but one on the entry itself, a claim cs
+    // cannot read included, keeps it.
+    if unattended_inside.is_some() || path.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
+        return unattended_inside;
     }
+    for party in [ClaimParty::Member, ClaimParty::Group] {
+        let claims = match claims_naming(root, party, |entry| entry_inside(entry, path)) {
+            Ok(claims) => claims,
+            Err(what) => {
+                return Some(format!(
+                    "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job of a session inside {name} holds a checkout; nothing was removed",
+                    what.display()
+                ))
+            }
+        };
+        if let Some(LiveClaim { group, job, member, dir }) = claims.into_iter().find(|claim| !same_file(&root.join(&claim.group), path)) {
+            let inside = match party {
+                ClaimParty::Member => &member,
+                ClaimParty::Group => &group,
+            };
+            return Some(format!(
+                "cs -rm: job {group}/{job} holds {member}'s checkout (claim {}), and the folder of {inside} lies inside {name}; close it with /job close {job} in {group}, then remove {name}",
+                dir.display()
+            ));
+        }
+    }
+    None
 }
 
 /// The member of the job in `job_dir`, read from its record as
