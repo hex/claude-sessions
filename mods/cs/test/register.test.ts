@@ -1186,6 +1186,57 @@ test('at zero the countdown runs /clear, once, and stops ticking', async () => {
 const CLEAR_UNSEEN = 'the count to /clear reached zero unseen: the band above the prompt was not drawn; /clear has run'
 const CLEAR = { command: 'clear', args: '' }
 
+// A shell command that holds `cd dir && ...` leaves the conversation's cwd in
+// dir. The launch names the session's folder in CLAUDE_SESSION_DIR, and the
+// lead's key, count, /clear and log lines follow that folder.
+const leadsFrom = async (cwd: string) => {
+  atFive()
+  envVars.CLAUDE_SESSION_DIR = '/work'
+  cwdPath = cwd; realPaths[cwd] = cwd
+  arm(); percent = 80
+  expect(buttons(await keys()).map((b: any) => b.props.label)).toEqual(['/clear now'])
+  await turnComplete()
+  expect(bandWords(await keys())).toEqual(['/clear now', ' ', `in ${GRACE_SECONDS}s`])
+  await tick(GRACE_SECONDS)
+  expect(ran).toEqual([CLEAR])
+  expect(runs.map(r => r.argv)).toEqual([['/opt/cs/bin/cs', '-vet-session', '/work'], ['/opt/cs/bin/cs', '-vet-session', '/work']])
+  expect(await recorded()).toEqual([line('turn ended (answer), handoff armed'), line('count started'), line('/clear ran')])
+}
+
+test('with the cwd in a subfolder of the session, an armed handoff gets its key, its count and its /clear', async () => {
+  await leadsFrom('/work/tui')
+})
+
+test('with the cwd in another git repository inside the session, an armed handoff gets its key, its count and its /clear', async () => {
+  existing.add('/work/.claude/worktrees/game/.git')
+  // The repository carries control files of its own, as a clone can.
+  files['/work/.claude/worktrees/game/.cs/local/state'] = 'claude_session_id: uuid-other\n'
+  await leadsFrom('/work/.claude/worktrees/game')
+})
+
+// CLAUDE_SESSION_DIR is inherited by every claude started under the launch: a
+// `claude -p` the lead ran, a teammate, a claude opened in another project.
+// None is the conversation the session's state names.
+test('a claude that inherits CLAUDE_SESSION_DIR and is not the lead draws no key, counts nothing, clears nothing and writes nothing', async () => {
+  envVars.CLAUDE_SESSION_DIR = '/work'
+  sessionId = 'uuid-nested'
+  arm(); percent = 90
+  for (const cwd of ['/other/project', '/work/tui']) {
+    cwdPath = cwd; realPaths[cwd] = cwd
+    expect(await keys()).toBe(HINT_DRAWN)
+    await turnComplete()
+    await turnComplete({ reason: 'aborted' })
+    await settleTimers()
+    expect(await keys()).toBe(HINT_DRAWN)
+  }
+  expect(timers.filter(t => t.kind === 'every' && t.ms === 1000)).toEqual([])
+  expect(ran).toEqual([])
+  expect(runs).toEqual([])
+  expect(await recorded()).toEqual([])
+  expect(written).toEqual({})
+  expect(logs).toEqual([])
+})
+
 test('a band another mod takes mid-turn does not stop the count: at zero /clear runs, once, and a toast then says the count ran unseen', async () => {
   arm(); percent = 80
   await band({ isWorking: true })
