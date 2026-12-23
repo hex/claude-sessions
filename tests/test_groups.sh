@@ -4189,6 +4189,34 @@ STUB
 
 run_test test_fenced_send_and_gate
 
+# A closed fenced job keeps its reservation while its worker's claude runs,
+# as that claude started with the job's write grant.
+test_fenced_close_waits_for_the_worker() (
+    local out rc=0 dir token
+    _fenced_game_job && _in_group studio job-send paint > /dev/null || return 1
+    dir="$(_claim_dir "$CS_SESSIONS_ROOT/game")/fenced/studio@paint"
+    token=$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/game.seed") || return 1
+    # The worker's claude is up while studio closes the job.
+    cat > "$TEST_TMPDIR/claude" << STUB
+#!/bin/bash
+[ "\$*" != --version ] || { echo '2.1.337 (Claude Code)'; exit 0; }
+export CLAUDE_SESSION_NAME=studio CLAUDE_SESSION_DIR="$CS_SESSIONS_ROOT/studio" CLAUDE_SESSION_META_DIR="$CS_SESSIONS_ROOT/studio/.cs"
+"$CS_BIN" -group job-close paint --as abandoned > "$TEST_TMPDIR/close" 2>&1
+echo "exit \$?" >> "$TEST_TMPDIR/close"
+STUB
+    out=$(CS_SPAWN_TOKEN="$token" "$CS_BIN" game < /dev/null 2>&1) || { echo "  FAIL: the job's window did not open: $out"; return 1; }
+    assert_eq "Error: session game still runs with the fence of studio/paint; its reservation stays until that session is closed
+Error: job studio/paint is closed as abandoned, but its claim on game's checkout stays; run cs -group job-close paint again to release it
+exit 1" "$(cat "$TEST_TMPDIR/close")" "the close names the session to end" || return 1
+    assert_file_exists "$dir/claim" "the reservation stays" || return 1
+    assert_file_exists "$dir/fence.json" "so does the fence the claude started with" || return 1
+    out=$(_in_group studio job-close paint --as abandoned 2>&1) || rc=$?
+    assert_eq 0 "$rc" "the next close releases it: $out" || return 1
+    assert_not_exists "$dir" "the reservation is gone" || return 1
+)
+
+run_test test_fenced_close_waits_for_the_worker
+
 # claude remote-control takes no settings file, so no fenced take is served:
 # not by the window spawned for the job, nor by its taker opened by hand.
 test_fenced_take_is_not_served_remotely() (
