@@ -1,6 +1,6 @@
 ---
 name: job
-description: Hand a piece of work to a member of this group session as a job, send it, list the jobs, or close one. A job writes in one member's checkout only, and only one job holds a checkout at a time. Invoke when the user asks to hand work to a member of this group, or types /job new, /job send, /job list or /job close.
+description: Hand a piece of work to a member of this group session as a job, send it, list the jobs, or close one. A job writes in one member's checkout only, and only one job holds a checkout at a time, except for fenced jobs. Invoke when the user asks to hand work to a member of this group, or types /job new, /job send, /job list or /job close.
 ---
 
 A group is a base session with a roster of member sessions (`/group`). The
@@ -43,7 +43,7 @@ queued command. When asked to relay what cs printed, use the receipt's `output`.
    folder. With no `--write`, the write set is the member's whole folder.
    cs refuses a path under `.cs/`: a job never commits a session's records.
 4. Run:
-   `cs -group job-new --member <member> --mode write|read [--write <path>]... --brief <file>`
+   `cs -group job-new --member <member> --mode write|read [--write <path>]... [--fenced] --brief <file>`
    In the sandbox, read the job's id from the receipt's `job` field.
    Outside the sandbox, the command prints the id directly.
    When cs refuses, relay its message word for word. It names a member
@@ -59,6 +59,17 @@ this command queues a request, and when the receipt's `exit` is 0, its
 `head` field holds the commit it made. To commit a self job from the
 sandbox, give it `--write` paths: when its write set is the member's whole
 folder, the receipt's diagnostic ends in `committer profile unavailable`.
+
+To let two or more members of one checkout work at the same time, add
+`--fenced` to a write job and name its paths with `--write`. It works on
+macOS only. The worker's claude then runs in Claude Code's sandbox and can
+write only those paths, so fenced jobs whose paths do not overlap can run
+side by side, one per member. Close the member's session before you send
+the job: cs starts a fenced job only in a window it spawns. cs refuses
+`--fenced` with `--self`, for a read job, for the whole checkout, and for a
+Unity project, which takes a job without `--fenced`. It also refuses when a
+settings file or `CLAUDE_CODE_BIN` would weaken the sandbox, and names it.
+Relay the refusal, and do not change the user's settings to get past it.
 
 When only the member's own session runs in its checkout and the member gave
 this group control (`/group`), the self job shares the checkout with it, and
@@ -148,6 +159,11 @@ settle it.
   changes a path outside the write set, or when another session opened
   the checkout while the job ran, among other reasons cs names.
 - `failed` and `abandoned` close the job whatever its state.
+
+A fenced job keeps its paths while the member's claude runs. cs then records
+the outcome, exits 1 and says `session <member> still runs with the fence of
+<group>/<id>`. The outcome stands, but the paths stay reserved. Ask the user to
+close that session, then run the same command again to release them.
 
 Closing writes the outcome, then releases the member's checkout. The
 member's own files and commits stay as they are.
