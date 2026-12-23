@@ -733,6 +733,12 @@ JSON
     rc=0
     why=$(_fence_refusal game "$member" "$ref") || rc=$?
     assert_eq 1 "$rc" "accept existing grant ($why)" || return 1
+    # The fence turns the sandbox on in claude's launch settings, which win
+    # over the user's file.
+    echo '{"sandbox":{"enabled":false}}' > "$file"
+    rc=0
+    why=$(_fence_refusal game "$member" "$ref") || rc=$?
+    assert_eq 1 "$rc" "accept a user who turned the sandbox off ($why)" || return 1
     mkdir -p "$CS_CLAUDE_MANAGED_DIR" "$member/.claude" || return 1
     while IFS=' ' read -r key json; do
         printf '%s\n' "$json" > "$file"
@@ -741,7 +747,6 @@ JSON
         assert_eq 0 "$rc" "refuse $key" || return 1
         assert_eq "game: $key in $file" "$why" "name key and file" || return 1
     done <<'JSON'
-sandbox.enabled {"sandbox":{"enabled":false}}
 sandbox.failIfUnavailable {"sandbox":{"failIfUnavailable":false}}
 sandbox.enabledPlatforms {"sandbox":{"enabledPlatforms":["linux"]}}
 sandbox.allowUnsandboxedCommands {"sandbox":{"allowUnsandboxedCommands":true}}
@@ -763,6 +768,8 @@ JSON
     for file in "$member/.claude/settings.local.json" "$CS_CLAUDE_MANAGED_DIR/managed-settings.json"; do
         echo '{"disableAllHooks":true}' > "$file"
         assert_eq "game: disableAllHooks in $file" "$(_fence_refusal game "$member" "$ref")" "every tier" || return 1
+        echo '{"sandbox":{"enabled":false}}' > "$file"
+        assert_eq "game: sandbox.enabled in $file" "$(_fence_refusal game "$member" "$ref")" "sandbox off outside the user's file" || return 1
         unlink "$file" || return 1
     done
 )
