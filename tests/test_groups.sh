@@ -4297,6 +4297,29 @@ Error: job studio/paint is closed as abandoned, but its claim on game's checkout
 exit 1" "$(cat "$TEST_TMPDIR/close")" "the close names the session to end" || return 1
     assert_file_exists "$dir/claim" "the reservation stays" || return 1
     assert_file_exists "$dir/fence.json" "so does the fence the claude started with" || return 1
+    # Its session lock is gone, but the process list shows a claude of game.
+    local stays="Error: job studio/paint is closed as abandoned, but its claim on game's checkout stays; run cs -group job-close paint again to release it" what
+    printf 'claude --name game\n' > "$TEST_TMPDIR/ps-lines"
+    out=$(_in_group studio job-close paint --as abandoned 2>&1) || rc=$?
+    assert_eq "1 Error: session game still runs with the fence of studio/paint; its reservation stays until that session is closed
+$stays" "$rc $out" "a claude in the process list alone keeps the reservation" || return 1
+    # Neither a take that names no session nor a process list cs cannot read
+    # shows that the worker stopped.
+    cp "$dir/taken" "$TEST_TMPDIR/taken" || return 1
+    for what in session processes; do
+        : > "$TEST_TMPDIR/ps-lines"
+        case "$what" in
+            session) grep -v '^session: ' "$TEST_TMPDIR/taken" > "$dir/taken" || return 1 ;;
+            processes) rm "$TEST_TMPDIR/ps-lines" || return 1 ;;
+        esac
+        rc=0
+        out=$(_in_group studio job-close paint --as abandoned 2>&1) || rc=$?
+        assert_eq "1 Error: cannot confirm that all writers of studio/paint stopped; its reservation stays
+$stays" "$rc $out" "no $what to read keeps the reservation" || return 1
+        cp "$TEST_TMPDIR/taken" "$dir/taken" || return 1
+    done
+    : > "$TEST_TMPDIR/ps-lines"
+    rc=0
     out=$(_in_group studio job-close paint --as abandoned 2>&1) || rc=$?
     assert_eq 0 "$rc" "the next close releases it: $out" || return 1
     assert_not_exists "$dir" "the reservation is gone" || return 1
