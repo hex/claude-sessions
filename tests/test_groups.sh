@@ -4079,6 +4079,9 @@ run_test test_cs_rm_refuses_a_group_whose_job_outcome_is_a_folder
 test_fenced_job_record() (
     local out rc=0 id
     _studio_with_game || return 1
+    out=$(_in_group studio job-new --member game 2>&1) || rc=$?
+    assert_eq "1 Error: Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] [--fenced] --brief <file>" "$rc $out" "usage names the option" || return 1
+    rc=0
     printf 'Paint\n' > "$TEST_TMPDIR/brief.md" || return 1
     local -a args=(studio job-new --member game --mode write --fenced --brief "$TEST_TMPDIR/brief.md")
     out=$(_in_group "${args[@]}" --write . 2>&1) || rc=$?
