@@ -161,6 +161,7 @@ _check_fence_settings() {
         and ([.hooks.PreToolUse[],.hooks.PostToolUse[],.hooks.PostToolUseFailure[],.hooks.Stop[] | .hooks[].timeout] == [10,60,60,60])' "$claim/fence.json" >/dev/null ||
         { echo "  FAIL: fence.json denyWrite or hooks differ from the expected"; return 1; }
     assert_file_exists "$claim/fence.json" "atomic settings" || return 1
+    assert_eq '{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"0"}' "$(jq -c .env "$claim/fence.json")" "Code Mode off" || return 1
     assert_eq "--settings $claim/fence.json" "${_CS_CLAUDE_ARGS[*]}" "argv" || return 1
     assert_eq 0 "$(grep -Fc group- "$claim/fence.json")" "no group hook mode" || return 1
     assert_eq "$top:game/art/" "$CS_FENCE_TOP:$CS_FENCE_WRITES" "environment" || return 1
