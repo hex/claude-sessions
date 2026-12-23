@@ -839,6 +839,12 @@ test_fenced_gate_after_take() (
     assert_eq "$ref" "$_CS_FENCED_REF" "the take its claude is bound to" || return 1
     assert_file_exists "$base/fenced/studio@paint/snapshot" "missing snapshot written" || return 1
     assert_eq "$ref" "$(_claims_of_taker game)" "job stays taken" || return 1
+    # A Unity project that appears once the job is taken stops the next open.
+    mkdir "$folder/ProjectSettings" && : > "$folder/ProjectSettings/ProjectVersion.txt" || return 1
+    _CS_FENCED_REF=""
+    out=$(_launch_checkout_gate game "$folder" "" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "a taker with a Unity project is refused" || return 1
+    assert_eq "Error: game: Unity projects take exclusive jobs; recreate the job without --fenced" "$out" "name the Unity rule" || return 1
 )
 
 run_test test_fenced_gate_after_take

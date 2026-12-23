@@ -490,6 +490,29 @@ test_fence_grant_names() (
 
 run_test test_fence_grant_names
 
+# A Unity project in the member's folder, above it in the checkout, or on
+# the way from it to a write path is refused; one beside the member is not.
+test_fence_unity_projects() (
+    _fixture || return 1
+    local place why rc=0
+    mkdir "$member/art/hero" || return 1
+    printf 'game/art/hero/\0' > "$TEST_TMPDIR/writes" || return 1
+    _claim_descriptor "$top" studio paint game aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$TEST_TMPDIR/writes" > "$claim/claim" || return 1
+    for place in "$member" "$top" "$member/art" "$member/art/hero"; do
+        mkdir "$place/ProjectSettings" && : > "$place/ProjectSettings/ProjectVersion.txt" || return 1
+        rc=0
+        why=$(_fence_refusal game "$member" "$ref") || rc=$?
+        assert_eq "0 game: Unity projects take exclusive jobs; recreate the job without --fenced" "$rc $why" "refuse a Unity project at $place" || return 1
+        rm -r "$place/ProjectSettings" || return 1
+    done
+    mkdir "$top/peer/ProjectSettings" && : > "$top/peer/ProjectSettings/ProjectVersion.txt" || return 1
+    rc=0
+    why=$(_fence_refusal game "$member" "$ref") || rc=$?
+    assert_eq 1 "$rc" "accept a member beside a Unity project ($why)" || return 1
+)
+
+run_test test_fence_unity_projects
+
 test_fence_unrelated_claim() (
     _fixture || return 1
     local broken="$SESSIONS_ROOT/.checkouts/999-999/fenced/zz@yy" rc=0 why
