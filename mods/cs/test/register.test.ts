@@ -1244,6 +1244,24 @@ test('with the cwd in a subfolder, a /clear the count ran leaves its line and gi
   expect(await recorded()).toEqual([line('turn ended (answer), handoff armed'), line('count started'), line('/clear ran')])
 })
 
+// A second terminal that opens the session binds a conversation of its own.
+test('a claude whose lead another conversation took writes nothing in the session from another folder, and a /clear there runs no colour', async () => {
+  envVars.CLAUDE_SESSION_DIR = '/work'
+  cwdPath = '/other/project'; realPaths['/other/project'] = '/other/project'
+  percent = 80
+  expect(findButton(await keys()).props.label).toBe('rotate')
+  files['/work/.cs/local/state'] = 'claude_session_color: red\nclaude_session_id: uuid-second\n'
+  arm()
+  await turnComplete()
+  await turnComplete({ reason: 'aborted' })
+  await clearRun()
+  sessionId = 'uuid-next'
+  expect(await keys()).toBe(HINT_DRAWN)
+  expect(await recorded()).toEqual([])
+  expect(ran).toEqual([])
+  expect(written).toEqual({})
+})
+
 // CLAUDE_SESSION_DIR is inherited by every claude started under the launch: a
 // `claude -p` the lead ran, a claude opened in another project.
 // None is the conversation the session's state names.
@@ -1253,6 +1271,7 @@ test('a claude that inherits CLAUDE_SESSION_DIR and is not the lead draws no key
   arm(); percent = 90
   for (const cwd of ['/other/project', '/work/tui']) {
     cwdPath = cwd; realPaths[cwd] = cwd
+    await hooks['session.start']($, { cwd, surface: 'terminal', isInteractive: true }, async (e) => ({ cwd: e.cwd }))
     expect(await keys()).toBe(HINT_DRAWN)
     await turnComplete()
     await turnComplete({ reason: 'aborted' })
