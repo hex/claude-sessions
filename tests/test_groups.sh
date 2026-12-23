@@ -4188,6 +4188,11 @@ STUB
     assert_eq 0 "$rc" "the second claude ends well: $out" || return 1
     assert_eq "$(printf '%s\n' --settings "$dir/fence.json" --name --settings "$dir/fence.json" --name)" \
         "$(grep -A 2 '^--settings' "$TEST_TMPDIR/argv-all" | grep -v '^--$')" "both starts carry the fence" || return 1
+    # A fence cs cannot write is no fence, so nothing starts.
+    rm "$TEST_TMPDIR/argv-all" "$dir/fence.json" && ln -s "$TEST_TMPDIR/elsewhere" "$dir/fence.json" || return 1
+    out=$("$CS_BIN" game <<< y 2>&1) || rc=$?
+    assert_eq "1 Error: cannot prepare fenced settings for game" "$rc $(printf '%s\n' "$out" | tail -1)" "no fence, no start" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv-all" "claude never started" || return 1
 )
 
 run_test test_fenced_send_and_gate
