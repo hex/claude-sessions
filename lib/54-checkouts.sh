@@ -2045,15 +2045,21 @@ _claim_token_detail() {  # token path, diagnostics only
     fi
 }
 
-# Unit 4 records that no worker could start. Unknown or future launch
-# records still require positive evidence that every writer has stopped.
+# A take requires positive evidence that every writer has stopped: its job
+# is closed, it is of this generation, and the session that took it does not
+# run (cs_session_running), as that session's claude started with the job's
+# write grant. A take that names no session, or a process list cs cannot
+# read, is no such evidence.
 _claim_require_stopped() {  # dir, group, id
-    if [ -e "$1/taken" ] || [ -L "$1/taken" ]; then
-        _job_closed "$SESSIONS_ROOT/$2/.cs/local/jobs/$3" \
-            && [ "$(_claim_taken_field "$1" worker)" = disabled ] \
-            && [ "$(_claim_taken_field "$1" generation)" = "$(_claim_generation "$1")" ] \
-            || error "cannot confirm that all writers of $2/$3 stopped; its reservation stays"
-    fi
+    local taker ps_out
+    [ -e "$1/taken" ] || [ -L "$1/taken" ] || return 0
+    taker=$(_claim_taken_field "$1" session)
+    _job_closed "$SESSIONS_ROOT/$2/.cs/local/jobs/$3" \
+        && [ "$(_claim_taken_field "$1" generation)" = "$(_claim_generation "$1")" ] \
+        && [ -n "$taker" ] && ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null) \
+        || error "cannot confirm that all writers of $2/$3 stopped; its reservation stays"
+    ! cs_session_running "$taker" "$ps_out" \
+        || error "session $taker still runs with the fence of $2/$3; its reservation stays until that session is closed"
 }
 
 # A failed send must first exclude a concurrent take. Cancel the observed
