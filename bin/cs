@@ -22654,7 +22654,7 @@ _group_link_only_why_open() {  # name
 # cs -group add <member> --consent yes|no
 # cs -group rm <member>
 # cs -group list --porcelain   "<member>\037<yes|no>\037<attached, or not attached: why>\037<busy|waiting|idle|running|closed>"
-# cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>
+# cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] [--fenced] --brief <file>
 #                              stdout: the job's id
 # cs -group jobs --porcelain   "<id>\037<member>\037<state>\037<last route or ->\037<outcome or ->"
 # cs -group job-send <id>
@@ -23655,7 +23655,7 @@ _job_new() {
     local route="" task="" explicit_mode=no has_task=no _JOB_SHARED_WITH=""
     local fenced=no member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock lock_rc=0 lock_why
     local -a writes=()
-    local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>"
+    local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] [--fenced] --brief <file>"
     while [ $# -gt 0 ]; do
         case "$1" in
             --unattended) route=unattended; shift ;;
