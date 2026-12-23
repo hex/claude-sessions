@@ -4257,6 +4257,8 @@ test_fenced_send_and_gate() (
     assert_eq 0 "$rc" "the job's own window opens: $out" || return 1
     _started_fenced "$dir" "spawned window" || return 1
     assert_eq there "$(cat "$TEST_TMPDIR/slot")" "the request folder as claude starts" || return 1
+    assert_eq "Spawned by studio. Your brief is .cs/brief.md: read it first. Then begin. Send results with: cs -msg studio -k result \"...\" cs answers each commit or result with a receipt. Acknowledge it with cs -request-ack <operation>; until then cs refuses the next request." \
+        "$(_argv | tail -n 1)" "the prompt says how to go on after a request" || return 1
     assert_eq "session: game" "$(sed -n 2p "$dir/taken")" "member is taker" || return 1
     assert_eq "launch: $token" "$(grep '^launch:' "$dir/taken")" "launch bound" || return 1
     assert_file_exists "$dir/snapshot" "snapshot before the start" || return 1
