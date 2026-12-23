@@ -4079,6 +4079,9 @@ run_test test_cs_rm_refuses_a_group_whose_job_outcome_is_a_folder
 test_fenced_job_record() (
     local out rc=0 id
     _studio_with_game || return 1
+    # job-new --fenced reads the managed settings; this machine's are not
+    # the test's.
+    export CS_CLAUDE_MANAGED_DIR="$HOME/managed" CS_CLAUDE_MANAGED_PREFS_DIR="$HOME/prefs"
     out=$(_in_group studio job-new --member game 2>&1) || rc=$?
     assert_eq "1 Error: Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] [--fenced] --brief <file>" "$rc $out" "usage names the option" || return 1
     rc=0
