@@ -2226,6 +2226,57 @@ cs -rm removed game, but another cs -group holds $lock, so $root/.groups/consent
     assert_eq "game" "$(cat "$root/.groups/consent/studio")" "studio's consent file keeps the line" || return 1
     assert_not_exists "$root/.groups/consent/art" "art's loses it" || return 1
 }
+
+# The claim folder $CS_SESSIONS_ROOT/.checkouts/<key>, with a live claim of
+# job paint of <group> on the checkout of <member>, each a session.
+_live_claim() {  # key, group, member
+    mkdir -p "$CS_SESSIONS_ROOT/.checkouts/$1" "$CS_SESSIONS_ROOT/$2/.cs/local/jobs/paint" || return 1
+    printf 'group: %s\njob: paint\nmember: %s\npath: %s\n' "$2" "$3" "$CS_SESSIONS_ROOT/$3" > "$CS_SESSIONS_ROOT/.checkouts/$1/claim"
+}
+
+# Moves session <name> into the folder of session <outer>, where a link at
+# the sessions root leads to it.
+_nest_session() {  # name, outer
+    mv "$CS_SESSIONS_ROOT/$1" "$CS_SESSIONS_ROOT/$2/$1" && ln -s "$CS_SESSIONS_ROOT/$2/$1" "$CS_SESSIONS_ROOT/$1"
+}
+
+# cs -rm deletes a session's whole folder, so it keeps one that holds the
+# folder of a member a live claim names, --force and --delete-files or not. A
+# link to that folder goes alone, and so does a session whose name is only the
+# start of the folder's.
+test_remove_keeps_a_folder_that_holds_a_claimed_member() {
+    local root="$CS_SESSIONS_ROOT" name out rc=0
+    for name in project pro studio game; do create_test_session "$name" > /dev/null; done
+    _nest_session game project && _live_claim 1-2 studio game || return 1
+    out=$("$CS_BIN" -rm project --force --delete-files < /dev/null 2>&1) || rc=$?
+    assert_eq "1 Error: cs -rm: job studio/paint holds game's checkout (claim $root/.checkouts/1-2), and the folder of game lies inside project; close it with /job close paint in studio, then remove project" \
+        "$rc $out" "the refusal names the job, its claim and the member inside" || return 1
+    assert_file_exists "$root/project/game/.cs/README.md" "the member's folder stays" || return 1
+    ln -s "$root/project" "$root/alias" || return 1
+    out=$("$CS_BIN" -rm alias pro --force < /dev/null 2>&1) || { echo "  FAIL: a link or a sibling was kept: $out"; return 1; }
+    assert_eq "Removed session link: alias (project directory preserved)
+Removed session: pro" "$out" "a link and a sibling hold no member" || return 1
+    assert_file_exists "$root/project/game/.cs/README.md" "the member's folder is still there" || return 1
+}
+
+# A group's own jobs do not keep its folder: --force closes them and releases
+# their claims first, a member inside the group's folder or not.
+test_remove_force_takes_a_group_that_holds_its_own_member() {
+    local root="$CS_SESSIONS_ROOT" id out
+    _group_fakes
+    create_test_session studio > /dev/null
+    create_test_session_with_git game > /dev/null
+    _nest_session game studio && _in_group studio add game --consent no > /dev/null || return 1
+    printf 'Paint\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --self --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    assert_eq 1 "$(cat "$root/.checkouts"/*/claim | grep -c '^member: game$')" "the job holds the member's checkout" || return 1
+    out=$("$CS_BIN" -rm studio --force --delete-files < /dev/null 2>&1) || { echo "  FAIL: --force did not remove the group: $out"; return 1; }
+    assert_eq 1 "$(printf '%s\n' "$out" | grep -c -F "studio: job $id closed as abandoned.")" "the job is closed first: $out" || return 1
+    assert_not_exists "$root/studio" "the group is removed" || return 1
+    assert_eq "" "$(cat "$root/.checkouts"/*/claim 2> /dev/null || true)" "no claim is left" || return 1
+}
+run_test test_remove_keeps_a_folder_that_holds_a_claimed_member
+run_test test_remove_force_takes_a_group_that_holds_its_own_member
 run_test test_remove_member_leaves_no_consent_to_a_later_session_of_its_name
 run_test test_remove_member_takes_its_consent_out_of_every_group
 run_test test_remove_member_names_each_consent_file_it_cannot_change

@@ -4232,6 +4232,60 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    // The picker deletes a session's whole folder, so, as `cs -rm`, it keeps
+    // one that holds the folder of a member a live claim names, whatever it is
+    // granted. A link to that folder goes alone, and so does a session whose
+    // name is only the start of the folder's. A group that holds its own
+    // member is kept for its open job, as any group is.
+    #[test]
+    fn remove_session_path_keeps_a_folder_that_holds_a_claimed_session() {
+        let root = std::env::temp_dir().join(format!("cs-rm-claimed-inside-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for name in ["project", "pro", "studio"] {
+            fs::create_dir_all(root.join(name).join(".cs/local")).unwrap();
+        }
+        let nest = |name: &str, outer: &str| {
+            fs::create_dir_all(root.join(outer).join(name).join(".cs/local")).unwrap();
+            std::os::unix::fs::symlink(root.join(outer).join(name), root.join(name)).unwrap();
+        };
+        let claim = |key: &str, group: &str, job: &str, member: &str| {
+            let record = root.join(group).join(".cs/local/jobs").join(job);
+            fs::create_dir_all(&record).unwrap();
+            fs::write(record.join("job"), format!("member: {member}\nmode: read\nself: no\ncreated: 1\n")).unwrap();
+            let dir = root.join(".checkouts").join(key);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("claim"), format!("group: {group}\njob: {job}\nmember: {member}\npath: /{member}\n")).unwrap();
+            dir
+        };
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+        let remove = |name: &str| remove_session_path(&root, name, &root.join(name), every).map(|_| ()).map_err(|e| e.to_string());
+
+        nest("game", "project");
+        let held = claim("1-2", "studio", "paint", "game");
+        assert_eq!(
+            remove("project"),
+            Err(format!(
+                "cs -rm: job studio/paint holds game's checkout (claim {}), and the folder of game lies inside project; close it with /job close paint in studio, then remove project",
+                held.display()
+            ))
+        );
+        assert!(root.join("project/game/.cs/local").is_dir(), "the member's folder stays");
+        std::os::unix::fs::symlink(root.join("project"), root.join("alias")).unwrap();
+        assert_eq!(remove("alias"), Ok(()), "a link goes alone");
+        assert_eq!(remove("pro"), Ok(()), "a sibling holds no member");
+        assert!(root.join("project/game/.cs/local").is_dir(), "the member's folder is still there");
+
+        fs::remove_dir_all(&held).unwrap();
+        fs::remove_dir_all(root.join("studio/.cs/local/jobs/paint")).unwrap();
+        nest("art", "studio");
+        claim("1-3", "studio", "score", "art");
+        assert_eq!(
+            remove("studio"),
+            Err("cs -rm: studio has jobs with no outcome: studio/score (art); close each with /job close <id> in studio, or remove it with cs -rm studio --force, which closes each as abandoned".to_owned())
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
     // A claim holding a NUL byte reads one way to bash 5 (it drops the
     // byte), another to bash 3.2 (it ends the line there) and a third to
     // the picker, so `cs -rm` counts it as broken and refuses, naming its
