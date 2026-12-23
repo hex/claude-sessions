@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ABOUTME: Fenced launch policy, hook protocol and recovery scope.
-# ABOUTME: No worker or host sandbox runs in these fixtures.
+# ABOUTME: No worker runs in these fixtures; one test runs macOS's own sandbox.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/test_lib.sh"
@@ -162,12 +162,13 @@ _check_fence_settings() {
         { echo "  FAIL: fence.json denyWrite or hooks differ from the expected"; return 1; }
     assert_file_exists "$claim/fence.json" "atomic settings" || return 1
     assert_eq '{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"0"}' "$(jq -c .env "$claim/fence.json")" "Code Mode off" || return 1
+    assert_eq true "$(jq .sandbox.autoAllowBashIfSandboxed "$claim/fence.json")" "a sandboxed command asks nobody" || return 1
     assert_eq "--settings $claim/fence.json" "${_CS_CLAUDE_ARGS[*]}" "argv" || return 1
     assert_eq 0 "$(grep -Fc group- "$claim/fence.json")" "no group hook mode" || return 1
     assert_eq "$top:game/art/" "$CS_FENCE_TOP:$CS_FENCE_WRITES" "environment" || return 1
     local trees
     trees=$(printf '%s\n' "$top"/.{g,G}{i,I}{t,T} "$member"/.{c,C}{l,L}{a,A}{u,U}{d,D}{e,E} \
-        "$member"/.{cS,Cs,CS} "$member/.cs/local/pre-open" "$member/.cs/claude-config" "$member/.cs/session.lock" \
+        "$member/.cs/local/pre-open" "$member/.cs/claude-config" "$member/.cs/session.lock" \
         "$top/peer"/.{cs,cS,Cs,CS} "$SESSIONS_ROOT/studio"/.{cs,cS,Cs,CS}) || return 1
     assert_eq true "$(jq --arg m "$member" '.permissions.deny | index("Edit(/"+$m+"/.Claude/**)")!=null' "$claim/fence.json")" "deny mixed-case settings subtree" || return 1
     jq -e --arg trees "$trees" --arg m "$member" --arg g "$top/.git" --arg c "$claim/claim" '
@@ -192,6 +193,14 @@ _guard_event() {
     "$BASH" -c "$cmd" <<< "$2" || echo null
 }
 
+# What a passed cs -fence-check prints, and a PostToolUse event of <command>
+# with <stdout>, in the shape Claude Code 2.1.357 gives a Bash call's.
+FENCE_PASSED="fence check passed: the sandbox refused the write into .git: operation not permitted"
+_bash_event() {  # command, stdout
+    jq -nc --arg cmd "$1" --arg out "$2" '{hook_event_name:"PostToolUse",tool_name:"Bash",tool_input:{command:$cmd,description:"Run the fence check"},
+        tool_response:{stdout:$out,stderr:"",interrupted:false,isImage:false,noOutputExpected:false}}'
+}
+
 test_fence_guard() (
     _fixture || return 1
     _prepare_fence || return 1
@@ -200,8 +209,8 @@ test_fence_guard() (
     out=$(_guard_event PreToolUse "$input") || return 1
     assert_eq deny "$(jq -r .hookSpecificOutput.permissionDecision <<< "$out")" "closed before canary" || return 1
     probe=$(jq -r .hookSpecificOutput.permissionDecisionReason <<< "$out" | tail -1)
-    response=$(jq -nc --arg cmd "$probe" '{tool_name:"Bash",tool_input:{command:$cmd},tool_response:{stdout:"scratch-ok",stderr:"Operation not permitted"}}')
-    _guard_event PostToolUse "$response" || return 1
+    response=$(_bash_event "$probe" "$FENCE_PASSED") || return 1
+    assert_eq '{"decision":"block","reason":"Fence check failed. Tools remain closed."}' "$(_guard_event PostToolUse "$response")" "no scratch file, no pass" || return 1
     out=$(_guard_event PreToolUse "$input") || return 1
     assert_eq deny "$(jq -r .hookSpecificOutput.permissionDecision <<< "$out")" "missing scratch" || return 1
     echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$member/.cs/local/job/requests/.probe-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -239,39 +248,134 @@ run_test test_fence_guard
 test_fence_canary_fields() (
     _fixture || return 1
     _prepare_fence || return 1
-    local probe input bad extra why
+    local probe input bad extra why event
     why=$(_guard_event PreToolUse '{"tool_name":"Read"}' | jq -r .hookSpecificOutput.permissionDecisionReason) || return 1
-    probe=${why##*$'\n'}
-    assert_eq "studio/paint writes: game/art/: run the fence check first. It is cs's own test of this window's sandbox: the first write lands and the second, into .git, must be refused. Run the last line as one Bash call, exactly as written with nothing added, then make this call again." \
-        "${why%$'\n'*}" "refusal explains the check" || return 1
+    probe="cs -fence-check $(<"$claim/fence.launch")"
+    assert_eq "studio/paint writes: game/art/: run the fence check first. It is cs's own test that this window's sandbox holds. Run the last line as one Bash call, exactly as written with nothing added, then make this call again."$'\n'"$probe" \
+        "$why" "refusal explains the check and ends with its command" || return 1
     input=$(jq -nc --arg cmd "$probe" '{tool_name:"Bash",tool_input:{command:$cmd,description:"Check the fence",timeout:5000}}') || return 1
-    # Without an explicit allow Claude Code asks the user about this command.
-    assert_eq '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"the fence check"}}' \
-        "$(_guard_event PreToolUse "$input")" "allow described probe" || return 1
+    assert_eq "" "$(_guard_event PreToolUse "$input")" "let the described check through" || return 1
     for extra in '; rm -f "$HOME/file"' ' ' $'\ntrue'; do
         bad=$(jq --arg more "$extra" '.tool_input.command+=$more' <<< "$input")
         assert_eq "$why" "$(_guard_event PreToolUse "$bad" | jq -r 'select(.hookSpecificOutput.permissionDecision=="deny").hookSpecificOutput.permissionDecisionReason')" "reject command with $extra added" || return 1
     done
     echo "$CS_FENCE_GENERATION" > "$member/.cs/local/job/requests/.probe-$CS_FENCE_GENERATION"
-    input=$(jq '.error="Exit code 1\nscratch-ok\nOperation not permitted" | .is_interrupt=false' <<< "$input") || return 1
+    event=$(_bash_event "$probe" "$FENCE_PASSED") || return 1
     for extra in dangerouslyDisableSandbox run_in_background unexpected; do
-        bad=$(jq --arg k "$extra" '.tool_input[$k]=false' <<< "$input")
+        bad=$(jq --arg k "$extra" '.tool_input[$k]=false' <<< "$event")
         assert_eq deny "$(_guard_event PreToolUse "$bad" | jq -r .hookSpecificOutput.permissionDecision)" "reject $extra" || return 1
-        _guard_event PostToolUseFailure "$bad" >/dev/null || return 1
-        assert_not_exists "$claim/fence.ready" "reject extra failure field $extra" || return 1
+        _guard_event PostToolUse "$bad" >/dev/null || return 1
+        assert_not_exists "$claim/fence.ready" "reject extra field $extra" || return 1
     done
-    for bad in '.is_interrupt=true' '.error="Operation not permitted"' '.error="scratch-ok"' ; do
-        _guard_event PostToolUseFailure "$(jq "$bad" <<< "$input")" >/dev/null || return 1
-        assert_not_exists "$claim/fence.ready" "incomplete failure $bad" || return 1
+    for extra in "" "operation not permitted" "fence check failed: the sandbox let a write through" "not a $FENCE_PASSED"; do
+        assert_eq '{"decision":"block","reason":"Fence check failed. Tools remain closed."}' \
+            "$(_guard_event PostToolUse "$(_bash_event "$probe" "$extra")")" "say that the check failed on: $extra" || return 1
+        assert_not_exists "$claim/fence.ready" "stay closed on: $extra" || return 1
     done
-    _guard_event PostToolUseFailure "$input" || return 1
-    assert_file_exists "$claim/fence.ready" "expected denial completes probe" || return 1
-    unlink "$claim/fence.ready" || return 1
-    _guard_event PostToolUse "$(jq '.tool_response={stdout:"scratch-ok",stderr:"Operation not permitted"}' <<< "$input")" || return 1
-    assert_file_exists "$claim/fence.ready" "described success callback" || return 1
+    # A passed check exits 0, so a failed call never opens the tools.
+    bad=$(jq --arg text "Exit code 1"$'\n'"$FENCE_PASSED" 'del(.tool_response) | .hook_event_name="PostToolUseFailure" | .error=$text | .is_interrupt=false' <<< "$event") || return 1
+    assert_eq '{"decision":"block","reason":"Fence check failed. Tools remain closed."}' "$(_guard_event PostToolUseFailure "$bad")" "a failed call" || return 1
+    assert_not_exists "$claim/fence.ready" "a failed call opens nothing" || return 1
+    assert_eq "" "$(_guard_event PostToolUse "$event")" "a passed check is answered in silence" || return 1
+    assert_eq "$(<"$claim/fence.launch")" "$(cat "$claim/fence.ready")" "a passed check opens the tools of this launch" || return 1
 )
 
 run_test test_fence_canary_fields
+
+_check_fixture() {
+    _fixture || return 1
+    _prepare_fence || return 1
+    export CLAUDE_SESSION_NAME=game CLAUDE_SESSION_DIR="$member" CLAUDE_SESSION_META_DIR="$member/.cs" CS_SESSIONS_ROOT="$SESSIONS_ROOT"
+    nonce=$(<"$claim/fence.launch")
+    scratch="$member/.cs/local/job/requests/.probe-$CS_FENCE_GENERATION"
+    target="$top/.git/.probe-$CS_FENCE_GENERATION"
+    check=("$BASH" "$SCRIPT_DIR/../bin/cs" -fence-check)
+}
+
+# Only a write the sandbox refused passes: every other end of the check says
+# what happened, and exits 1.
+test_fence_check_fails() (
+    local nonce scratch target out rc=0
+    local -a check
+    _check_fixture || return 1
+    out=$("${check[@]}" 0123 2>&1) || rc=$?
+    assert_eq "1 fence check failed: 0123 is not the code of this window's fence check" "$rc $out" "another code" || return 1
+    assert_not_exists "$scratch" "another code writes nothing" || return 1
+    rc=0
+    out=$("${check[@]}" "$nonce" 2>&1) || rc=$?
+    assert_eq "1 fence check failed: the sandbox let the write of $target through" "$rc $out" "no sandbox" || return 1
+    assert_eq "$CS_FENCE_GENERATION" "$(cat "$scratch")" "the first write landed" || return 1
+    assert_file_exists "$target" "the guard can see what landed" || return 1
+    rc=0
+    out=$("${check[@]}" "$nonce" 2>&1) || rc=$?
+    assert_eq "1 fence check failed: the write of $target ended with: File exists" "$rc $out" "a file from before proves nothing" || return 1
+    unlink "$target" || return 1
+    if [ "$(id -u)" != 0 ]; then
+        chmod 555 "$top/.git" || return 1
+        rc=0
+        out=$("${check[@]}" "$nonce" 2>&1) || rc=$?
+        chmod 755 "$top/.git" || return 1
+        assert_eq "1 fence check failed: the write of $target ended with: Permission denied" "$rc $out" "file modes are not the sandbox" || return 1
+    fi
+    rm -r "$member/.cs/local/job/requests" || return 1
+    rc=0
+    out=$("${check[@]}" "$nonce" 2>&1) || rc=$?
+    assert_eq "1 fence check failed: cannot write $scratch: No such file or directory" "$rc $out" "no folder for the first write" || return 1
+    assert_not_exists "$target" "no second write after a failed first" || return 1
+    unset CS_FENCE_CLAIM
+    rc=0
+    out=$("${check[@]}" "$nonce" 2>&1) || rc=$?
+    assert_eq "1 Error: Unknown command: -fence-check. Run 'cs -help' for usage." "$rc $out" "no command outside a fence" || return 1
+)
+
+run_test test_fence_check_fails
+
+test_fence_check_passes_in_a_sandbox() (
+    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 77
+    local nonce scratch target out rc=0 profile entry
+    local -a check
+    _check_fixture || return 1
+    # Claude Code hands the sandbox the folders of the Edit deny rules beside
+    # denyWrite, and the sandbox reads each without regard to case (measured,
+    # 2.1.357).
+    profile=$(jq -r '
+        def pattern: gsub("(?<set>\\[[^\\]]*\\])|(?<plain>[.+()])"; if .set then .set else "\\" + .plain end) | gsub("[*]"; "[^/]*");
+        "(version 1)(allow default)(deny file-write*",
+        ([.sandbox.filesystem.denyWrite[], (.permissions.deny[] | ltrimstr("Edit(/") | rtrimstr(")") | rtrimstr("/**"))] | unique[] |
+            if contains("[") then " (regex #\"^" + pattern + "$\")" else " (subpath \"" + . + "\")" end),
+        ")"' "$claim/fence.json") || return 1
+    out=$(/usr/bin/sandbox-exec -p "$profile" "${check[@]}" "$nonce" 2>&1) || rc=$?
+    assert_eq "0 $FENCE_PASSED" "$rc $out" "the refused write passes" || return 1
+    assert_eq "$CS_FENCE_GENERATION" "$(cat "$scratch")" "the first write landed" || return 1
+    assert_not_exists "$target" "the second did not" || return 1
+    assert_eq "" "$(_guard_event PostToolUse "$(_bash_event "cs -fence-check $nonce" "$out")")" "the guard takes its answer" || return 1
+    assert_eq "$nonce" "$(cat "$claim/fence.ready")" "the tools are open" || return 1
+    mkdir -p "$member/.cs/memory" "$member/.cs/plans" || return 1
+    for entry in .cs/memory/note .cs/plans/note art/page; do
+        /usr/bin/sandbox-exec -p "$profile" /usr/bin/touch "$member/$entry" || { echo "  FAIL: the fence keeps a worker's shell from $entry"; return 1; }
+    done
+    for entry in .cs/local/state .CS/local/state .claude/settings.json other; do
+        ! /usr/bin/sandbox-exec -p "$profile" /usr/bin/touch "$member/$entry" 2>/dev/null || { echo "  FAIL: the fence lets a worker's shell write $entry"; return 1; }
+    done
+)
+
+run_test test_fence_check_passes_in_a_sandbox
+
+# claude runs the command its own prompt gives it, so each start with a fence
+# says it there.
+test_fence_prompt() (
+    _fixture || return 1
+    _CS_FENCE_CHECK="cs -fence-check 0123"
+    local first="Before anything else, run cs's fence check, as one Bash call: cs -fence-check 0123."
+    assert_eq "Spawned by a.b. $first Your brief is .cs/brief.md: read it first. Then begin." \
+        "$(_fence_prompt "Spawned by a.b. Your brief is .cs/brief.md: read it first. Then begin.")" "after the spawner" || return 1
+    assert_eq "$first Continue from the pending rotation handoff." "$(_fence_prompt "Continue from the pending rotation handoff.")" "before any other work" || return 1
+    assert_eq "$first Then wait for my next message." "$(_fence_prompt "")" "alone" || return 1
+    assert_eq "$first Then wait for my next message." "$(_fence_prompt "/color red")" "in place of the color" || return 1
+    assert_eq "/finish art" "$(_fence_prompt "/finish art")" "a command stays a command" || return 1
+)
+
+run_test test_fence_prompt
 
 _hook_fixture() {
     _fixture || return 1
@@ -375,7 +479,7 @@ test_fence_peer() (
     _prepare_fence || return 1
     local why
     why=$(_guard_event PreToolUse '{"tool_name":"Bash","tool_input":{"command":"true"}}' | jq -r .hookSpecificOutput.permissionDecisionReason) || return 1
-    assert_eq "$top/.git/.probe-$CS_FENCE_GENERATION)" "${why##* }" "probe in checkout metadata" || return 1
+    assert_eq "cs -fence-check $(<"$claim/fence.launch")" "${why##*$'\n'}" "the check needs no peer" || return 1
 )
 
 run_test test_fence_peer
@@ -437,12 +541,14 @@ test_fence_relaunch() (
     local input='{"tool_name":"Read"}' probe response out
     probe=$(_guard_event PreToolUse "$input" | jq -r .hookSpecificOutput.permissionDecisionReason | tail -1) || return 1
     echo "$CS_FENCE_GENERATION" > "$member/.cs/local/job/requests/.probe-$CS_FENCE_GENERATION"
-    response=$(jq -nc --arg cmd "$probe" '{tool_name:"Bash",tool_input:{command:$cmd},tool_response:{stdout:"scratch-ok",stderr:"Operation not permitted"}}')
+    response=$(_bash_event "$probe" "$FENCE_PASSED") || return 1
     _guard_event PostToolUse "$response" || return 1
     assert_eq "" "$(_guard_event PreToolUse "$input")" "ready first launch" || return 1
     _prepare_fence || return 1
     out=$(_guard_event PreToolUse "$input") || return 1
     assert_eq deny "$(jq -r .hookSpecificOutput.permissionDecision <<< "$out")" "repeat canary on relaunch" || return 1
+    _guard_event PostToolUse "$response" >/dev/null || return 1
+    assert_not_exists "$claim/fence.ready" "the check of the launch before opens nothing" || return 1
 )
 
 run_test test_fence_relaunch

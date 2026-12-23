@@ -4281,17 +4281,21 @@ test_fenced_send_and_gate() (
     assert_eq 0 "$rc" "the job's own window opens: $out" || return 1
     _started_fenced "$dir" "spawned window" || return 1
     assert_eq there "$(cat "$TEST_TMPDIR/slot")" "the request folder as claude starts" || return 1
-    assert_eq "Spawned by studio. Your brief is .cs/brief.md: read it first. Then begin. Send results with: cs -msg studio -k result \"...\". cs answers each commit or result with a receipt. Acknowledge it with cs -request-ack <operation>; until then cs refuses the next request." \
-        "$(_argv | tail -n 1)" "the prompt says how to go on after a request" || return 1
+    assert_eq "Spawned by studio. Before anything else, run cs's fence check, as one Bash call: cs -fence-check $(cat "$dir/fence.launch"). Your brief is .cs/brief.md: read it first. Then begin. Send results with: cs -msg studio -k result \"...\". cs answers each commit or result with a receipt. Acknowledge it with cs -request-ack <operation>; until then cs refuses the next request." \
+        "$(_argv | tail -n 1)" "the prompt gives the fence check and says how to go on after a request" || return 1
     assert_eq "session: game" "$(sed -n 2p "$dir/taken")" "member is taker" || return 1
     assert_eq "launch: $token" "$(grep '^launch:' "$dir/taken")" "launch bound" || return 1
     assert_file_exists "$dir/snapshot" "snapshot before the start" || return 1
     assert_not_exists "$seed" "spent seed" || return 1
     # Its window closed, and the member is opened again by hand.
     rm -r "$TEST_TMPDIR/argv" "$game/.cs/local/job" || return 1
+    grep -v '^claude_session_color:' "$game/.cs/local/state" > "$TEST_TMPDIR/state" || return 1
+    { cat "$TEST_TMPDIR/state" && echo 'claude_session_color: red'; } > "$game/.cs/local/state" || return 1
     out=$("$CS_BIN" game <<< y 2>&1) || rc=$?
     assert_eq 0 "$rc" "the taker opens again: $out" || return 1
     _started_fenced "$dir" "reopened by hand" || return 1
+    assert_eq "Before anything else, run cs's fence check, as one Bash call: cs -fence-check $(cat "$dir/fence.launch"). Then wait for my next message." \
+        "$(_argv | tail -n 1)" "the reopened claude gets the fence check, not the color" || return 1
     assert_eq $'there\nthere' "$(cat "$TEST_TMPDIR/slot")" "the request folder as the reopened claude starts" || return 1
     # That resume fails, and the same open starts a second claude.
     cat > "$TEST_TMPDIR/claude" << STUB
@@ -4304,6 +4308,8 @@ STUB
     assert_eq 0 "$rc" "the second claude ends well: $out" || return 1
     assert_eq "$(printf '%s\n' --settings "$dir/fence.json" --name --settings "$dir/fence.json" --name)" \
         "$(grep -A 2 '^--settings' "$TEST_TMPDIR/argv-all" | grep -v '^--$')" "both starts carry the fence" || return 1
+    assert_eq 2 "$(grep -o 'cs -fence-check [0-9a-f]\{32\}' "$TEST_TMPDIR/argv-all" | sort -u | wc -l | tr -d ' ')" "each start has a check of its own" || return 1
+    assert_eq "cs -fence-check $(cat "$dir/fence.launch")" "$(grep -o 'cs -fence-check [0-9a-f]\{32\}' "$TEST_TMPDIR/argv-all" | tail -n 1)" "the second claude is given its own" || return 1
     # A roster written while the first claude ran would put other settings
     # beside the fence of the second, so the second does not start.
     cp "$TEST_TMPDIR/claude" "$TEST_TMPDIR/claude-plain" && mkdir -p "$game/.cs/local/group" || return 1
