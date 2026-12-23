@@ -464,7 +464,8 @@ _cs_lies_within() {  # path, ancestor
     done
 }
 
-# Until fenced dispatch exists, every route stops before staging work.
+# A fenced reservation among <records> stops the route before it stages work.
+# The job's own spawn and the open of its taker pass before they ask here.
 _claim_refuse_fenced() {  # member, records
     local row group job
     row=$(_claim_select "$2" fenced) || return 0
@@ -1671,7 +1672,7 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
             && _claim_record_head "$1" "$head" "$branch" || error "cannot initialize fenced history for $2/$3"
     fi
     stage=$(cs_mktemp_in "$dir" .cs-tmp.taken.XXXXXX) || error "cannot stage $dir/taken"
-    if ! printf 'route: %s\nsession: %s\nat: %s\ngeneration: %s\nlaunch: %s\nworker: disabled\n' \
+    if ! printf 'route: %s\nsession: %s\nat: %s\ngeneration: %s\nlaunch: %s\n' \
         "$4" "$member" "$(date +%s)" "$generation" "${7:-$generation}" > "$stage" \
         || ! ln -- "$stage" "$dir/taken"; then
         rm -f -- "$stage"
