@@ -22201,7 +22201,10 @@ _fence_settings_json() {
       [.permissions.deny[] | select(endswith("/"+$member+"/.cs/**)")|not)] as $cs |
       [($own | split("\n")[] | if . == $member+"/.claude" then $member+"/."+("claude"|spellings) else . end),
        ($root+"/."+("git"|spellings))] as $protected |
-      {sandbox:{enabled:true,failIfUnavailable:true,allowUnsandboxedCommands:false,
+      # In Code Mode the one tool of claude is REPL, which the guard denies.
+      # This value replaces the one a person set in the user settings.
+      {env:{CLAUDE_CODE_EXPERIMENTAL_CODE_MODE:"0"},
+       sandbox:{enabled:true,failIfUnavailable:true,allowUnsandboxedCommands:false,
         filesystem:{allowWrite:($allow|split("\n")),denyWrite:$paths}},
        permissions:{deny:([$paths[] | "Edit(/"+.+")"] + $cs + [$protected[] | "Edit(/"+.+"/**)"])},
        hooks:{PreToolUse:hook("";"pre"),PostToolUse:hook("Bash";"post"),PostToolUseFailure:hook("Bash";"failure"),Stop:hook("";"stop")}}' <<< "$metadata"
