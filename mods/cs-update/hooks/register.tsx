@@ -152,7 +152,7 @@ export function register(on: On, options: PluginOptions) {
     // the lead gate first, as session.start does, so a directory the
     // sessions root does not name gets no pane back.
     if (version === undefined) {
-      const cwd = await $.session.cwd()
+      const cwd = await sessionFolder($)
       if (!(await isLead($, cwd)) || !(await restoreMarker($, cwd))) return next(e)
     }
     const el = await $.ui.resolve(e)
@@ -169,7 +169,7 @@ export function register(on: On, options: PluginOptions) {
   // teammate (which inherits the exports) is refused as the launch pane
   // refuses it.
   on('command.run', { command: 'cs-update' }, async ($, e) => {
-    const cwd = await $.session.cwd()
+    const cwd = await sessionFolder($)
     if (!(await isLead($, cwd))) return { text: REPLIES.notLead }
     const pending = await $.env.get('CS_UPDATE_AVAILABLE')
     if (!pending) return { text: REPLIES.nothingPending }
@@ -371,6 +371,20 @@ function watchRun($: EngineInterface, cwd: string) {
   })
 }
 
+// KEEP IN SYNC with sessionFolder in mods/cs.
+// The session's folder. A shell command that holds `cd dir && ...` leaves the
+// conversation's cwd in dir, so the cwd alone does not say where the session
+// is. The launch exports the folder as CLAUDE_SESSION_DIR, and that is the
+// answer when this conversation is its lead. Every claude started under the
+// launch inherits the variable; none of them is the lead, so each keeps its
+// own cwd.
+async function sessionFolder($: EngineInterface): Promise<string> {
+  const cwd = await $.session.cwd()
+  const launched = await $.env.get('CLAUDE_SESSION_DIR')
+  if (!launched || launched === cwd) return cwd
+  return (await isLead($, launched)) ? launched : cwd
+}
+
 // Every write this mod makes into .cs/local asks this first: the sessions root
 // names the directory, and cs trusts its control files.
 async function mayWriteControlFiles($: EngineInterface, cwd: string): Promise<boolean> {
@@ -460,7 +474,7 @@ async function runUpdate($: EngineInterface) {
       phase = 'failed'; outcome = 'The launch did not say where cs is; run `cs -update` from a shell.'
       $.ui.invalidate('ui.render'); return
     }
-    const cwd = await $.session.cwd()
+    const cwd = await sessionFolder($)
     // An idle pane may be a reloaded module's, drawn before the module that
     // pressed the key wrote its outcome: the marker decides, not this state.
     // A failed pane is this module's own run, already over.

@@ -1429,7 +1429,7 @@ async function readStatusWidth($: EngineInterface): Promise<number | undefined> 
     return undefined
   }
   try {
-    return parseStatusWidth(await $.fs.read(`${await $.session.cwd()}/${STATUS_WIDTH}`), await $.session.id(), ownPid)
+    return parseStatusWidth(await $.fs.read(`${await sessionFolder($)}/${STATUS_WIDTH}`), await $.session.id(), ownPid)
   } catch {
     return undefined // no record: this status line is not cs's, or has not drawn yet
   }
@@ -1566,7 +1566,7 @@ async function refreshFeatures($: EngineInterface) {
 async function readFeatures($: EngineInterface): Promise<FeaturesWord | undefined> {
   const bin = await $.env.get("CS_BIN")
   if (!bin || !(await ownsRotation($))) return undefined
-  const base = await csSessionName($, await $.session.cwd())
+  const base = await csSessionName($, await sessionFolder($))
   // A feature (`base@task`) draws no word: /finish lands it from its base,
   // and asked from here cs reads the base conversation's own lock as `locked`.
   if (base === undefined || base.includes('@')) return undefined
@@ -1897,8 +1897,10 @@ async function refreshRail($: EngineInterface) {
 // session; a link a locked vault left dangling still names it, so $.fs.stat,
 // which answers such a link, asks rather than $.fs.exists, which follows it),
 // else CS_TRANSCRIPTS_DIR, else CLAUDE_CONFIG_DIR's projects/, else
-// ~/.claude/projects. Under that, the cwd as resolved with every character
-// outside [A-Za-z0-9] made `-`, then <session id>.jsonl. cs's own
+// ~/.claude/projects. Under that, the folder Claude Code started in (the
+// session's, under cs: the file stays there when a shell command moves the
+// cwd) as resolved with every character outside [A-Za-z0-9] made `-`, then
+// <session id>.jsonl. cs's own
 // _claude_project_dir (lib/02-shared.sh) reads a CLAUDE_CONFIG_DIR naming some
 // session's .cs/claude-config as inherited and looks in the shell's config dir
 // instead, because a launch decides there for the claude it is about to start,
@@ -1906,7 +1908,7 @@ async function refreshRail($: EngineInterface) {
 // the transcript, and Claude Code writes it under that process's own
 // CLAUDE_CONFIG_DIR, whatever the dir is named.
 async function transcriptPath($: EngineInterface): Promise<string> {
-  const cwd = await $.session.cwd()
+  const cwd = await sessionFolder($)
   const config = await $.env.get("CLAUDE_CONFIG_DIR")
   let base = (await $.env.get("CS_TRANSCRIPTS_DIR")) || `${config || `${await $.env.get("HOME")}/.claude`}/projects`
   const own = `${cwd}/.cs/claude-config`
@@ -1982,7 +1984,7 @@ async function contextMarks($: EngineInterface, cwd: string, id: string) {
 
 async function rotateDue($: EngineInterface, id: string): Promise<boolean> {
   if ((fileValue('CS_ROTATE_DISABLE') ?? await $.env.get("CS_ROTATE_DISABLE")) === '1') return false
-  const marks = await contextMarks($, await $.session.cwd(), id)
+  const marks = await contextMarks($, await sessionFolder($), id)
   if (marks) return marks.verdict === 'rotate' || marks.verdict === 'forced'
   const { percent } = (await $.session.usage()).context
   return percent !== undefined && percent >= DEFAULT_PERCENT
@@ -2001,7 +2003,7 @@ async function noteConversation($: EngineInterface, id: string): Promise<boolean
   bornForced = false
   birth = clearSeen ? id : undefined
   clearSeen = false
-  if (reapplyColor && (await isCsSession($, await $.session.cwd()))) {
+  if (reapplyColor && (await isCsSession($, await sessionFolder($)))) {
     const color = await sessionColor($)
     if (color !== undefined && Object.hasOwn(SESSION_PALETTE, color)) {
       $.command.run({ command: 'color', args: color }).catch(err => {
@@ -2025,7 +2027,7 @@ async function forceRotation($: EngineInterface, reason: string, missed: (record
   if ((fileValue('CS_ROTATE_DISABLE') ?? await $.env.get("CS_ROTATE_DISABLE")) === '1') return missed(CLEARS.disabled)
   if (!(await ownsRotation($))) return missed(CLEARS.notLead)
   const id = await $.session.id()
-  const cwd = await $.session.cwd()
+  const cwd = await sessionFolder($)
   const marks = await contextMarks($, cwd, id)
   const percent = marks ? undefined : (await $.session.usage()).context.percent
   await noteConversation($, id)
@@ -2124,7 +2126,7 @@ async function countZero($: EngineInterface) {
   const armed = waiting === undefined && (await handoffArmed($))
   const lead = armed && (await ownsRotation($))
   const told = lastRefusal
-  const vetted = lead && (await sessionVetted($, await $.session.cwd()))
+  const vetted = lead && (await sessionVetted($, await sessionFolder($)))
   if (left !== 0) return
   stopCountdown($)
   // Read after the reads: a redraw late by a tick can raise the band during
@@ -2238,7 +2240,7 @@ const APPEND_TO_SESSION_LOG = [
 async function appendToSessionLog($: EngineInterface, entry: string) {
   let failure: string | undefined
   try {
-    const cwd = await $.session.cwd()
+    const cwd = await sessionFolder($)
     if ((await $.fs.exists(`${cwd}/.cs/local/disabled`)) || !(await isCsSession($, cwd))) return
     const result = await $.process.run(['bash', '-c', APPEND_TO_SESSION_LOG, 'bash', cwd], { stdin: entry, timeoutMs: RECORD_TIMEOUT_MS })
     if (result.exitCode !== 0) failure = result.stderr.split('\n').filter(l => l.trim() !== '').slice(-1)[0] ?? LOGS.appendExited(result.exitCode)
@@ -2332,7 +2334,7 @@ async function handoffArmed($: EngineInterface): Promise<boolean> {
 // the way the hook's own does, and a marker that cannot be read (absent, or
 // behind a locked vault) arms nothing.
 async function armedHandoff($: EngineInterface): Promise<string | undefined> {
-  const cwd = await $.session.cwd()
+  const cwd = await sessionFolder($)
   for (const [marker, store] of [[PRIVATE_MARKER, PRIVATE_HANDOFFS], [MARKER, HANDOFFS]]) {
     let name: string
     try {
@@ -2449,7 +2451,7 @@ async function readFilterChat($: EngineInterface): Promise<boolean> {
   const machine = xdg?.startsWith('/') ? `${xdg}/cs/config` : home ? `${home}/.config/cs/config` : undefined
   let complaint: string | undefined
   let on: boolean | undefined
-  for (const path of [`${await $.session.cwd()}/.cs/local/config`, machine]) {
+  for (const path of [`${await sessionFolder($)}/.cs/local/config`, machine]) {
     if (path === undefined || on !== undefined) continue
     try {
       on = filterChatFlag(await $.fs.read(path))
@@ -2478,7 +2480,7 @@ async function pressFilterChat($: EngineInterface) {
   if (filterChatPressPending !== undefined) return filterChatPressPending
   const pending = (async () => {
     try {
-      const cwd = await $.session.cwd()
+      const cwd = await sessionFolder($)
       if (!(await sessionVetted($, cwd))) return
       const bin = await $.env.get("CS_BIN")
       const name = await csSessionName($, cwd)
@@ -2525,10 +2527,41 @@ async function boundChords($: EngineInterface): Promise<Record<string, string>> 
 
 async function readState($: EngineInterface): Promise<string | undefined> {
   try {
-    return await $.fs.read(`${await $.session.cwd()}/.cs/local/state`)
+    return await $.fs.read(`${await sessionFolder($)}/.cs/local/state`)
   } catch {
     return undefined // no state: not a session cs launched
   }
+}
+
+// KEEP IN SYNC with sessionFolder in mods/cs-update.
+// The session's folder. A shell command that holds `cd dir && ...` leaves the
+// conversation's cwd in dir, so the cwd alone does not say where the session
+// is. The launch exports the folder as CLAUDE_SESSION_DIR, as the hooks read
+// it first, and that is the answer when the sessions root names the folder
+// and its state names this conversation. Every claude started under the launch
+// inherits the variable (a `claude -p` the lead ran, a teammate, a claude
+// opened in another project): the state names none of them, as only the lead's
+// SessionStart binds it, so each keeps its own cwd and what the cwd makes it.
+async function sessionFolder($: EngineInterface): Promise<string> {
+  const cwd = await $.session.cwd()
+  const launched = await $.env.get("CLAUDE_SESSION_DIR")
+  if (!launched || launched === cwd) return cwd
+  if ((await isCsSession($, launched)) && (await stateNamesConversation($, launched))) return launched
+  return cwd
+}
+
+// Whether the state of the session in directory `dir` names this conversation
+// as the one cs launched. The value may be quoted and may carry trailing
+// spaces, as cs's own state readers allow.
+async function stateNamesConversation($: EngineInterface, dir: string): Promise<boolean> {
+  let state: string
+  try {
+    state = await $.fs.read(`${dir}/.cs/local/state`)
+  } catch {
+    return false // no state: not a session cs launched
+  }
+  const lead = state.match(/^claude_session_id: *"?([^"\s]+)"?[ \t]*$/m)?.[1]
+  return lead !== undefined && lead === (await $.session.id())
 }
 
 // KEEP IN SYNC with isCsSession and resolvedPath in mods/cs-update (the two
@@ -2592,17 +2625,12 @@ async function resolvedPath($: EngineInterface, path: string): Promise<string | 
 // .cs/local/state, which belongs to the one conversation cs launched: a
 // teammate claude in the same directory would arm the lead's marker under the
 // lead's identity. The checks run only once the band has a button to draw.
-// The value may be quoted and may carry trailing spaces, as cs's own state
-// readers allow.
 async function ownsRotation($: EngineInterface): Promise<boolean> {
-  const cwd = await $.session.cwd()
+  const cwd = await sessionFolder($)
   const local = `${cwd}/.cs/local`
   if (!(await $.fs.exists(local)) || (await $.fs.exists(`${local}/disabled`))) return false
   if (!(await isCsSession($, cwd))) return false
-  const state = await readState($)
-  if (state === undefined) return false
-  const lead = state.match(/^claude_session_id: *"?([^"\s]+)"?[ \t]*$/m)?.[1]
-  return lead !== undefined && lead === (await $.session.id())
+  return stateNamesConversation($, cwd)
 }
 
 // The features word's press: /finish as if typed, on the one feature ready,
@@ -2630,7 +2658,7 @@ async function rotate($: EngineInterface) {
 // and its chord is bound all along: that press runs nothing.
 async function pressRotate($: EngineInterface) {
   if (turnRunning()) return $.ui.toast(TOASTS.midTurn('/rotate'))
-  const cwd = await $.session.cwd()
+  const cwd = await sessionFolder($)
   if (!(await sessionVetted($, cwd))) return
   await $.fs.write(`${cwd}/${PRESSED}`, `${await $.session.id()}\n`)
   try {
@@ -2646,7 +2674,7 @@ async function pressRotate($: EngineInterface) {
 // would make a later typed /rotate read as pressed, so that is said, and the
 // caller goes on.
 async function clearPressed($: EngineInterface) {
-  const cwd = await $.session.cwd()
+  const cwd = await sessionFolder($)
   let marker: string
   try {
     marker = (await $.fs.read(`${cwd}/${PRESSED}`)).trim()
@@ -2673,13 +2701,13 @@ async function clearWrapped($: EngineInterface) {
   const marker = await readWrapped($)
   if (marker === '' || marker !== (await $.session.id())) return
   // A marker git tracks stays as git has it, like every control file then.
-  if (!(await sessionVetted($, await $.session.cwd()))) return
-  await $.fs.write(`${await $.session.cwd()}/${WRAPPED}`, '').catch(() => {})
+  if (!(await sessionVetted($, await sessionFolder($)))) return
+  await $.fs.write(`${await sessionFolder($)}/${WRAPPED}`, '').catch(() => {})
 }
 
 async function readWrapped($: EngineInterface): Promise<string> {
   try {
-    return (await $.fs.read(`${await $.session.cwd()}/${WRAPPED}`)).trim()
+    return (await $.fs.read(`${await sessionFolder($)}/${WRAPPED}`)).trim()
   } catch {
     return '' // no wrap has finished here
   }
@@ -2710,7 +2738,7 @@ async function askToWrap($: EngineInterface) {
 // vault), every other session in .cs/local. A file that cannot be read (absent,
 // or behind a locked vault) says nothing about the queue.
 async function queueRunning($: EngineInterface): Promise<boolean> {
-  const cwd = await $.session.cwd()
+  const cwd = await sessionFolder($)
   for (const dir of ['private', 'local']) {
     let state: string
     try {
@@ -2728,7 +2756,7 @@ async function queueRunning($: EngineInterface): Promise<boolean> {
 // in an encrypted session (where a locked vault lists nothing) and in
 // .cs/local otherwise.
 async function queueLength($: EngineInterface): Promise<number> {
-  const cwd = await $.session.cwd()
+  const cwd = await sessionFolder($)
   const dir = (await $.fs.exists(`${cwd}/.cs/private`)) ? 'private' : 'local'
   let entries: { kind: string }[]
   try {
@@ -2746,7 +2774,7 @@ async function queueLength($: EngineInterface): Promise<number> {
 // Should the engine call a locked vault's dangling link absent, .cs/local is
 // listed instead, where cs writes no mail beside that link: 0 again.
 async function unreadMail($: EngineInterface): Promise<number> {
-  const cwd = await $.session.cwd()
+  const cwd = await sessionFolder($)
   const dir = (await $.fs.exists(`${cwd}/.cs/private`)) ? 'private' : 'local'
   let entries: { name: string; kind: string }[]
   try {
@@ -2855,7 +2883,7 @@ async function pressClear($: EngineInterface) {
     recordClear($, CLEARS.stoppedByKey)
   }
   const press = ++pressCount
-  const vetted = await sessionVetted($, await $.session.cwd())
+  const vetted = await sessionVetted($, await sessionFolder($))
   if (press !== pressCount) return recordClear($, CLEARS.keyOvertaken)
   if (!vetted) {
     stopCountdown($)
@@ -2945,7 +2973,7 @@ export function finishToast(record: FinishRecord): string {
 // from another version) is said once and otherwise read as no record, since
 // the watch would only repeat the complaint every second.
 async function readFinish($: EngineInterface): Promise<FinishRecord | undefined> {
-  const cwd = await $.session.cwd()
+  const cwd = await sessionFolder($)
   for (const dir of ['private', 'local']) {
     let text: string
     try {
