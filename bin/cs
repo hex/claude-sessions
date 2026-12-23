@@ -21858,11 +21858,12 @@ _fence_tier() {  # session, file, tier, physical member, allowed roots[, coordin
              and .autoMemoryDirectory != ($alias+"/.cs/memory") then "autoMemoryDirectory"
           elif has("plansDirectory") and .plansDirectory != ".cs/plans" then "plansDirectory"
           elif has("sandbox") and (.sandbox|type)!="object" then "sandbox"
-          # A group coordinator (mode coordinator) accepts sandbox off in the
-          # user tier, as the true in its launch settings wins (A1(c)), and
-          # each excluded command a Bash deny rule can name (Q2(b)).
+          # Sandbox off is accepted in the user tier, as the true in the
+          # launch settings of a fenced job and of a group coordinator wins
+          # (A1(c)). A coordinator (mode coordinator) also accepts each
+          # excluded command a Bash deny rule can name (Q2(b)).
           elif ($s|has("enabled")) and $s.enabled != true
-            and ($mode != "coordinator" or $tier != "user" or $s.enabled != false) then "sandbox.enabled"
+            and ($tier != "user" or $s.enabled != false) then "sandbox.enabled"
           elif ($s|has("excludedCommands")) and ($mode != "coordinator" or
             ($s.excludedCommands | type != "array" or
               any(.[]; if type != "string" then true else . == "" or test("[()]") or test("[[:cntrl:]]") end)))
