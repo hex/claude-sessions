@@ -1548,10 +1548,11 @@ EOF
 # session's fenced take (_fence_launch_args), which refuses to start beside
 # either, as the gate does (_launch_fenced_taker), then the site's own
 # arguments, then the launch prompt when there is one, in claude's one
-# positional slot. Every site that starts claude builds its command line
-# here, so none can start a going run without its rails. A start of a going
-# run, fresh or a resume, whose launch prompt is none, or only the /color
-# re-apply, which runs no model turn, takes the run's prompt for its queue
+# positional slot. A claude with a fence always gets one, which has it run
+# the fence check first (_fence_prompt). Every site that starts claude builds
+# its command line here, so none can start a going run without its rails. A
+# start of a going run, fresh or a resume, whose launch prompt is none, or only
+# the /color re-apply, which runs no model turn, takes the run's prompt for its queue
 # (_unattended_start_prompt) in its place, so the run works on with nobody
 # there to type; the color is applied again at the first start once the
 # run has ended. Claude Code may switch a fresh start in bypassPermissions
@@ -1569,6 +1570,7 @@ _claude_launch_args() {  # session_name, launch_prompt, site arguments...
     _group_attach_args "$name"
     _fence_launch_args "$name" "${_CS_FENCED_REF:-}" || error "cannot prepare fenced settings for $name"
     _CS_CLAUDE_ARGS+=("$@")
+    [ -z "$_CS_FENCE_CHECK" ] || prompt=$(_fence_prompt "$prompt")
     case "$prompt" in
         ''|'/color '*)
             if _unattended_rails_on "$name" \

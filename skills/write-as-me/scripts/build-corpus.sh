@@ -127,10 +127,12 @@ while IFS= read -r f; do
            | . as $src
            | ["typed", "queued", "suggestion_accepted"] | index($src) | not) as $src_machine
         # cs hands claude a kick as its launch prompt, which Claude Code stamps
-        # "typed". Patterns mirror handoff_arg (lib/40-state.sh) and spawn_kick
-        # (lib/75-launch.sh); test_cs_launch_kicks_dropped pins both wordings.
+        # "typed". Patterns mirror handoff_arg (lib/40-state.sh), spawn_kick
+        # (lib/75-launch.sh) and _fence_prompt (lib/54-fence.sh);
+        # test_cs_launch_kicks_dropped pins their wordings.
         | ($src_machine
            or ($t | test("^Continue from the pending rotation handoff(: read \\.cs/handoffs/|\\.$)"))
+           or ($t | test("^Before anything else, run cs.s fence check, as one Bash call: cs -fence-check [0-9a-f]{32}\\."))
            or ($t | test("^Spawned by .* Send results with: cs -msg "))
            or ($t | test("^Your (brief is \\.cs/brief\\.md: read it first\\.|walk-away queue is armed with [0-9]+ task)"))) as $machine
         | (if ($t | length) == 0 then "not-typed"

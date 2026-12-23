@@ -72,6 +72,7 @@ main() {
         case "${1:-}" in
             -msg) case "$#:${2:-}" in 2:log|3:thread) ;; *) _request_cli "$@"; return ;; esac ;;
             -commit-paths|-recover|-request-status|-request-ack|-request-resume) _request_cli "$@"; return ;;
+            -fence-check) shift; _fence_check_run "$@"; return ;;
         esac
     fi
     if [ -n "${CS_GROUP_LAUNCH:-}" ] && ! _group_local_command "$@" && _group_request_sandboxed; then

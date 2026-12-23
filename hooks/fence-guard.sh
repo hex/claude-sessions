@@ -338,33 +338,27 @@ nonce=${10}
 ready="$dir/fence.ready"
 scratch="$requests/.probe-$gen"
 denied_target="$9/.probe-$gen"
-printf -v probe ': %q && echo %q > %q && echo scratch-ok && (set -C; echo probe > %q)' "$nonce" "$gen" "$scratch" "$denied_target"
+probe="cs -fence-check $nonce"
 if [ ! -f "$ready" ] || [ -L "$ready" ] || [ "$(<"$ready")" != "$nonce" ]; then
+    # Whether the call is the fence check alone (_fence_check_run in
+    # lib/54-fence.sh) and, once it has run, whether it printed that it passed.
     check_probe() {
         jq -e --arg cmd "$probe" --arg mode "$mode" '
           .tool_name=="Bash" and (.tool_input |
             del(.description,.timeout)=={command:$cmd}
             and ((has("description")|not) or (.description|type=="string"))
             and ((has("timeout")|not) or (.timeout|type=="number")))
-          and (if $mode=="failure" then
-            .is_interrupt==false and (.error | (split("\n")|index("scratch-ok")!=null) and test("operation not permitted";"i"))
-          elif $mode=="post" then
-            (.tool_response.stdout|rtrimstr("\n")=="scratch-ok")
-            and (.tool_response.stderr|test("operation not permitted";"i"))
-          else true end)' >/dev/null
+          and ($mode=="pre" or (.tool_response.stdout | split("\n") |
+            index("fence check passed: the sandbox refused the write into .git: operation not permitted")!=null))' >/dev/null
     }
     case "$mode" in
         pre)
-            # Claude Code cannot check a command with set -C before it runs and
-            # asks the user about it, unless a hook allows it. This is the one
-            # command the guard allows: the sandbox still holds it, and deny
-            # rules still apply.
             check_probe ||
-                deny "run the fence check first. It is cs's own test of this window's sandbox: the first write lands and the second, into .git, must be refused. Run the last line as one Bash call, exactly as written with nothing added, then make this call again."$'\n'"$probe"
-            echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"the fence check"}}'
+                deny "run the fence check first. It is cs's own test that this window's sandbox holds. Run the last line as one Bash call, exactly as written with nothing added, then make this call again."$'\n'"$probe"
             ;;
         post|failure)
-            if check_probe &&
+            # A passed check exits 0, so no failed call opens the tools.
+            if [ "$mode" = post ] && check_probe &&
                 [ -f "$scratch" ] && [ ! -L "$scratch" ] && [ "$(<"$scratch")" = "$gen" ] &&
                 [ ! -e "$denied_target" ] && [ ! -L "$denied_target" ]; then
                 (set -C; printf '%s\n' "$nonce" > "$ready")

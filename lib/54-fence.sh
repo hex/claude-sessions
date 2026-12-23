@@ -387,9 +387,12 @@ _fence_settings_json() {
     ) || return 1
     args="$(_sq "$session") $(_sq "$folder/.cs/local/job/requests") $(_sq "$dir/claim") $(_sq "$generation") $(_sq "$folder") $(_sq "$SESSIONS_ROOT") $(_sq "$7") $(_sq "$root/.git") $(_sq "$8")"
     local metadata
-    metadata=$(printf '%s\n' "$folder"; printf '%s\n' "$deny" | sed -n 's|/\.cs$||p') || return 1
-    # Keep canonical member bookkeeping writable. All other .cs spellings
-    # and other sessions use the coordinator's subtree rules.
+    metadata=$(printf '%s\n' "$deny" | sed -n 's|/\.cs$||p') || return 1
+    # Other sessions get the coordinator's rules for every spelling of .cs. The
+    # member gets none: Claude Code hands the sandbox the folder of each Edit
+    # deny rule, and the sandbox reads it without regard to case, so a rule for
+    # .CS would keep the worker's shell from its requests, memory and plans.
+    # The guard refuses the file tools those spellings of the member's .cs.
     metadata=$(_group_deny_json "$metadata") || return 1
     jq --arg member "$folder" --arg root "$root" --arg own "$(_fence_protected "$folder")" \
       --arg allow "$allow" --arg deny "$deny" --arg guard "$(_sq "$guard")" --arg args "$args" '
@@ -398,25 +401,30 @@ _fence_settings_json() {
         reduce (explode[] | [.] | implode) as $c ([""];
           [.[] + ($c, ($c|ascii_upcase))]) | .[];
       ($deny | split("\n") | unique) as $paths |
-      [.permissions.deny[] | select(endswith("/"+$member+"/.cs/**)")|not)] as $cs |
+      .permissions.deny as $cs |
       [($own | split("\n")[] | if . == $member+"/.claude" then $member+"/."+("claude"|spellings) else . end),
        ($root+"/."+("git"|spellings))] as $protected |
       # In Code Mode the one tool of claude is REPL, which the guard denies.
       # This value replaces the one a person set in the user settings.
       {env:{CLAUDE_CODE_EXPERIMENTAL_CODE_MODE:"0"},
-       sandbox:{enabled:true,failIfUnavailable:true,allowUnsandboxedCommands:false,
+       sandbox:{enabled:true,failIfUnavailable:true,allowUnsandboxedCommands:false,autoAllowBashIfSandboxed:true,
         filesystem:{allowWrite:($allow|split("\n")),denyWrite:$paths}},
        permissions:{deny:([$paths[] | "Edit(/"+.+")"] + $cs + [$protected[] | "Edit(/"+.+"/**)"])},
        hooks:{PreToolUse:hook("";"pre"),PostToolUse:hook("Bash";"post"),PostToolUseFailure:hook("Bash";"failure"),Stop:hook("";"stop")}}' <<< "$metadata"
 }
 
+# The fence check of the claude being started, as the command its prompt gives
+# it (_fence_prompt); empty for a start without a fence.
+_CS_FENCE_CHECK=""
+
 # Adds the fence of <session>'s live fenced take to _CS_CLAUDE_ARGS and
 # exports what the worker's hooks and commands read; nothing for a session
 # with none. It also makes the folder the worker's requests go in, where the
-# guard's first command writes: the fence grants that folder, not the .cs/local
+# fence check writes: the fence grants that folder, not the .cs/local
 # above it, so no claude it holds can make it. rc 1, saying why, when a step
 # fails.
 _fence_launch_args() {  # session[, ref of the take]
+    _CS_FENCE_CHECK=""
     local folder root dir gen writes launch nonce
     local token="$SESSIONS_ROOT/.checkouts/.takers/$1" ref="" generation="" token_id=""
     local taken_ref="${2:-}" record kind group job member taker
@@ -450,7 +458,51 @@ _fence_launch_args() {  # session[, ref of the take]
     # that became either while an earlier claude of the same open ran.
     [ "${#_CS_CLAUDE_ARGS[@]}" = 0 ] || { echo "cannot start with the fence of $dir/claim beside ${_CS_CLAUDE_ARGS[*]}" >&2; return 1; }
     _CS_CLAUDE_ARGS+=(--settings "$dir/fence.json")
+    _CS_FENCE_CHECK="cs -fence-check $nonce"
     export CS_FENCE_TOP="$root" CS_FENCE_WRITES="$writes" CS_FENCE_CLAIM="$dir/claim" CS_FENCE_GENERATION="$gen"
+}
+
+# The launch prompt of a claude with a fence: <prompt>, with the fence check
+# before its work. claude runs a command its own prompt gives it, and is wary
+# of one that only the guard's refusal names. The check takes the place of
+# the /color re-apply, which runs no model turn. Any other slash command goes
+# as it is, since text before it would make it plain words.
+_fence_prompt() {  # prompt
+    local check="Before anything else, run cs's fence check, as one Bash call: $_CS_FENCE_CHECK."
+    case "$1" in
+        ''|'/color '*) printf '%s\n' "$check Then wait for my next message." ;;
+        /*) printf '%s\n' "$1" ;;
+        "Spawned by "*". "*) printf '%s\n' "${1%%. *}. $check ${1#*. }" ;;
+        *) printf '%s\n' "$check $1" ;;
+    esac
+}
+
+# cs -fence-check <launch nonce>, the one command the guard lets a fenced
+# claude run before its other tools: two writes that show whether the sandbox
+# holds. The first, in the folder of the worker's requests, has to land. The
+# second, in the checkout's .git, has to be refused with EPERM, the sandbox's
+# answer. The guard opens the tools on the line printed for that end alone
+# (hooks/fence-guard.sh). A file that lands in .git stays, for the guard to
+# find.
+_fence_check_run() {  # launch nonce
+    local why
+    if [ "$#" != 1 ] || [ "$(cat "${CS_FENCE_CLAIM%/*}/fence.launch" 2>/dev/null)" != "$1" ]; then
+        why="$* is not the code of this window's fence check"
+    elif why=$(perl -MErrno=EPERM -MFcntl -e '
+        my ($scratch, $target, $generation) = @ARGV;
+        my ($first, $second);
+        open($first, ">", $scratch) && print({$first} "$generation\n") && close($first)
+            or die "cannot write $scratch: $!\n";
+        sysopen($second, $target, O_WRONLY | O_CREAT | O_EXCL)
+            and die "the sandbox let the write of $target through\n";
+        $! == EPERM or die "the write of $target ended with: $!\n";
+    ' -- "$CLAUDE_SESSION_DIR/.cs/local/job/requests/.probe-$CS_FENCE_GENERATION" \
+        "$CS_FENCE_TOP/.git/.probe-$CS_FENCE_GENERATION" "$CS_FENCE_GENERATION" 2>&1); then
+        echo "fence check passed: the sandbox refused the write into .git: operation not permitted"
+        return 0
+    fi
+    echo "fence check failed: $why" >&2
+    return 1
 }
 
 # Separate writable index scratch from proof inputs and Git temporary files.
