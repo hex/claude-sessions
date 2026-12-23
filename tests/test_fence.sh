@@ -178,7 +178,7 @@ _check_fence_settings() {
       and (.sandbox.filesystem.denyWrite as $d |
         ([$g,$m+"/.cs/local/pre-open",$m+"/.cs/claude-config",$m+"/.claude",$m+"/.cs/session.lock"] - $d == [])
         and ((.permissions.deny | sort) == ([
-          ($d[], ($trees | split("\n")[] | .+"/**")) as $p |
+          (($d[] | select(contains("[") | not)), ($trees | split("\n")[] | .+"/**")) as $p |
           "Edit(/"+$p+")"] | sort)))
       and (.hooks.PreToolUse[0].matcher=="")
       and ([.hooks[][] | .hooks[].command | contains($c)] | all)' "$claim/fence.json" >/dev/null ||
