@@ -1070,7 +1070,7 @@ EOF
     # receipts (receipt_text in hooks/fence-guard.sh) answer: its first prompt
     # says in the same words what comes between one and the next.
     if [ -n "$spawn_kick" ] && [ -n "$_CS_FENCED_REF" ]; then
-        spawn_kick="$spawn_kick cs answers each commit or result with a receipt. Acknowledge it with cs -request-ack <operation>; until then cs refuses the next request."
+        spawn_kick="${spawn_kick%.}. cs answers each commit or result with a receipt. Acknowledge it with cs -request-ack <operation>; until then cs refuses the next request."
     fi
 
     # Arming the ritual is an explicit action the user took seconds ago, so it

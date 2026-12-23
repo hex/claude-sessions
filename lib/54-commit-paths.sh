@@ -1219,7 +1219,7 @@ _commit_paths_from_job() {  # group/id, [accept head]
                 && _commit_paths_top=$(sed -n 's/^path: //p' "$op/claim") \
                 && _claim_fenced_repo "${_commit_paths_claim_ref%%/*}" "$_commit_paths_top" "$_JOB_MEMBER" \
                 || error "cannot identify the unresolved checkout for $1; nothing committed"
-            if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$(_session_entry_name "$CLAUDE_SESSION_NAME" || :)" != "$_JOB_MEMBER" ]; then
+            if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$(_session_recorded_name "$CLAUDE_SESSION_NAME")" != "$_JOB_MEMBER" ]; then
                 error "job $1 was taken by session $_JOB_MEMBER, not $CLAUDE_SESSION_NAME; nothing committed"
             fi
             return 0
@@ -1253,7 +1253,7 @@ _commit_paths_from_job() {  # group/id, [accept head]
         _claim_has "$_commit_paths_history" "$line" || error "job $1 has no $line in $_commit_paths_history yet; nothing committed"
     done
     taker=$(_claim_taken_field "$dir" session)
-    if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$(_session_entry_name "$CLAUDE_SESSION_NAME" || :)" != "$taker" ]; then
+    if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$(_session_recorded_name "$CLAUDE_SESSION_NAME")" != "$taker" ]; then
         error "job $1 was taken by session ${taker:-?}, not $CLAUDE_SESSION_NAME; nothing committed"
     fi
     _job_record "$SESSIONS_ROOT/$group" "$id" || error "group $group has no job $id; nothing committed"

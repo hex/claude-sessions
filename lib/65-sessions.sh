@@ -161,6 +161,13 @@ _session_entry_name() {  # name
     printf '%s' "$real" | env LC_ALL=C sort | sed -n 1p
 }
 
+# The name a claim or a job records for the session <name>: its folder's one
+# name (_session_entry_name), or, for a folder only links reach, as a member
+# cs -adopt made has, the link's own entry as the root lists it.
+_session_recorded_name() {  # name
+    _session_entry_name "$1" || _on_disk_session_name "$1"
+}
+
 # Why the session <name> cannot be a group: only links lead to its folder
 # (_session_entry_name rc 1), so it has no one name a claim could record.
 # One line, naming the folder.

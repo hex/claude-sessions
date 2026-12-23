@@ -21,6 +21,7 @@ All notable changes to cs are documented here. Release notes are also available 
 - `cs -rm <group>` refuses while a closed job of the group still holds a checkout, and names the job. Before, the removal dropped the claim even when the member's claude could still write. `--force` releases such a claim first, and stops when the member still runs. The picker's delete refuses the same case.
 - The picker no longer renames a group or a member while a job holds the member's checkout. It names the job to close.
 - `cs -rm` and the picker's delete no longer remove a session whose folder holds the folder of a job's member or group while the job holds the member's checkout or runs unattended, `--force` or not. They name the job to close.
+- A member adopted with `cs -adopt` can commit for its job with `cs -commit-paths --job`. cs refused each commit with `was taken by session <member>, not <member>`.
 
 ## 2026.12.3
 
