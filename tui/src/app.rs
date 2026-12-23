@@ -4483,6 +4483,65 @@ mod tests {
         std::fs::remove_dir_all(&tmp).ok();
     }
 
+    // A claim names its group and its member by session name: a claim whose
+    // group is no session holds nothing, while its worker may still write, and
+    // a member under another name can neither reopen its job nor see it closed.
+    // So neither is renamed while a live claim names it, or while cs cannot
+    // read a claim. A stale claim, whose job folder is gone, holds nothing.
+    #[cfg(unix)]
+    #[test]
+    fn rename_refuses_the_group_and_the_member_a_claim_names() {
+        use crate::session::test_root;
+        let _env = CS_BIN_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (tmp, root, home) = rename_fixture("claimed", false);
+        let job = root.join("studio/.cs/local/jobs/paint");
+        std::fs::create_dir_all(&job).unwrap();
+        let claim = root.join(".checkouts/1-1/fenced/studio@paint");
+        std::fs::create_dir_all(&claim).unwrap();
+        std::fs::write(claim.join("claim"), "group: studio\njob: paint\nmember: proj\npath: /proj\n").unwrap();
+        let _guard = test_root::scoped(root.clone());
+        let _home = test_home::scoped(home.clone());
+        std::env::set_var("CS_BIN", tmp.join("cs-stub"));
+        let rename = |name: &str| {
+            let mut app = app_on(&root, name);
+            app.handle_key(KeyEvent::from(KeyCode::Char('r')));
+            app.rename_input.set("calm");
+            app.handle_key(KeyEvent::from(KeyCode::Enter));
+            app.status_message.as_ref().map(|m| (m.text.clone(), m.level))
+        };
+
+        for name in ["studio", "proj"] {
+            assert_eq!(
+                rename(name),
+                Some((
+                    format!("Can't rename {name}: job studio/paint holds proj's checkout; close it with /job close paint in studio first"),
+                    StatusLevel::Error
+                ))
+            );
+            assert!(root.join(name).is_dir() && !root.join("calm").exists(), "{name} stays");
+        }
+
+        std::fs::write(claim.join("claim"), "group: studio\njob: paint\nmember: proj\n").unwrap();
+        for name in ["studio", "proj"] {
+            assert_eq!(
+                rename(name),
+                Some((
+                    format!("Can't rename {name}: cs cannot read the claims ({}), so it cannot tell whether a job holds a checkout", claim.display()),
+                    StatusLevel::Error
+                ))
+            );
+            assert!(root.join(name).is_dir() && !root.join("calm").exists(), "{name} stays over a claim cs cannot read");
+        }
+        assert!(!tmp.join("argv").exists(), "cs-secrets is never asked to move anything");
+
+        std::fs::write(claim.join("claim"), "group: studio\njob: paint\nmember: proj\npath: /proj\n").unwrap();
+        std::fs::remove_dir_all(&job).unwrap();
+        assert_eq!(rename("studio"), Some(("Renamed to: calm".to_string(), StatusLevel::Success)));
+        std::env::remove_var("CS_BIN");
+        assert!(root.join("calm").is_dir() && !root.join("studio").exists());
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
     // A session that opens while the rename modal is up is refused too, as
     // delete refuses it: the picker holds its rescans while a modal is open,
     // so the row still reads dormant and only the lock file says otherwise.
