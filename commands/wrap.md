@@ -46,6 +46,6 @@ Output a brief report with the five labeled items below. No long prose; the summ
 2. **Snags:** one line per task the sweep's snags pass filed, its fix and the moment behind it, or `nothing to fix` when the session listed no struggle.
 3. **Summary:** confirm `.cs/summary.md` was created.
 4. **Narrative:** the line `cs -narrative rotate` printed.
-5. **Tasks:** the line `cs -archive-tasks run` printed, or why the archive was skipped (the session answered no, nothing to archive, or the `Error:` line).
+5. **Tasks:** the line `cs -archive-tasks run` printed (in a group session on a Mac, its receipt's `output`), or why the archive was skipped (the session answered no, nothing to archive, or the `Error:` line).
 
 That's it. Don't recap the conversation; the summary file does that already.

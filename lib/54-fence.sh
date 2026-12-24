@@ -355,12 +355,14 @@ _fence_resolve_grants() {
 
 # The paths of session folder <folder> a sandboxed claude must not write,
 # one per line: what cs reads at the folder's next open (pre-open, the
-# claude config folder, .claude and its settings) and the session lock.
+# claude config folder, .claude and its settings), the session lock, and
+# .cs/private: cs and its hooks take a folder of that name for an encrypted
+# session's vault and read the handoff mark, the queue and the mail there.
 # Both launches that sandbox a claude deny each, a fenced worker for its own
 # folder (_fence_settings_json) and a group's coordinator for the group's,
 # so a name added here lands in both.
 _fence_protected() {  # physical folder
-    printf '%s\n' "$1/.cs/local/pre-open" "$1/.cs/claude-config" "$1/.claude" "$1/.cs/session.lock"
+    printf '%s\n' "$1/.cs/local/pre-open" "$1/.cs/claude-config" "$1/.claude" "$1/.cs/session.lock" "$1/.cs/private"
 }
 
 _fence_settings_json() {

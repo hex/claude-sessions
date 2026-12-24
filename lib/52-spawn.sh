@@ -405,7 +405,7 @@ EOF
 # draft. The final dot preserves trailing newlines through command substitution.
 # Reject NUL because a shell variable cannot carry it.
 _spawn_approval() {  # brief, quoted arguments
-    local bytes digest records patterns kind item shown=""
+    local bytes digest records patterns kind item hidden shown=""
     bytes=$(perl -e '
         while (1) {
             my $n = read STDIN, my $chunk, 65536;
@@ -431,7 +431,17 @@ _spawn_approval() {  # brief, quoted arguments
 "
     done <<< "$patterns"
     if [ -n "$shown" ]; then
-        printf 'Outside the sandbox:\n%s' "$shown" | _scrub_controls >&2 || return 1
+        # The user approves what this list shows. A control character, a mark
+        # that turns the reading order or one with no width would show
+        # another command than the run starts.
+        hidden=$(printf '%s' "$shown" | perl -MEncode -0777 -ne '
+            my $text = eval { decode("UTF-8", $_, Encode::FB_CROAK) };
+            print "bytes that are not UTF-8" unless defined $text;
+            printf "U+%04X", ord $1 if defined $text && $text =~ /(?![\n\t])([\p{Cc}\p{Cf}\p{Zl}\p{Zp}])/;
+        ') || error "cs -spawn: cannot check the commands of the brief"
+        [ -z "$hidden" ] ||
+            error "cs -spawn: a command of the brief holds $hidden, which the list the user approves would not show; remove it"
+        printf 'Outside the sandbox:\n%s' "$shown" >&2
     else
         echo "This brief starts nothing outside the sandbox." >&2
     fi
@@ -603,7 +613,7 @@ $spawner${job:+$_tab$job}
 "
         [ -z "$brief" ] || _payload="$_payload$SPAWN_BRIEF_MARK
 "
-        { printf '%s' "$_payload" && { [ -z "$brief" ] || cat "$brief"; }; } > "$staged" \
+        { printf '%s' "$_payload" && { [ -z "$brief" ] || cat -- "$brief"; }; } > "$staged" \
             || { rm -f "$staged" 2>/dev/null || :; error "cs -spawn: cannot stage the seed in $sdir"; }
         if [ -n "$digest" ]; then
             # An unattended seed has no task lines. Its token, spawner and

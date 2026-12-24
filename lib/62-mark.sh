@@ -27,6 +27,8 @@ _mark_check() {  # kind, value
             esac || error "cs -mark handoff: '$(_cs_plain_name "$2" 160)' is not a plain file name"
             store=$(cs_handoff_dir "$CLAUDE_SESSION_META_DIR") ||
                 error "cs -mark handoff: .cs/private is locked; mount the session's vault, then retry"
+            [ ! -L "$store" ] ||
+                error "cs -mark handoff: .cs/${store#"$CLAUDE_SESSION_META_DIR"/} is a link; cs arms only a handoff in the session's own folder"
             [ -f "$store/$2" ] && [ ! -L "$store/$2" ] ||
                 error "cs -mark handoff: $2 is no file in .cs/${store#"$CLAUDE_SESSION_META_DIR"/}"
             _handoff_is_unconsumed "$store/$2" || error "cs -mark handoff: $2 is not an unconsumed handoff" ;;
