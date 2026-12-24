@@ -6364,7 +6364,7 @@ test_group_checkpoint_saves_from_the_sandbox() (
     _coordinator || return 1
     local out
     out=$("$CS_BIN" -checkpoint live 2>&1) || { echo "  FAIL: $out"; return 1; }
-    assert_eq 1 "$(ls "$CLAUDE_SESSION_META_DIR/checkpoints" | grep -c 'live')" "one checkpoint" || return 1
+    assert_eq 1 "$(find "$CLAUDE_SESSION_META_DIR/checkpoints" -mindepth 1 -maxdepth 1 -name '*live*' | grep -c .)" "one checkpoint" || return 1
     assert_not_exists "$slot" "no request" || return 1
 )
 run_test test_group_checkpoint_saves_from_the_sandbox
