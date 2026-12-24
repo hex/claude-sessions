@@ -23,6 +23,9 @@ All notable changes to cs are documented here. Release notes are also available 
 - The picker no longer renames a group or a member while a job holds the member's checkout. It names the job to close.
 - `cs -rm` and the picker's delete no longer remove a session whose folder holds the folder of a job's member or group while the job holds the member's checkout or runs unattended, `--force` or not. They name the job to close.
 - A member adopted with `cs -adopt` can commit for its job with `cs -commit-paths --job`. cs refused each commit with `was taken by session <member>, not <member>`.
+- `/rotate`, `/wrap`, `/feature`, `/unattended` and `/checkpoint` work in a macOS group session. The group's sandbox denies writes to its `.cs/local`, so cs takes the marks, the task archive and the spawn as requests, and the group's hook runs them after the command. You start an unattended run yourself: cs lists the commands of the brief that run outside the sandbox, then prints the line to type. That line holds the brief's digest, so cs refuses it when the brief has changed. `/session-history`, `/finish`, `/store-secret` and `cs -queue accept` still do not work there.
+- When a fenced job cannot start because cs cannot make the folder for the worker's requests, the error names that folder on every system.
+- A plain session opened in a tmux window that a group's claude started no longer inherits the group's `CS_GROUP_LAUNCH`.
 
 ## 2026.12.3
 
