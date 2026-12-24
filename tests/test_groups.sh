@@ -363,6 +363,42 @@ test_a_mac_group_starts_under_its_launch_settings() (
         "$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$settings")" "the next start rewrites the hooks with the next nonce" || return 1
 )
 
+# The user types /group's add and remove beside a group's claude that runs,
+# with its nonce in the environment and no sandbox around the command. Each
+# changes the roster and says it counts from the next start: both launch
+# files stay byte for byte, and the next start attaches and denies what the
+# roster then names (design 3.5, T12).
+test_a_roster_change_waits_for_the_groups_next_start() (
+    local R="$CS_SESSIONS_ROOT" launch out
+    _on_a_mac || return 1
+    _studio_with_game || return 1
+    create_test_session game2 > /dev/null || return 1
+    launch="$R/.groups/launch/studio"
+    out=$("$CS_BIN" studio < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    cp "$launch/settings.json" "$launch/launch" "$TEST_TMPDIR/" || return 1
+
+    out=$(CS_GROUP_LAUNCH=$(cat "$launch/launch") _in_group studio add game2 --consent yes 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "studio: added game2 (consent to be spawned with a job: yes). It is attached at studio's next start." "$out" "add says when it counts" || return 1
+    assert_eq "$(printf 'game\ngame2')" "$(cat "$R/studio/.cs/local/group/members")" "the roster names game2 at once" || return 1
+    cmp "$TEST_TMPDIR/settings.json" "$launch/settings.json" || return 1
+    cmp "$TEST_TMPDIR/launch" "$launch/launch" || return 1
+
+    out=$("$CS_BIN" studio <<< n 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "$(printf '%s\n' "--add-dir=$R/game" "--add-dir=$R/game2" --settings "$launch/settings.json")" "$(_argv | sed -n 1,4p)" \
+        "the next start attaches game2" || return 1
+    assert_eq "[\"$R/game/.cs\",\"$R/game2/.cs\"]" "$(jq -c --arg R "$R/game" '[.sandbox.filesystem.denyWrite[] | select(startswith($R) and endswith("/.cs"))]' "$launch/settings.json")" \
+        "and its sandbox closes game2's records" || return 1
+    cp "$launch/settings.json" "$launch/launch" "$TEST_TMPDIR/" || return 1
+
+    out=$(CS_GROUP_LAUNCH=$(cat "$launch/launch") _in_group studio rm game2 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "studio: removed game2. A claude of studio that runs keeps its folder until its next start." "$out" "rm says when it counts" || return 1
+    cmp "$TEST_TMPDIR/settings.json" "$launch/settings.json" || return 1
+    cmp "$TEST_TMPDIR/launch" "$launch/launch" || return 1
+    out=$("$CS_BIN" studio <<< n 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "$(printf '%s\n' "--add-dir=$R/game" --settings "$launch/settings.json")" "$(_argv | sed -n 1,3p)" \
+        "the start after it attaches game alone" || return 1
+)
+
 # A group at the top of a checkout whose members are folders in it (Q6(a))
 # shares its .git with them, so its launch settings deny that .git once.
 test_a_mac_root_group_denies_its_own_git_once() (
@@ -4012,6 +4048,7 @@ run_test test_group_list_gives_each_members_live_state
 run_test test_group_list_finds_a_members_record_under_its_claude_name
 run_test test_a_member_left_out_is_named_once_when_the_resume_fails
 run_test test_a_mac_group_starts_under_its_launch_settings
+run_test test_a_roster_change_waits_for_the_groups_next_start
 run_test test_a_mac_root_group_denies_its_own_git_once
 
 # A member whose .git is a file naming its git folder elsewhere, a linked
