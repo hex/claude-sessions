@@ -486,6 +486,10 @@ launch_claude_code() {
     # round 2, audit H2).
     local _spawn_token="${CS_SPAWN_TOKEN:-}"
     unset CS_SPAWN_TOKEN
+    # A tmux window can carry the environment of the group whose claude
+    # started the server. Only _group_launch_args names a group's launch, so
+    # scripts can read the name as "this claude's shell is sandboxed".
+    unset CS_GROUP_LAUNCH
 
     # claude remote-control builds no claude command line, so a group's
     # members (_group_attach_args) would not be attached.
