@@ -401,22 +401,56 @@ $FEATURE_BRIEF_SECTIONS
 EOF
 }
 
-run_spawn() {
-    local name="" brief="" unattended="" job=""
-    if [ -n "${_GROUP_SUBMIT:-}" ]; then
-        local arg quoted
-        for arg in "$@"; do
-            if [ "$arg" = --unattended ]; then
-                printf -v quoted ' %q' "$@"
-                _request_error "$_GROUP_NAME" "an unattended spawn needs your approval; type: !cs -spawn$quoted"
-                return 1
-            fi
-        done
+# Keep the preview and digest together even if another writer replaces the
+# draft. The final dot preserves trailing newlines through command substitution.
+# Reject NUL because a shell variable cannot carry it.
+_spawn_approval() {  # brief, quoted arguments
+    local bytes digest records patterns kind item shown=""
+    bytes=$(perl -e '
+        while (1) {
+            my $n = read STDIN, my $chunk, 65536;
+            exit 1 unless defined $n;
+            last unless $n;
+            exit 1 if index($chunk, "\0") >= 0;
+            print $chunk or exit 1;
+        }
+        print ".";
+    ' < "$1") || error "cs -spawn: cannot read $1 as a text brief"
+    bytes=${bytes%.}
+    digest=$(printf '%s' "$bytes" | _cs_sha256_file) || error "cs -spawn: cannot compute the brief digest"
+    records=$(printf '%s' "$bytes" | cs_brief_done_items /dev/stdin 1800) || error "cs -spawn: cannot read ## Done when"
+    patterns=$(printf '%s' "$bytes" | cs_brief_items /dev/stdin "Allowed commands") || error "cs -spawn: cannot read ## Allowed commands"
+    while IFS=$'\037' read -r kind _ item; do
+        [ "$kind" = command ] || continue
+        shown="${shown}Done when: $item
+"
+    done <<< "$records"
+    while IFS= read -r item; do
+        [ -n "$item" ] && _unattended_admits_wh "$item" || continue
+        shown="${shown}Allowed commands: $item
+"
+    done <<< "$patterns"
+    if [ -n "$shown" ]; then
+        printf 'Outside the sandbox:\n%s' "$shown" | _scrub_controls >&2 || return 1
+    else
+        echo "This brief starts nothing outside the sandbox." >&2
     fi
+    _request_error "$_GROUP_NAME" "an unattended spawn needs your approval; type: !cs -spawn$2 --brief-digest $digest"
+}
+
+run_spawn() {
+    local name="" brief="" unattended="" job="" quoted="" digest=""
     local usage='Usage: cs -spawn <name> [--brief <file> [--unattended]] [--task "..."] ...'
     local tasks
     tasks=()
     while [ $# -gt 0 ]; do
+        if [ -n "${_GROUP_SUBMIT:-}" ]; then
+            case "$1" in
+                --brief-digest) ;;
+                --brief|--task|--job) printf -v quoted '%s %q %q' "$quoted" "$1" "${2:-}" ;;
+                *) printf -v quoted '%s %q' "$quoted" "$1" ;;
+            esac
+        fi
         case "$1" in
             --task)
                 [ $# -ge 2 ] || error "--task needs a value"
@@ -437,6 +471,13 @@ run_spawn() {
                 [ -f "$1" ] && [ -r "$1" ] || error "cs -spawn --brief: cannot read $1"
                 [ -s "$1" ] || error "cs -spawn --brief: $1 is empty"
                 brief="$1";;
+            --brief-digest)
+                [ -n "${_GROUP_SUBMIT:-}" ] || error "Unknown option: $1. $usage"
+                [ "$#" -ge 2 ] || error "--brief-digest needs a value"
+                [ -z "$digest" ] || error "cs -spawn takes one --brief-digest"
+                shift
+                [[ "$1" =~ ^[0-9a-f]{64}$ ]] || error "--brief-digest needs 64 lowercase hexadecimal digits"
+                digest="$1";;
             --unattended) unattended=1;;
             --job)
                 [ $# -ge 2 ] || error "--job needs a job id"
@@ -451,6 +492,13 @@ run_spawn() {
         shift
     done
     [ -n "$name" ] || error "$usage"
+    if [ -n "$digest" ] && { [ -z "$unattended" ] || [ -z "$brief" ]; }; then
+        error "--brief-digest requires --unattended and --brief"
+    fi
+    if [ -n "${_GROUP_SUBMIT:-}" ] && [ -n "$unattended" ] && [ -z "$brief" ]; then
+        _request_error "$_GROUP_NAME" "an unattended spawn needs your approval; type: !cs -spawn$quoted"
+        return 1
+    fi
     if [ -n "${_GROUP_SUBMIT:-}" ] && [ -n "$job" ]; then
         _request_error "$_GROUP_NAME" "cs -spawn --job is job-send's own step; send the job with cs -group job-send $job"
         return 1
@@ -477,13 +525,16 @@ run_spawn() {
         validate_session_name "$name"
     fi
     name=$(_on_disk_session_name "$name")
-    if [ -n "${_GROUP_SUBMIT:-}" ]; then
-        _group_submit spawn "$brief" "$name" ${tasks[@]+"${tasks[@]}"}
-        return
-    fi
     if [ -n "$unattended" ]; then
         _require_unattended_brief "$brief" "$name"
+        if [ -n "${_GROUP_SUBMIT:-}" ]; then
+            _spawn_approval "$brief" "$quoted"
+            return 1
+        fi
         _unattended_spawn_precheck "$name"
+    elif [ -n "${_GROUP_SUBMIT:-}" ]; then
+        _group_submit spawn "$brief" "$name" ${tasks[@]+"${tasks[@]}"}
+        return
     fi
     # The spawner is whatever the environment says. It becomes the worker's
     # report-back address and goes into its kick prompt, so it must be a

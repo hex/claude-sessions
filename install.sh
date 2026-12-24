@@ -747,18 +747,22 @@ _cs_install_record() {
 # link to one, without reading it: a FIFO or a device can keep a read
 # waiting forever. Fails too when the file cannot be read or there is no
 # sha256sum or shasum to compute it.
-_cs_sha256_file() {  # file
+_cs_sha256_file() {  # file, or stdin with no arguments
     local out
-    [ -f "$1" ] || return 1
+    if [ "$#" -gt 0 ]; then
+        [ -f "$1" ] || return 1
+        _cs_sha256_file < "$1"
+        return
+    fi
     if command -v sha256sum >/dev/null 2>&1; then
-        out=$(sha256sum < "$1") || return 1
+        out=$(sha256sum) || return 1
     elif command -v shasum >/dev/null 2>&1; then
-        out=$(shasum -a 256 < "$1") || return 1
+        out=$(shasum -a 256) || return 1
     else
         return 1
     fi
     out="${out%% *}"
-    [ "${#out}" = 64 ] || return 1
+    [[ "$out" =~ ^[0-9a-f]{64}$ ]] || return 1
     printf '%s\n' "$out"
 }
 
@@ -1785,12 +1789,12 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "952e3b0fb92192c0b2c74d21616b1bf031a32e1ddaf407c2546059105fa77f16  bin/cs"
+    "7bec4dbad4ea46ffcc59114d6dcd5d85c2e2e560db862da602799944e85fd6eb  bin/cs"
     "bfc5430e763286af86640f384d3be60a3a9949fc74d5a01b6af89c0dd49c71a2  bin/cs-secrets"
     "84bfb03d8fbb623128b9c0094e59cf155f7c62ff7d91ea0032071bf539a1ec84  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "1fe7ecf0283f9be45603ad83f9a0156a5a40893806f77fe389e81d6c22193486  hooks/cs-shared.sh"
+    "4f1521de3276e7706e234cb2eb66869ad3a51a147dea2568c613b57a1798635e  hooks/cs-shared.sh"
     "d36ce0fea3a23b36b45ce388b94353f6c1cb8d37d00414714cac645be98e8733  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "335f11e1e5d002675b4506150b747edffbe71a8ab0c995de86d065e61c734b7b  hooks/memory-index-guard.sh"
@@ -1805,7 +1809,7 @@ CS_PAYLOAD_SHA256=(
     "96456fdef85868b4473ffd483a6ee97a4cede8bdda026d3f67ed431cdab635a3  hooks/unattended-check.sh"
     "7669fe8aa3bb74a9c2ae657c320647664afc61785c0dd3cfca60cf3059156740  hooks/session-start.sh"
     "618a900db9af05434ab3461c22082cda1238fb2f10ca00e642630050d193fcba  hooks/autosave-commits.sh"
-    "ce3ff07914355b0b0649bcff99808ab71ae63331fef6d167eacf0bd560d84477  hooks/stop-blocks.sh"
+    "e265b7219beddb6a7fd7d67f3a727043e64cd5ad6a51e6255c7ff45fa8cbfcdd  hooks/stop-blocks.sh"
     "33ba7025ea84d6fb0349e58bd2669b4da34247f1544b626bf33c4f30dd79cd73  hooks/stop-notices.sh"
     "5ca67d285943a589aed3e928b3b4fc9c1fec261bd0fa144d336ef6714fc6dfea  hooks/session-end.sh"
     "bf1cdbf270093f926a8cae23742f24d5b02b44322529cc33f22c7e99a0103bbd  hooks/subagent-context.sh"
