@@ -17,6 +17,7 @@ All notable changes to cs are documented here. Release notes are also available 
 - `cs -doctor` says `last loaded <time>` for the `cs` and `cs-update` mods, in place of `last ran`. The time is when Claude Code loaded the mod, not a sign that it still runs.
 
 ### Fixes
+- The `cs` mod keeps the lead's keys, the count on an armed handoff, its automatic `/clear` and its `Auto-clear:` lines after a shell command leaves the conversation's working directory in another folder, such as `cd dir && ...`. The mod now takes the session's folder from `CLAUDE_SESSION_DIR` when the session's state names its conversation, and `/cs-update` does the same. The filter chat key still leaves until the working directory is the session's folder again.
 - `tests/ci_wait.sh` retries a failed `gh run view` read up to four times, each wait twice the one before, so a network outage of a few minutes no longer ends a CI wait with exit 4. At the default 30-second interval it waits 7.5 minutes in all.
 - `cs -rm <group>` refuses while a closed job of the group still holds a checkout, and names the job. Before, the removal dropped the claim even when the member's claude could still write. `--force` releases such a claim first, and stops when the member still runs. The picker's delete refuses the same case.
 - The picker no longer renames a group or a member while a job holds the member's checkout. It names the job to close.

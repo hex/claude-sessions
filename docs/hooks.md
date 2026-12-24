@@ -1065,11 +1065,26 @@ for that conversation to prevent a loop. The rotate button stays available.
 A conversation met at launch, after a reload or through `/resume` can rotate
 even if it starts at the forced mark. A handoff you arm by hand still gets the countdown.
 
+The mod takes the session's folder from `CLAUDE_SESSION_DIR`, which the launch
+exports and the hooks read first, when the sessions root names that folder and its
+`.cs/local/state` names the mod's own conversation. Otherwise it takes the
+conversation's cwd. A shell command that holds `cd dir && ...` leaves the cwd in
+`dir`, so the lead keeps its keys, its count, its `/clear` and its log lines
+whatever folder its shell is in. A claude that only inherits the variable (a
+`claude -p` the lead ran, a claude opened in another project) is not the
+conversation the state names, as only the lead's SessionStart binds it, so the
+mod judges that claude by its own cwd. After a `/clear` the state names the
+conversation before it until SessionStart binds the one it opened, and the mod keeps
+the folder meanwhile. The mod reads the transcript for the prompt bars from the same
+folder, because a shell's `cd` does not move that file. The filter chat key draws only
+while the cwd is the session's folder, because `cs-filter-chat` reads its setting
+under the cwd.
+
 The button is for the lead conversation of a cs session only: past the threshold
-the mod also checks that the cwd has `.cs/local`, that `.cs/local/disabled` is
+the mod also checks that the session's folder has `.cs/local`, that `.cs/local/disabled` is
 absent, that the sessions root (`CS_SESSIONS_ROOT`, else `~/.claude-sessions`) has an
 entry, under the directory's own name or the `session_name` its state records, that
-resolves to the cwd, and that its own conversation id is the `claude_session_id` in
+resolves to the folder, and that its own conversation id is the `claude_session_id` in
 `.cs/local/state`. A teammate claude in the same directory, or a plain Claude
 conversation, gets no button, because the handoff the skill writes carries that
 id and arms the marker cs launched the lead with. A cloned repository that carries
@@ -1103,8 +1118,8 @@ even when the shell carried one. cs writes no settings file.
 
 When Claude Code loads the plugin, at process start or on a plugin reload but
 not on `/clear`, the mod writes `.cs/local/cs.heartbeat` (one UTC
-timestamp) when the cwd has `.cs/local`, the sessions root has an entry for it (as
-for the button), and `cs -vet-session` passes, and `cs -doctor` reports the mod by
+timestamp) when the session's folder, found as above, has `.cs/local`, the sessions
+root has an entry for it (as for the button), and `cs -vet-session` passes, and `cs -doctor` reports the mod by
 that file inside a session: `last loaded <stamp> in this session` as OK, or a WARN
 when the directory is there and no heartbeat is, naming the ways that happens
 (no cs launch since the install, function hooks withheld by
@@ -1122,8 +1137,8 @@ validate` lists, so a render reads each variable it needs by name: the
 rotation switch `CS_ROTATE_DISABLE`, the prompt
 bars' `CS_BAND_PROMPTS`, `CS_BAND_PROMPT` and `CS_BAND_BARS`, the inks'
 `CS_TERM_BG_RGB` and `CS_TERM_THEME`, the filter chat key's `CS_FILTER_CHAT`
-and `XDG_CONFIG_HOME`, and `CLAUDE_CONFIG_DIR`, `HOME` and `CS_SESSIONS_ROOT`
-to find `keybindings.json`, the settings files and the sessions root. For the
+and `XDG_CONFIG_HOME`, and `CLAUDE_CONFIG_DIR`, `HOME`, `CS_SESSIONS_ROOT` and `CLAUDE_SESSION_DIR`
+to find `keybindings.json`, the settings files, the sessions root and the session's folder. For the
 rotation switch, the prompt bars, the theme and the background, a value a settings
 file gives comes first unless the shell exports the key. The
 defaults and the twelve ink triplets (the eight session colours, and amber and
@@ -1224,7 +1239,9 @@ bash's `_md_strip_inline` does, and opens one pane titled `cs <version> is
 available`. A version that cached no span, or a span the cache lost, still
 opens the pane with a one-line fallback instead of a blank body.
 
-The pane is for the lead conversation of a cs session only. The sessions root
+The pane is for the lead conversation of a cs session only. The mod finds the
+session's folder as the `cs` mod does: `CLAUDE_SESSION_DIR` when this
+conversation is that folder's lead, else the conversation's cwd. The sessions root
 must name the directory, by its own name or by the `session_name` its state
 records, as the `cs` mod asks. The mod then checks `.cs/local/state`'s
 `claude_session_id` against its own conversation id, as the `cs` mod's button
@@ -1311,8 +1328,8 @@ the reloaded pane knows it. A run stopped before the mod's
 files leaves the mod at its previous version, and the record still names it, so
 running `cs -update` again finishes the install. When
 Claude Code loads the plugin, the mod writes `.cs/local/cs-update.heartbeat`
-(one UTC timestamp) when the cwd has `.cs/local`, the sessions root names the directory (as
-for the pane) and `cs -vet-session` passes, and `cs -doctor` reports the
+(one UTC timestamp) when the session's folder has `.cs/local`, the sessions root names it
+(as for the pane) and `cs -vet-session` passes, and `cs -doctor` reports the
 mod from that file through the same `_doctor_check_mod` check it runs for
 the `cs` mod: OK naming when it last loaded in this session, or a WARN naming the
 ways it has not (no cs launch since the install, function hooks withheld by
