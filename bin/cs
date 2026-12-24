@@ -14874,12 +14874,17 @@ _spawn_approval() {  # brief, quoted arguments
     done <<< "$patterns"
     if [ -n "$shown" ]; then
         # The user approves what this list shows. A control character, a mark
-        # that turns the reading order or one with no width would show
-        # another command than the run starts.
-        hidden=$(printf '%s' "$shown" | perl -MEncode -0777 -ne '
+        # that turns the reading order, one with no width or a blank that is
+        # no space would show another command than the run starts. A joiner or
+        # a variation selector stands only behind a character that is not
+        # ASCII, as Persian and emoji write it. -C0: PERL_UNICODE would hand
+        # this characters where it reads bytes.
+        hidden=$(printf '%s' "$shown" | perl -C0 -MEncode -0777 -ne '
             my $text = eval { decode("UTF-8", $_, Encode::FB_CROAK) };
             print "bytes that are not UTF-8" unless defined $text;
-            printf "U+%04X", ord $1 if defined $text && $text =~ /(?![\n\t])([\p{Cc}\p{Cf}\p{Zl}\p{Zp}])/;
+            printf "U+%04X", ord $1 if defined $text && $text =~ /
+                (?! [\n\t\x20] | (?<=[^\x00-\x7F]) [\x{200C}\x{200D}\x{FE00}-\x{FE0F}] )
+                ( [\p{Cc}\p{Cf}\p{Zs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\x{2800}] )/x;
         ') || error "cs -spawn: cannot check the commands of the brief"
         [ -z "$hidden" ] ||
             error "cs -spawn: a command of the brief holds $hidden, which the list the user approves would not show; remove it"
