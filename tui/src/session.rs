@@ -1642,6 +1642,9 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
     if let Some(refusal) = open_jobs_refusal(root, name, path)? {
         return Err(std::io::Error::other(refusal));
     }
+    if let Some(refusal) = unreleased_jobs_refusal(root, name, path)? {
+        return Err(std::io::Error::other(refusal));
+    }
     // Read the lock now, as `cs -rm`'s session_is_live does: the picker's row
     // was scanned earlier and the session may have opened since.
     if !grants.past_live_lock {
@@ -2015,17 +2018,33 @@ fn claim_entries(dir: &Path) -> Result<Vec<PathBuf>, PathBuf> {
     Ok(entries)
 }
 
-/// The first live claim under `<root>/.checkouts` whose member is the
-/// session at `path` (its sessions-root entry is the same folder), as
-/// `(group, job, claim folder)`; `Ok(None)` when none is. A stale claim,
-/// whose group is no session or whose job folder is gone, holds nothing.
-/// `Err` names what cs cannot read: `.checkouts` or a claim folder that is a
-/// link, no folder or one cs cannot list or search, a claim that is no
-/// regular file or cannot be read, a claim holding a NUL byte (its folder),
-/// or a broken claim that names no member or this one. Twin of
-/// `_claims_naming_member` in lib/54-checkouts.sh, through `_claim_folders`
-/// and `_claim_read`.
-fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, String, PathBuf)>, PathBuf> {
+/// The two sessions a claim names: the member whose checkout it holds, and
+/// the group whose job holds it.
+#[derive(Clone, Copy)]
+enum ClaimParty {
+    Member,
+    Group,
+}
+
+/// A live claim, as [`claims_naming`] lists it.
+struct LiveClaim {
+    group: String,
+    job: String,
+    member: String,
+    dir: PathBuf,
+}
+
+/// The live claims under `<root>/.checkouts` whose `party` is a session
+/// `names` accepts, given the sessions-root entry the claim names, in name
+/// order. A stale claim, whose group is no session or whose job folder is
+/// gone, holds nothing. `Err` names what cs cannot read: `.checkouts` or a
+/// claim folder that is a link, no folder or one cs cannot list or search, a
+/// claim that is no regular file or cannot be read, a claim holding a NUL
+/// byte (its folder), or a broken claim whose `party` is no name or one
+/// `names` accepts. Twin of `_claims_naming` in lib/54-checkouts.sh, through
+/// `_claim_folders` and `_claim_read`.
+fn claims_naming(root: &Path, party: ClaimParty, names: impl Fn(&Path) -> bool) -> Result<Vec<LiveClaim>, PathBuf> {
+    let mut found = Vec::new();
     let mut dirs = Vec::new();
     for dir in claim_entries(&root.join(".checkouts"))? {
         if !dir.file_name().and_then(|n| n.to_str()).is_some_and(checkout_key_ok) {
@@ -2073,8 +2092,12 @@ fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, Strin
             || first_field(&text, "path: ").is_empty()
             || !job_id_ok(job)
             || (fenced && dir.file_name().and_then(|n| n.to_str()) != Some(format!("{group}@{job}").as_str()));
+        let named = match party {
+            ClaimParty::Member => member,
+            ClaimParty::Group => group,
+        };
         if broken {
-            if !claim_field_ok(member) || same_file(&root.join(member), path) {
+            if !claim_field_ok(named) || names(&root.join(named)) {
                 return Err(dir);
             }
             continue;
@@ -2082,18 +2105,26 @@ fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, Strin
         if !is_session_dir(&root.join(group)) || !root.join(group).join(".cs/local/jobs").join(job).is_dir() {
             continue;
         }
-        if same_file(&root.join(member), path) {
-            return Ok(Some((group.to_owned(), job.to_owned(), dir)));
+        if names(&root.join(named)) {
+            found.push(LiveClaim { group: group.to_owned(), job: job.to_owned(), member: member.to_owned(), dir });
         }
     }
-    Ok(None)
+    Ok(found)
+}
+
+/// The first live claim whose member is the session at `path`, as
+/// `(group, job, claim folder)`, read as [`claims_naming`] reads them.
+fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, String, PathBuf)>, PathBuf> {
+    let first = claims_naming(root, ClaimParty::Member, |entry| same_file(entry, path))?.into_iter().next();
+    Ok(first.map(|claim| (claim.group, claim.job, claim.dir)))
 }
 
 /// The claims' mutex, `.checkouts/.mutex.lock` at the sessions root, held
 /// until dropped. `cs` takes it to place or release a claim and to remove a
 /// session (_claim_publish, _claim_release, _remove_hold_claims in lib/), so
-/// a claim never lands between a delete's claim check and the delete.
-struct ClaimsLock {
+/// a claim never lands between the claim check of a delete or a rename and the
+/// delete or rename itself.
+pub struct ClaimsLock {
     _file: fs::File,
 }
 
@@ -2154,11 +2185,57 @@ fn take_claims_lock(root: &Path, name: &str) -> Result<ClaimsLock, String> {
     }
 }
 
+/// Whether the session at `entry` is another than the one at `path`, with
+/// its folder inside that one's: the physical folder `entry` leads to, so an
+/// entry that links into it counts. False when `path` is a link, whose
+/// removal or rename takes no folder with it. Twin of `_cs_entry_inside` in
+/// lib/54-checkouts.sh.
+fn entry_inside(entry: &Path, path: &Path) -> bool {
+    !same_file(entry, path)
+        && !path.symlink_metadata().is_ok_and(|m| m.is_symlink())
+        && fs::canonicalize(entry).is_ok_and(|real| real.ancestors().any(|dir| same_file(dir, path)))
+}
+
+/// Whether renaming the sessions-root entry at `path` changes where the
+/// session at `entry` is: it is that session, or its folder lies inside the
+/// folder that moves. Renaming a link moves no folder.
+fn moves_with(entry: &Path, path: &Path) -> bool {
+    same_file(entry, path) || entry_inside(entry, path)
+}
+
+/// Holds the claims for a rename of session `name` at `path`, until dropped,
+/// or says why it cannot be renamed: a live claim names it, or a session
+/// whose folder lies inside it, as its job's group or member, or cs cannot
+/// read a claim. A claim names both by session name.
+/// One whose group is no session holds nothing, while its member's claude may
+/// still write under it, and a member under another name can neither reopen
+/// its job nor see it closed.
+pub fn hold_claims_for_rename(root: &Path, name: &str, path: &Path) -> Result<ClaimsLock, String> {
+    let lock = take_claims_lock(root, name)?;
+    for party in [ClaimParty::Group, ClaimParty::Member] {
+        let claims = claims_naming(root, party, |entry| moves_with(entry, path)).map_err(|what| {
+            format!(
+                "cs cannot read the claims ({}), so it cannot tell whether a job holds a checkout; repair that claim by hand, or delete it once no job uses it",
+                what.display()
+            )
+        })?;
+        if let Some(LiveClaim { group, job, member, .. }) = claims.first() {
+            return Err(format!("job {group}/{job} holds {member}'s checkout; close it with /job close {job} in {group} first"));
+        }
+    }
+    Ok(lock)
+}
+
 /// Why `cs -rm` refuses, whatever it is granted, to remove session `name` at
 /// `path`: a live claim names it as a job's member ([`claim_naming_member`]),
-/// or cs cannot read the claims. Twin of `_refuse_claimed_member` in
+/// or names one whose folder lies inside the folder that goes
+/// ([`entry_inside`]), as a job's member or group, or cs cannot read the
+/// claims. An open unattended job, which has no claim, refuses as a claim
+/// does. A job of `name` itself whose member lies inside does not refuse here: [`open_jobs_refusal`] and
+/// [`unreleased_jobs_refusal`] do. Twin of `_refuse_claimed_member` in
 /// lib/65-sessions.sh; the messages are its.
 fn claimed_member_refusal(root: &Path, name: &str, path: &Path) -> Option<String> {
+    let mut unattended_inside = None;
     // Unattended jobs have no checkout claim. Match the folder even
     // when the user selected another name for the same member.
     if let Ok(entries) = fs::read_dir(root) {
@@ -2174,27 +2251,74 @@ fn claimed_member_refusal(root: &Path, name: &str, path: &Path) -> Option<String
                 let Some(job) = dir.file_name().and_then(|n| n.to_str()) else { continue };
                 if !job_id_ok(job) || dir.join("outcome").is_file() { continue; }
                 let Ok(Some(member)) = job_member(&dir) else { continue };
-                if same_file(&root.join(member), path) && fs::read(dir.join("job"))
+                if !fs::read(dir.join("job"))
                     .is_ok_and(|data| data.split(|&b| b == b'\n').any(|line| line == b"route: unattended"))
                 {
+                    continue;
+                }
+                if same_file(&root.join(&member), path) {
                     return Some(format!(
                         "cs -rm: unattended job {group}/{job} is open for {name}; close it with /job close {job} in {group}, then remove {name}"
                     ));
                 }
+                if unattended_inside.is_some() || same_file(&owner, path) {
+                    continue;
+                }
+                let inside = if entry_inside(&root.join(&member), path) {
+                    member.as_str()
+                } else if entry_inside(&owner, path) {
+                    group
+                } else {
+                    continue;
+                };
+                unattended_inside = Some(format!(
+                    "cs -rm: unattended job {group}/{job} is open for {member}, and the folder of {inside} lies inside {name}; close it with /job close {job} in {group}, then remove {name}"
+                ));
             }
         }
     }
     match claim_naming_member(root, path) {
-        Ok(None) => None,
-        Ok(Some((group, job, dir))) => Some(format!(
-            "cs -rm: job {group}/{job} holds {name}'s checkout (claim {}); close it with /job close {job} in {group}, then remove {name}",
-            dir.display()
-        )),
-        Err(what) => Some(format!(
-            "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job holds {name}'s checkout; nothing was removed",
-            what.display()
-        )),
+        Ok(None) => {}
+        Ok(Some((group, job, dir))) => {
+            return Some(format!(
+                "cs -rm: job {group}/{job} holds {name}'s checkout (claim {}); close it with /job close {job} in {group}, then remove {name}",
+                dir.display()
+            ))
+        }
+        Err(what) => {
+            return Some(format!(
+                "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job holds {name}'s checkout; nothing was removed",
+                what.display()
+            ))
+        }
     }
+    // A link goes alone, so no claim but one on the entry itself, a claim cs
+    // cannot read included, keeps it.
+    if unattended_inside.is_some() || path.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
+        return unattended_inside;
+    }
+    for party in [ClaimParty::Member, ClaimParty::Group] {
+        let claims = match claims_naming(root, party, |entry| entry_inside(entry, path)) {
+            Ok(claims) => claims,
+            Err(what) => {
+                return Some(format!(
+                    "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job of a session inside {name} holds a checkout; nothing was removed",
+                    what.display()
+                ))
+            }
+        };
+        if let Some(LiveClaim { group, job, member, dir }) = claims.into_iter().find(|claim| !same_file(&root.join(&claim.group), path)) {
+            let inside = match party {
+                ClaimParty::Member => &member,
+                ClaimParty::Group => &group,
+            };
+            return Some(format!(
+                "cs -rm: job {group}/{job} holds {member}'s checkout (claim {}), and the folder of {inside} lies inside {name}; close it with /job close {job} in {group}, then remove {name}",
+                dir.display()
+            ));
+        }
+    }
+    None
 }
 
 /// The member of the job in `job_dir`, read from its record as
@@ -2267,26 +2391,7 @@ fn open_jobs_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Op
             }
         }
     }
-    if open.is_empty() && unread.is_none() {
-        return Ok(None);
-    }
-    let mut owners: Vec<String> = fs::read_dir(root)
-        .and_then(|listing| listing.map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned())).collect::<Result<Vec<_>, _>>())
-        .map_err(|e| {
-            std::io::Error::other(format!(
-                "could not list {} ({e}), so cannot tell whether removing {name} removes its group; refusing to remove it",
-                root.display()
-            ))
-        })?
-        .into_iter()
-        .filter(|entry| {
-            !entry.starts_with('.')
-                && root.join(entry).symlink_metadata().is_ok_and(|m| !m.file_type().is_symlink())
-                && same_file(&root.join(entry), path)
-        })
-        .collect();
-    owners.sort();
-    if owners.first().is_some_and(|owner| owner != name) {
+    if (open.is_empty() && unread.is_none()) || !group_goes_with(root, name, path)? {
         return Ok(None);
     }
     if let Some(record) = unread {
@@ -2305,6 +2410,82 @@ fn open_jobs_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Op
         "cs -rm: {name} has jobs with no outcome: {}; close each with /job close <id> in {name}, or remove it with cs -rm {name} --force, which closes each as abandoned",
         open.join(", ")
     )))
+}
+
+/// Whether removing the entry `name` at `path` takes the group that folder is
+/// with it: false when another entry of `root` is that folder and `name` is a
+/// link to it. Twin of `_group_removed_by` in lib/54-groups.sh. Errors when
+/// `root` cannot be listed, so an entry that keeps the group is never missed.
+fn group_goes_with(root: &Path, name: &str, path: &Path) -> std::io::Result<bool> {
+    let mut owners: Vec<String> = fs::read_dir(root)
+        .and_then(|listing| listing.map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned())).collect::<Result<Vec<_>, _>>())
+        .map_err(|e| {
+            std::io::Error::other(format!(
+                "could not list {} ({e}), so cannot tell whether removing {name} removes its group; refusing to remove it",
+                root.display()
+            ))
+        })?
+        .into_iter()
+        .filter(|entry| {
+            !entry.starts_with('.')
+                && root.join(entry).symlink_metadata().is_ok_and(|m| !m.file_type().is_symlink())
+                && same_file(&root.join(entry), path)
+        })
+        .collect();
+    owners.sort();
+    Ok(!owners.first().is_some_and(|owner| owner != name))
+}
+
+/// Why the picker refuses to remove session `name` at `path`, whatever it
+/// is granted: it is a group with jobs that a live claim still names, listed
+/// in the order of their ids. Once the group is no session, such a claim
+/// holds nothing, while its member's claude may still write under it.
+/// `cs -rm` refuses it too, and only its --force finishes their release; the
+/// picker offers no force. Claims cs cannot read refuse it as well, and so
+/// does such a job whose record it cannot. A link to a folder another entry
+/// of `root` is goes alone, and the group with that entry stays. Asked after
+/// [`open_jobs_refusal`], which names the jobs with no outcome. Twin of
+/// `_settle_group_held_jobs` and `_group_held_jobs` in lib/54-groups.sh.
+fn unreleased_jobs_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Option<String>> {
+    let jobs = path.join(".cs/local/jobs");
+    let Ok(listing) = fs::read_dir(&jobs) else { return Ok(None) };
+    if !listing.flatten().any(|entry| entry.path().is_dir()) {
+        return Ok(None);
+    }
+    let mut unread = None;
+    let held = claims_naming(root, ClaimParty::Group, |entry| same_file(entry, path)).map(|mut claims| {
+        claims.sort_by(|a, b| a.job.cmp(&b.job));
+        let mut held: Vec<String> = Vec::new();
+        for claim in claims {
+            let dir = jobs.join(&claim.job);
+            let job = format!("{}/{} ({})", claim.group, claim.job, claim.member);
+            if unread.is_none() && !matches!(job_member(&dir), Ok(Some(_))) {
+                unread = Some((job.clone(), dir));
+            }
+            held.push(job);
+        }
+        held.dedup();
+        held
+    });
+    if held.as_ref().is_ok_and(|held| held.is_empty()) || !group_goes_with(root, name, path)? {
+        return Ok(None);
+    }
+    if let Some((job, dir)) = unread {
+        return Ok(Some(format!(
+            "cs -rm: job {job} still holds a checkout, and cs cannot read its record {0}/job; nothing was removed; repair that record and close the job, or remove {0} by hand once no claude works for it",
+            dir.display()
+        )));
+    }
+    Ok(Some(match held {
+        Ok(held) => format!(
+            "cs -rm: {name} has jobs that still hold a checkout: {}; end each member's session, then close each again with /job close <id> in {name}, or remove it with cs -rm {name} --force, which closes each again",
+            held.join(", ")
+        ),
+        Err(what) => format!(
+            "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job of {name} still holds a checkout; nothing was removed; repair that claim by hand, or delete it once no job uses it, then remove {name}",
+            what.display()
+        ),
+    }))
 }
 
 /// What `cs -spawn` stages under `$SESSIONS_ROOT/.spawn/` for a session name,
@@ -4073,7 +4254,7 @@ mod tests {
     }
 
     // `cs -rm` refuses a member that a live claim names, whatever it is
-    // granted (_claims_naming_member, lib/54-checkouts.sh), so the picker's
+    // granted (_claims_naming, lib/54-checkouts.sh), so the picker's
     // removal does too, in its words; a stale claim, whose job folder is
     // gone, holds nothing.
     #[test]
@@ -4107,6 +4288,93 @@ mod tests {
         fs::remove_dir_all(&job).unwrap();
         remove_session_path(&root, "game", &game, every).unwrap();
         assert!(!game.exists(), "a stale claim holds nothing, and the member goes");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // The picker deletes a session's whole folder, so, as `cs -rm`, it keeps
+    // one that holds the folder of a member or a group a live claim or an open
+    // unattended job names, whatever it is granted. A link to that folder goes alone, and so does a session whose
+    // name is only the start of the folder's. A group that holds its own
+    // member is kept for its open job, as any group is.
+    #[test]
+    fn remove_session_path_keeps_a_folder_that_holds_a_claimed_session() {
+        let root = std::env::temp_dir().join(format!("cs-rm-claimed-inside-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for name in ["project", "pro", "studio"] {
+            fs::create_dir_all(root.join(name).join(".cs/local")).unwrap();
+        }
+        let nest = |name: &str, outer: &str| {
+            fs::create_dir_all(root.join(outer).join(name).join(".cs/local")).unwrap();
+            std::os::unix::fs::symlink(root.join(outer).join(name), root.join(name)).unwrap();
+        };
+        let claim = |key: &str, group: &str, job: &str, member: &str| {
+            let record = root.join(group).join(".cs/local/jobs").join(job);
+            fs::create_dir_all(&record).unwrap();
+            fs::write(record.join("job"), format!("member: {member}\nmode: read\nself: no\ncreated: 1\n")).unwrap();
+            let dir = root.join(".checkouts").join(key);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("claim"), format!("group: {group}\njob: {job}\nmember: {member}\npath: /{member}\n")).unwrap();
+            dir
+        };
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+        let remove = |name: &str| remove_session_path(&root, name, &root.join(name), every).map(|_| ()).map_err(|e| e.to_string());
+
+        nest("game", "project");
+        let held = claim("1-2", "studio", "paint", "game");
+        assert_eq!(
+            remove("project"),
+            Err(format!(
+                "cs -rm: job studio/paint holds game's checkout (claim {}), and the folder of game lies inside project; close it with /job close paint in studio, then remove project",
+                held.display()
+            ))
+        );
+        assert!(root.join("project/game/.cs/local").is_dir(), "the member's folder stays");
+        std::os::unix::fs::symlink(root.join("project"), root.join("alias")).unwrap();
+        assert_eq!(remove("alias"), Ok(()), "a link goes alone");
+        assert_eq!(remove("pro"), Ok(()), "a sibling holds no member");
+        assert!(root.join("project/game/.cs/local").is_dir(), "the member's folder is still there");
+        fs::write(held.join("claim"), "group: studio\nmember: game\n").unwrap();
+        assert_eq!(
+            remove("project"),
+            Err(format!(
+                "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job of a session inside project holds a checkout; nothing was removed",
+                held.display()
+            )),
+            "a claim the picker cannot read keeps it too"
+        );
+        let held = claim("1-2", "studio", "paint", "game");
+
+        fs::create_dir_all(root.join("outer")).unwrap();
+        fs::rename(root.join("studio"), root.join("outer/studio")).unwrap();
+        std::os::unix::fs::symlink(root.join("outer/studio"), root.join("studio")).unwrap();
+        assert_eq!(
+            remove("outer"),
+            Err(format!(
+                "cs -rm: job studio/paint holds game's checkout (claim {}), and the folder of studio lies inside outer; close it with /job close paint in studio, then remove outer",
+                held.display()
+            ))
+        );
+        fs::remove_dir_all(&held).unwrap();
+        fs::write(root.join("studio/.cs/local/jobs/paint/job"), "member: game\nmode: read\nself: no\nroute: unattended\ntask: paint\ncreated: 1\n").unwrap();
+        for (outer, inside) in [("project", "game"), ("outer", "studio")] {
+            assert_eq!(
+                remove(outer),
+                Err(format!(
+                    "cs -rm: unattended job studio/paint is open for game, and the folder of {inside} lies inside {outer}; close it with /job close paint in studio, then remove {outer}"
+                ))
+            );
+        }
+        assert!(root.join("outer/studio/.cs/local").is_dir(), "the group's folder stays");
+
+        fs::remove_file(root.join("studio")).unwrap();
+        fs::rename(root.join("outer/studio"), root.join("studio")).unwrap();
+        fs::remove_dir_all(root.join("studio/.cs/local/jobs/paint")).unwrap();
+        nest("art", "studio");
+        claim("1-3", "studio", "score", "art");
+        assert_eq!(
+            remove("studio"),
+            Err("cs -rm: studio has jobs with no outcome: studio/score (art); close each with /job close <id> in studio, or remove it with cs -rm studio --force, which closes each as abandoned".to_owned())
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -4330,6 +4598,79 @@ mod tests {
         }
         remove_session_path(&root, "studio", &studio, every).unwrap();
         assert!(!studio.exists(), "a group whose jobs are all closed goes");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // A claim whose group is no session holds nothing, so `cs -rm` keeps a
+    // group while a claim still names one of its closed jobs, and the picker
+    // does too, whatever it is granted, naming each such job once however
+    // many claims name it. Another group's claim keeps nothing, a link to
+    // the group's folder goes alone, and a claim of the group cs cannot read
+    // refuses.
+    #[test]
+    fn remove_session_path_refuses_a_group_whose_closed_job_holds_a_checkout() {
+        let root = std::env::temp_dir().join(format!("cs-rm-group-unreleased-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let studio = root.join("studio");
+        let jobs = studio.join(".cs/local/jobs");
+        for (group, id, member) in [("studio", "paint", "game"), ("studio", "mix", "art"), ("studio", "score", "game"), ("crew", "paint", "peer")] {
+            let job = root.join(group).join(".cs/local/jobs").join(id);
+            fs::create_dir_all(&job).unwrap();
+            fs::write(job.join("job"), format!("member: {member}\nmode: read\nself: no\ncreated: 1\n")).unwrap();
+            fs::write(job.join("outcome"), "outcome: abandoned\n").unwrap();
+        }
+        let claim = |dir: &str, group: &str, id: &str, member: &str| {
+            let dir = root.join(".checkouts").join(dir);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("claim"), format!("group: {group}\njob: {id}\nmember: {member}\npath: /{member}\n")).unwrap();
+            dir.join("claim")
+        };
+        let held = [
+            claim("1-1", "studio", "paint", "game"),
+            claim("1-2/fenced/studio@paint", "studio", "paint", "game"),
+            claim("1-2/fenced/crew@paint", "crew", "paint", "peer"),
+            claim("1-3", "studio", "mix", "art"),
+        ];
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+        let removed = |name: &str| remove_session_path(&root, name, &root.join(name), every).map(|_| ()).map_err(|e| e.to_string());
+
+        assert_eq!(
+            removed("studio"),
+            Err("cs -rm: studio has jobs that still hold a checkout: studio/mix (art), studio/paint (game); end each member's session, then close each again with /job close <id> in studio, or remove it with cs -rm studio --force, which closes each again".to_owned())
+        );
+        assert!(jobs.join("paint/job").is_file(), "the refused group is left whole");
+
+        let alias = root.join("alias");
+        std::os::unix::fs::symlink(&studio, &alias).unwrap();
+        assert_eq!(removed("alias"), Ok(()));
+        assert!(alias.symlink_metadata().is_err() && jobs.is_dir(), "a link to the group's folder goes alone");
+
+        fs::write(&held[3], "group: studio\njob: mix\nmember: art\n").unwrap();
+        assert_eq!(
+            removed("studio"),
+            Err(format!(
+                "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job of studio still holds a checkout; nothing was removed; repair that claim by hand, or delete it once no job uses it, then remove studio",
+                held[3].parent().unwrap().display()
+            ))
+        );
+        assert!(jobs.join("paint/job").is_file(), "the group is left whole over a claim cs cannot read");
+
+        for released in [&held[1], &held[3]] {
+            fs::remove_file(released).unwrap();
+        }
+        fs::remove_file(jobs.join("paint/job")).unwrap();
+        fs::remove_file(jobs.join("paint/outcome")).unwrap();
+        assert_eq!(
+            removed("studio"),
+            Err(format!(
+                "cs -rm: job studio/paint (game) still holds a checkout, and cs cannot read its record {0}/job; nothing was removed; repair that record and close the job, or remove {0} by hand once no claude works for it",
+                jobs.join("paint").display()
+            )),
+            "a job folder with no record keeps the group while a claim names it"
+        );
+        fs::remove_file(&held[0]).unwrap();
+        assert_eq!(removed("studio"), Ok(()));
+        assert!(!studio.exists() && held[2].is_file(), "a group whose closed jobs hold nothing goes, whatever another group holds");
         let _ = fs::remove_dir_all(&root);
     }
 

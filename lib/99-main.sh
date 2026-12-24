@@ -72,6 +72,7 @@ main() {
         case "${1:-}" in
             -msg) case "$#:${2:-}" in 2:log|3:thread) ;; *) _request_cli "$@"; return ;; esac ;;
             -commit-paths|-recover|-request-status|-request-ack|-request-resume) _request_cli "$@"; return ;;
+            -fence-check) shift; _fence_check_run "$@"; return ;;
         esac
     fi
     if [ -n "${CS_GROUP_LAUNCH:-}" ] && ! _group_local_command "$@" && _group_request_sandboxed; then
@@ -889,7 +890,13 @@ main() {
     fi
 
     if [ -n "$merge_feature" ]; then
-        local _known
+        # The claude of a live fenced take cannot write .git, where /finish
+        # merges.
+        local _known _fenced
+        _fenced=$(_claim_fenced_job_of "$session_name") \
+            || error "cannot verify the fenced take of $session_name; it cannot start"
+        [ -z "$_fenced" ] \
+            || error "fenced job $_fenced is taken by $session_name, and its fence closes .git, where /finish merges; close the job, then run: cs $session_name -finish $merge_feature"
         _known=$(_worktree_features "$session_name")
         case "
 $_known

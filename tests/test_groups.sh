@@ -3215,6 +3215,29 @@ PSSTUB
     assert_eq "$sha" "$(git -C "$game" rev-parse HEAD)" "the worker's commit for the job lands" || return 1
 }
 
+# A member cs -adopt made is a link at the sessions root to a folder outside
+# it, so that folder has no entry of its own there: the take records the
+# link's name, and the worker's commits for the job land. A second link to
+# the folder is a session of its own, which did not take the job.
+test_an_adopted_members_worker_commits_its_job() {
+    local id game sha out rc=0
+    _studio_with_consenting_game || return 1
+    game="$TEST_TMPDIR/project"
+    mv "$CS_SESSIONS_ROOT/game" "$game" && ln -s "$game" "$CS_SESSIONS_ROOT/game" || return 1
+    ln -s "$game" "$CS_SESSIONS_ROOT/another" || return 1
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    _in_group studio job-send "$id" > /dev/null 2>&1 || return 1
+    out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/game.seed")" "$CS_BIN" game < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "session: game" "$(sed -n 2p "$(_claim_dir "$game")/taken")" "the take records the link's name" || return 1
+    mkdir -p "$game/art" && printf 'sky\n' > "$game/art/sky.txt"
+    out=$(_commit_for_job another "studio/$id" "Paint the sky" art/sky.txt 2>&1) || rc=$?
+    assert_eq "1" "$rc" "another link's session exits 1" || return 1
+    assert_eq "Error: job studio/$id was taken by session game, not another; nothing committed" "$out" "the refusal names the taker" || return 1
+    sha=$(_commit_for_job game "studio/$id" "Paint the sky" art/sky.txt) || return 1
+    assert_eq "$sha" "$(git -C "$game" rev-parse HEAD)" "the worker's commit for the job lands" || return 1
+}
+
 # An open that took its job with a seed and then stopped before the brief
 # arrived (here .cs/brief.md is a directory) keeps the seed, and the retry
 # its error names delivers the brief under the take it already holds: the
@@ -3801,6 +3824,89 @@ test_cs_rm_force_abandons_a_groups_open_jobs() {
     assert_eq "$art_before" "$(_folder_as_it_is "$art")" "art is as it was" || return 1
 }
 
+# A close killed between outcome and release leaves a closed job's claim on
+# its checkout. cs -rm refuses the group then, before it asks and once the
+# answer is in, naming the job once however many claims name it; jobs with no
+# outcome are named first. A claim cs cannot read refuses --force too, before
+# it closes any job, and so do a job whose record cs cannot read and a group
+# only a link leads to, whose jobs nothing can close. --force releases every
+# claim, then removes the group.
+test_cs_rm_refuses_a_group_whose_closed_job_kept_its_claim() {
+    local studio="$CS_SESSIONS_ROOT/studio" copy="$CS_SESSIONS_ROOT/.checkouts/1-1" id claim refusal out rc=0 pid i=0
+    _studio_with_game || return 1
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$CS_SESSIONS_ROOT/game")
+    printf 'outcome: failed\n' > "$studio/.cs/local/jobs/$id/outcome"
+    cp -R "$claim" "$copy" || return 1
+    refusal="Error: cs -rm: studio has jobs that still hold a checkout: studio/$id (game); end each member's session, then close each again with /job close <id> in studio, or add --force"
+    out=$("$CS_BIN" -rm studio <<< y 2>&1) || rc=$?
+    assert_eq "1 $refusal" "$rc $out" "the refusal names the closed job once" || return 1
+    mkdir "$studio/.cs/local/jobs/1-1-1" || return 1
+    printf 'member: game\nmode: read\nself: no\ncreated: 1\n' > "$studio/.cs/local/jobs/1-1-1/job"
+    rc=0
+    out=$("$CS_BIN" -rm studio <<< y 2>&1) || rc=$?
+    assert_eq "1 Error: cs -rm: studio has jobs with no outcome: studio/1-1-1 (game); close each with /job close <id> in studio, or add --force to close each as abandoned" \
+        "$rc $out" "a job with no outcome is named first" || return 1
+    rm -r "$studio/.cs/local/jobs/1-1-1" || return 1
+
+    # The claims stand again while the confirm waits.
+    mkdir "$TEST_TMPDIR/aside" && mv "$claim" "$copy" "$TEST_TMPDIR/aside" || return 1
+    printf 'mine\n' > "$studio/notes.txt"
+    mkfifo "$TEST_TMPDIR/answer" || return 1
+    CS_ASSUME_TTY=1 "$CS_BIN" -rm studio < "$TEST_TMPDIR/answer" > "$TEST_TMPDIR/rm.out" 2>&1 &
+    pid=$!
+    exec 7> "$TEST_TMPDIR/answer"
+    until grep -q -F "Also deletes files cs did not create:" "$TEST_TMPDIR/rm.out"; do
+        i=$((i + 1))
+        if [ "$i" -gt 100 ]; then
+            exec 7>&-
+            wait "$pid"
+            echo "  FAIL: cs -rm never reached its confirm: $(cat "$TEST_TMPDIR/rm.out")"
+            return 1
+        fi
+        sleep 0.1
+    done
+    mv "$TEST_TMPDIR/aside"/* "$CS_SESSIONS_ROOT/.checkouts" || { exec 7>&-; wait "$pid"; return 1; }
+    printf 'y\n' >&7
+    exec 7>&-
+    rc=0
+    wait "$pid" || rc=$?
+    assert_eq "1 $refusal" "$rc $(tail -n 1 "$TEST_TMPDIR/rm.out")" "the check after the answer refuses too" || return 1
+    rm "$studio/notes.txt" || return 1
+
+    cp "$claim/claim" "$TEST_TMPDIR/claim" && grep -v '^path: ' "$TEST_TMPDIR/claim" > "$claim/claim" || return 1
+    mkdir "$studio/.cs/local/jobs/1-1-1" || return 1
+    printf 'member: game\nmode: read\nself: no\ncreated: 1\n' > "$studio/.cs/local/jobs/1-1-1/job"
+    rc=0
+    out=$("$CS_BIN" -rm studio --force < /dev/null 2>&1) || rc=$?
+    assert_eq "1 Error: cs -rm: cs cannot read the claims ($claim), so it cannot tell whether a job of studio still holds a checkout; nothing was removed; repair that claim by hand, or delete it once no job uses it, then remove studio" \
+        "$rc $out" "a claim of the group cs cannot read refuses --force" || return 1
+    assert_not_exists "$studio/.cs/local/jobs/1-1-1/outcome" "and no job is closed first" || return 1
+    rm -r "$studio/.cs/local/jobs/1-1-1" && cp "$TEST_TMPDIR/claim" "$claim/claim" || return 1
+
+    local record="$studio/.cs/local/jobs/$id" force
+    mv "$record" "$TEST_TMPDIR/record" && mkdir "$record" && printf 'garbage\n' > "$record/job" || return 1
+    for force in "" --force; do
+        rc=0
+        out=$("$CS_BIN" -rm studio $force <<< y 2>&1) || rc=$?
+        assert_eq "1 Error: cs -rm: job studio/$id (game) still holds a checkout, and cs cannot read its record $record/job; nothing was removed; repair that record and close the job, or remove $record by hand once no claude works for it" \
+            "$rc $out" "a job whose record cs cannot read keeps the group (${force:-no --force})" || return 1
+    done
+    rm -r "$record" && mv "$TEST_TMPDIR/record" "$record" || return 1
+
+    mv "$studio" "$TEST_TMPDIR/elsewhere" && ln -s "$TEST_TMPDIR/elsewhere" "$studio" || return 1
+    rc=0
+    out=$("$CS_BIN" -rm studio --force < /dev/null 2>&1) || rc=$?
+    assert_eq "1 Error: cs -rm: studio is a link to $TEST_TMPDIR/elsewhere, a folder with no entry of its own under $CS_SESSIONS_ROOT; a group must be a session under the sessions root; its jobs still hold a checkout: studio/$id (game); put the folder back under the sessions root, then close each again with /job close <id>" \
+        "$rc $out" "a group only a link leads to is refused, with the way out" || return 1
+    rm "$studio" && mv "$TEST_TMPDIR/elsewhere" "$studio" || return 1
+
+    out=$("$CS_BIN" -rm studio --force < /dev/null 2>&1) || { echo "  FAIL: --force did not remove the group: $out"; return 1; }
+    assert_not_exists "$studio" "the group is removed" || return 1
+    assert_not_exists "$claim" "the claim on game's checkout is released" || return 1
+    assert_not_exists "$copy" "and so is its copy" || return 1
+}
+
 _fold_in_c() {
     /usr/bin/env -i PATH="$PATH" LC_ALL=C /bin/bash -c 'source "$1"; _cs_fold "$2"' \
         bash "$SCRIPT_DIR/../lib/54-checkouts.sh" "$1"
@@ -4057,6 +4163,7 @@ run_test test_accepting_job_mail_takes_the_job_before_it_queues_the_task
 run_test test_accepting_forged_job_mail_is_refused_with_nothing_queued
 run_test test_a_job_sent_by_mail_and_by_spawn_is_taken_once
 run_test test_an_accept_that_loses_the_take_keeps_the_winners_claim
+run_test test_an_adopted_members_worker_commits_its_job
 run_test test_an_open_that_took_its_job_and_stopped_delivers_the_brief_on_the_retry
 run_test test_a_group_opened_through_a_link_sends_jobs_in_its_folders_name
 run_test test_job_send_again_replaces_its_own_seed_and_a_failed_spawn_releases_its_claim
@@ -4076,9 +4183,16 @@ run_test test_cs_rm_refuses_a_member_while_a_claim_holds_a_nul
 run_test test_cs_rm_refuses_a_group_with_open_jobs
 run_test test_cs_rm_force_abandons_a_groups_open_jobs
 run_test test_cs_rm_refuses_a_group_whose_job_outcome_is_a_folder
+run_test test_cs_rm_refuses_a_group_whose_closed_job_kept_its_claim
 test_fenced_job_record() (
     local out rc=0 id
     _studio_with_game || return 1
+    # job-new --fenced reads the managed settings; this machine's are not
+    # the test's.
+    export CS_CLAUDE_MANAGED_DIR="$HOME/managed" CS_CLAUDE_MANAGED_PREFS_DIR="$HOME/prefs"
+    out=$(_in_group studio job-new --member game 2>&1) || rc=$?
+    assert_eq "1 Error: Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] [--fenced] --brief <file>" "$rc $out" "usage names the option" || return 1
+    rc=0
     printf 'Paint\n' > "$TEST_TMPDIR/brief.md" || return 1
     local -a args=(studio job-new --member game --mode write --fenced --brief "$TEST_TMPDIR/brief.md")
     out=$(_in_group "${args[@]}" --write . 2>&1) || rc=$?
@@ -4100,13 +4214,37 @@ test_fenced_job_record() (
 
 run_test test_fenced_job_record
 
+# job-new --fenced reads the whole fence policy before it makes anything, so
+# a job whose claude could never start leaves no job to close.
+test_fenced_job_new_applies_the_policy() (
+    local out rc=0 game="$CS_SESSIONS_ROOT/game" jobs="$CS_SESSIONS_ROOT/studio/.cs/local/jobs"
+    _on_a_mac && _studio_with_game || return 1
+    printf 'Paint\n' > "$TEST_TMPDIR/brief.md" || return 1
+    local -a args=(studio job-new --member game --mode write --fenced --write art/ --brief "$TEST_TMPDIR/brief.md")
+    mkdir "$game/ProjectSettings" && : > "$game/ProjectSettings/ProjectVersion.txt" || return 1
+    out=$(_in_group "${args[@]}" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "a Unity member is refused: $out" || return 1
+    assert_eq "Error: game: Unity projects take exclusive jobs; recreate the job without --fenced" "$out" "name the Unity rule" || return 1
+    assert_not_exists "$jobs" "no job made for a Unity member" || return 1
+    rm -r "$game/ProjectSettings" && mkdir -p "$HOME/.claude" || return 1
+    echo '{"sandbox":{"excludedCommands":["git"]}}' > "$HOME/.claude/settings.json"
+    rc=0
+    out=$(_in_group "${args[@]}" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "excluded commands are refused: $out" || return 1
+    assert_eq "Error: game: sandbox.excludedCommands in $HOME/.claude/settings.json" "$out" "name key and file" || return 1
+    assert_not_exists "$jobs" "no job made beside excluded commands" || return 1
+    echo '{}' > "$HOME/.claude/settings.json"
+    rc=0
+    out=$(_in_group "${args[@]}" 2>&1) || rc=$?
+    assert_eq 0 "$rc" "the same job is made once nothing stands against it: $out" || return 1
+    assert_eq "fenced: yes" "$(grep '^fenced:' "$jobs/$out/job")" "it declares the fence" || return 1
+)
+
+run_test test_fenced_job_new_applies_the_policy
+
 # Hand-build a supported job record so the routing test also runs on Linux.
 _fenced_game_job() {
-    mkdir -p "$TEST_TMPDIR/pm" || return 1
-    _stub_uname "$TEST_TMPDIR" Darwin || return 1
-    printf "#!/bin/sh\nexit 0\n" > "$TEST_TMPDIR/pm/sandbox-exec" || return 1
-    chmod +x "$TEST_TMPDIR/pm/sandbox-exec" || return 1
-    export PATH="$TEST_TMPDIR/pm:$PATH"
+    _on_a_mac || return 1
     local job="$CS_SESSIONS_ROOT/studio/.cs/local/jobs/paint"
     _studio_with_consenting_game || return 1
     # The canary needs a disjoint member in the same checkout as game.
@@ -4118,26 +4256,211 @@ _fenced_game_job() {
     printf 'Paint\n' > "$job/brief.md"
 }
 
+# The claude started last got the fence of the take in <claim dir> as its
+# only settings, no member folder and no permission mode.
+_started_fenced() {  # claim dir, what
+    assert_eq "$(printf '%s\n' --settings "$1/fence.json" --name)" "$(_argv | sed -n 1,3p)" "$2: the fence, then --name" || return 1
+    assert_eq 1 "$(_argv | grep -c -e '^--settings' -e '^--add-dir' -e '^--permission-mode')" "$2: no other settings, folder or permission mode" || return 1
+    assert_file_exists "$1/fence.json" "$2: the fence is written" || return 1
+}
+
 test_fenced_send_and_gate() (
-    local out rc=0 dir seed="$CS_SESSIONS_ROOT/.spawn/game.seed" token
+    local out rc=0 dir game="$CS_SESSIONS_ROOT/game" seed="$CS_SESSIONS_ROOT/.spawn/game.seed" token
     _fenced_game_job || return 1
-    dir="$(_claim_dir "$CS_SESSIONS_ROOT/game")/fenced/studio@paint"
+    # Each start also records whether claude finds the folder its guard's
+    # first command writes in.
+    echo "if [ -d '$game/.cs/local/job/requests' ]; then echo there; else echo absent; fi >> '$TEST_TMPDIR/slot'" >> "$TEST_TMPDIR/claude"
+    dir="$(_claim_dir "$game")/fenced/studio@paint"
     out=$(_in_group studio job-send paint 2>&1) || rc=$?
     assert_eq 0 "$rc" "consenting member receives fenced spawn" || return 1
     assert_file_exists "$dir/claim" "published to fenced ref" || return 1
     assert_eq $'studio\tpaint' "$(sed -n 2p "$seed")" "matching seed" || return 1
     token=$(sed -n 1p "$seed") || return 1
+    assert_not_exists "$game/.cs/local/job" "no request folder before the start" || return 1
     out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$token" "$CS_BIN" game </dev/null 2>&1) || rc=$?
-    assert_eq 1 "$rc" "no unfenced worker" || return 1
-    assert_eq "Error: fenced job studio/paint is taken, but the launch fence is unavailable; game cannot start" "$(printf '%s\n' "$out" | tail -1)" "second gate" || return 1
+    assert_eq 0 "$rc" "the job's own window opens: $out" || return 1
+    _started_fenced "$dir" "spawned window" || return 1
+    assert_eq there "$(cat "$TEST_TMPDIR/slot")" "the request folder as claude starts" || return 1
+    assert_eq "Spawned by studio. Before anything else, run cs's fence check, as one Bash call: cs -fence-check $(cat "$dir/fence.launch"). Your brief is .cs/brief.md: read it first. Then begin. Send results with: cs -msg studio -k result \"...\". cs answers each commit or result with a receipt. Acknowledge it with cs -request-ack <operation>; until then cs refuses the next request." \
+        "$(_argv | tail -n 1)" "the prompt gives the fence check and says how to go on after a request" || return 1
     assert_eq "session: game" "$(sed -n 2p "$dir/taken")" "member is taker" || return 1
     assert_eq "launch: $token" "$(grep '^launch:' "$dir/taken")" "launch bound" || return 1
-    assert_file_exists "$dir/snapshot" "snapshot before refusal" || return 1
+    assert_file_exists "$dir/snapshot" "snapshot before the start" || return 1
     assert_not_exists "$seed" "spent seed" || return 1
-    assert_not_exists "$TEST_TMPDIR/argv" "no worker ran" || return 1
+    # Its window closed, and the member is opened again by hand.
+    rm -r "$TEST_TMPDIR/argv" "$game/.cs/local/job" || return 1
+    grep -v '^claude_session_color:' "$game/.cs/local/state" > "$TEST_TMPDIR/state" || return 1
+    { cat "$TEST_TMPDIR/state" && echo 'claude_session_color: red'; } > "$game/.cs/local/state" || return 1
+    out=$("$CS_BIN" game <<< y 2>&1) || rc=$?
+    assert_eq 0 "$rc" "the taker opens again: $out" || return 1
+    _started_fenced "$dir" "reopened by hand" || return 1
+    assert_eq "Before anything else, run cs's fence check, as one Bash call: cs -fence-check $(cat "$dir/fence.launch"). Then wait for my next message." \
+        "$(_argv | tail -n 1)" "the reopened claude gets the fence check, not the color" || return 1
+    assert_eq $'there\nthere' "$(cat "$TEST_TMPDIR/slot")" "the request folder as the reopened claude starts" || return 1
+    # That resume fails, and the same open starts a second claude.
+    cat > "$TEST_TMPDIR/claude" << STUB
+#!/bin/bash
+printf '%s\n' "\$@" >> "$TEST_TMPDIR/argv-all"
+case "\$*" in *--resume*) exit 1 ;; esac
+exit 0
+STUB
+    out=$("$CS_BIN" game <<< y 2>&1) || rc=$?
+    assert_eq 0 "$rc" "the second claude ends well: $out" || return 1
+    assert_eq "$(printf '%s\n' --settings "$dir/fence.json" --name --settings "$dir/fence.json" --name)" \
+        "$(grep -A 2 '^--settings' "$TEST_TMPDIR/argv-all" | grep -v '^--$')" "both starts carry the fence" || return 1
+    assert_eq 2 "$(grep -o 'cs -fence-check [0-9a-f]\{32\}' "$TEST_TMPDIR/argv-all" | sort -u | wc -l | tr -d ' ')" "each start has a check of its own" || return 1
+    assert_eq "cs -fence-check $(cat "$dir/fence.launch")" "$(grep -o 'cs -fence-check [0-9a-f]\{32\}' "$TEST_TMPDIR/argv-all" | tail -n 1)" "the second claude is given its own" || return 1
+    # A roster written while the first claude ran would put other settings
+    # beside the fence of the second, so the second does not start.
+    cp "$TEST_TMPDIR/claude" "$TEST_TMPDIR/claude-plain" && mkdir -p "$game/.cs/local/group" || return 1
+    sed "s|exit 1 ;;|echo backend > '$game/.cs/local/group/members'; exit 1 ;;|" "$TEST_TMPDIR/claude-plain" > "$TEST_TMPDIR/claude"
+    out=$("$CS_BIN" game <<< y 2>&1) || rc=$?
+    assert_eq "1 cannot start with the fence of $dir/claim beside --add-dir=$CS_SESSIONS_ROOT/backend --settings $CS_SESSIONS_ROOT/.groups/launch/game/settings.json
+Error: cannot prepare fenced settings for game" "$rc $(printf '%s\n' "$out" | tail -2)" "the fence takes no other settings beside it" || return 1
+    cp "$TEST_TMPDIR/claude-plain" "$TEST_TMPDIR/claude" && rm -r "$game/.cs/local/group" || return 1
+    # Nor is there a start with no folder for the worker's requests.
+    rm -r "$TEST_TMPDIR/argv-all" "$game/.cs/local/job" && : > "$game/.cs/local/job" || return 1
+    rc=0
+    out=$("$CS_BIN" game <<< y 2>&1) || rc=$?
+    assert_eq "1 Error: cannot prepare fenced settings for game" "$rc $(printf '%s\n' "$out" | tail -1)" "no request folder, no start" || return 1
+    assert_eq 1 "$(printf '%s\n' "$out" | grep -c "^mkdir: .*$game/.cs/local/job.*: Not a directory$")" "mkdir says why: $out" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv-all" "claude never started" || return 1
+    rm "$game/.cs/local/job" || return 1
+    rc=0
+    # A fence cs cannot write is no fence, so nothing starts.
+    rm "$dir/fence.json" && ln -s "$TEST_TMPDIR/elsewhere" "$dir/fence.json" || return 1
+    out=$("$CS_BIN" game <<< y 2>&1) || rc=$?
+    assert_eq "1 Error: cannot prepare fenced settings for game" "$rc $(printf '%s\n' "$out" | tail -1)" "no fence, no start" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv-all" "claude never started" || return 1
 )
 
 run_test test_fenced_send_and_gate
+
+# A closed fenced job keeps its reservation while its worker's claude runs,
+# as that claude started with the job's write grant.
+test_fenced_close_waits_for_the_worker() (
+    local out rc=0 dir token
+    _fenced_game_job && _in_group studio job-send paint > /dev/null || return 1
+    dir="$(_claim_dir "$CS_SESSIONS_ROOT/game")/fenced/studio@paint"
+    token=$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/game.seed") || return 1
+    # The worker's claude is up while studio closes the job.
+    cat > "$TEST_TMPDIR/claude" << STUB
+#!/bin/bash
+[ "\$*" != --version ] || { echo '2.1.337 (Claude Code)'; exit 0; }
+export CLAUDE_SESSION_NAME=studio CLAUDE_SESSION_DIR="$CS_SESSIONS_ROOT/studio" CLAUDE_SESSION_META_DIR="$CS_SESSIONS_ROOT/studio/.cs"
+"$CS_BIN" -group job-close paint --as abandoned > "$TEST_TMPDIR/close" 2>&1
+echo "exit \$?" >> "$TEST_TMPDIR/close"
+STUB
+    out=$(CS_SPAWN_TOKEN="$token" "$CS_BIN" game < /dev/null 2>&1) || { echo "  FAIL: the job's window did not open: $out"; return 1; }
+    assert_eq "Error: session game still runs with the fence of studio/paint; its reservation stays until that session is closed
+Error: job studio/paint is closed as abandoned, but its claim on game's checkout stays; run cs -group job-close paint again to release it
+exit 1" "$(cat "$TEST_TMPDIR/close")" "the close names the session to end" || return 1
+    assert_file_exists "$dir/claim" "the reservation stays" || return 1
+    assert_file_exists "$dir/fence.json" "so does the fence the claude started with" || return 1
+    # Its session lock is gone, but the process list shows a claude of game.
+    local stays="Error: job studio/paint is closed as abandoned, but its claim on game's checkout stays; run cs -group job-close paint again to release it" what
+    printf 'claude --name game\n' > "$TEST_TMPDIR/ps-lines"
+    out=$(_in_group studio job-close paint --as abandoned 2>&1) || rc=$?
+    assert_eq "1 Error: session game still runs with the fence of studio/paint; its reservation stays until that session is closed
+$stays" "$rc $out" "a claude in the process list alone keeps the reservation" || return 1
+    # Neither a take that names no session nor a process list cs cannot read
+    # shows that the worker stopped.
+    cp "$dir/taken" "$TEST_TMPDIR/taken" || return 1
+    for what in session processes; do
+        : > "$TEST_TMPDIR/ps-lines"
+        case "$what" in
+            session) grep -v '^session: ' "$TEST_TMPDIR/taken" > "$dir/taken" || return 1 ;;
+            processes) rm "$TEST_TMPDIR/ps-lines" || return 1 ;;
+        esac
+        rc=0
+        out=$(_in_group studio job-close paint --as abandoned 2>&1) || rc=$?
+        assert_eq "1 Error: cannot confirm that all writers of studio/paint stopped; its reservation stays
+$stays" "$rc $out" "no $what to read keeps the reservation" || return 1
+        cp "$TEST_TMPDIR/taken" "$dir/taken" || return 1
+    done
+    : > "$TEST_TMPDIR/ps-lines"
+    rc=0
+    out=$(_in_group studio job-close paint --as abandoned 2>&1) || rc=$?
+    assert_eq 0 "$rc" "the next close releases it: $out" || return 1
+    assert_not_exists "$dir" "the reservation is gone" || return 1
+)
+
+run_test test_fenced_close_waits_for_the_worker
+
+# A closed job keeps its group while its worker's claude runs, as the claim
+# of a group that is no session holds nothing: cs -rm refuses, and --force
+# is refused by the release, however often it runs. A link to the group's
+# folder goes alone. Once that claude has ended, --force releases the claim
+# and removes the group.
+test_cs_rm_waits_for_the_worker_of_a_closed_job() (
+    local out rc dir token try studio="$CS_SESSIONS_ROOT/studio"
+    _fenced_game_job && _in_group studio job-send paint > /dev/null || return 1
+    dir="$(_claim_dir "$CS_SESSIONS_ROOT/game")/fenced/studio@paint"
+    token=$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/game.seed") || return 1
+    out=$(CS_SPAWN_TOKEN="$token" "$CS_BIN" game < /dev/null 2>&1) || { echo "  FAIL: the job's window did not open: $out"; return 1; }
+    printf 'claude --name game\n' > "$TEST_TMPDIR/ps-lines"
+    for try in first second; do
+        rc=0
+        out=$("$CS_BIN" -rm studio --force < /dev/null 2>&1) || rc=$?
+        assert_eq "1 Error: session game still runs with the fence of studio/paint; its reservation stays until that session is closed
+Error: job studio/paint is closed as abandoned, but its claim on game's checkout stays; run cs -group job-close paint again to release it" \
+            "$rc $out" "the $try --force names the session to end" || return 1
+        assert_file_exists "$studio/.cs/local/jobs/paint/job" "the group stays after the $try --force" || return 1
+        assert_file_exists "$dir/claim" "and so does the reservation" || return 1
+    done
+    rc=0
+    out=$("$CS_BIN" -rm studio <<< y 2>&1) || rc=$?
+    assert_eq "1 Error: cs -rm: studio has jobs that still hold a checkout: studio/paint (game); end each member's session, then close each again with /job close <id> in studio, or add --force" \
+        "$rc $out" "without --force the refusal names the job" || return 1
+    ln -s "$studio" "$CS_SESSIONS_ROOT/alias" || return 1
+    out=$("$CS_BIN" -rm alias --force < /dev/null 2>&1) || { echo "  FAIL: a link to the group does not go alone: $out"; return 1; }
+    assert_file_exists "$dir/claim" "the link took no reservation with it" || return 1
+    : > "$TEST_TMPDIR/ps-lines"
+    out=$("$CS_BIN" -rm studio --force < /dev/null 2>&1) || { echo "  FAIL: --force did not remove the group: $out"; return 1; }
+    assert_not_exists "$dir" "the reservation is released" || return 1
+    assert_not_exists "$studio" "the group is removed" || return 1
+)
+
+run_test test_cs_rm_waits_for_the_worker_of_a_closed_job
+
+# claude remote-control takes no settings file, so no fenced take is served:
+# not by the window spawned for the job, nor by its taker opened by hand.
+test_fenced_take_is_not_served_remotely() (
+    local out rc=0 seed="$CS_SESSIONS_ROOT/.spawn/game.seed" token
+    _fenced_game_job && _in_group studio job-send paint > /dev/null || return 1
+    cp "$seed" "$TEST_TMPDIR/seed" && token=$(sed -n 1p "$seed") || return 1
+    out=$(CS_SPAWN_TOKEN="$token" "$CS_BIN" game --remote < /dev/null 2>&1) || rc=$?
+    assert_eq 1 "$rc" "the spawned window is not served" || return 1
+    assert_eq "Error: game's checkout is reserved by fenced job studio/paint" "$(printf '%s\n' "$out" | tail -1)" "the job is not taken" || return 1
+    cmp -s "$seed" "$TEST_TMPDIR/seed" || { echo "  FAIL: the seed is not staged as it was"; return 1; }
+    out=$(CS_SPAWN_TOKEN="$token" "$CS_BIN" game < /dev/null 2>&1) || { echo "  FAIL: the job's window did not open: $out"; return 1; }
+    rm "$TEST_TMPDIR/argv" || return 1
+    rc=0
+    out=$("$CS_BIN" game --remote < /dev/null 2>&1) || rc=$?
+    assert_eq 1 "$rc" "the taker is not served" || return 1
+    assert_eq "Error: fenced job studio/paint is taken by game, and claude remote-control starts without its fence; open it with: cs game" \
+        "$(printf '%s\n' "$out" | tail -1)" "the refusal names the open to use" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "claude never started" || return 1
+)
+
+run_test test_fenced_take_is_not_served_remotely
+
+# /finish merges and removes a worktree, all in the .git the fence closes to
+# the taker's claude, so the open that would run it says so.
+test_fenced_take_finishes_no_feature() (
+    local out rc=0 token
+    _fenced_game_job && _in_group studio job-send paint > /dev/null || return 1
+    token=$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/game.seed") || return 1
+    out=$(CS_SPAWN_TOKEN="$token" "$CS_BIN" game < /dev/null 2>&1) || { echo "  FAIL: the job's window did not open: $out"; return 1; }
+    rm "$TEST_TMPDIR/argv" || return 1
+    out=$("$CS_BIN" game -finish sky < /dev/null 2>&1) || rc=$?
+    assert_eq 1 "$rc" "the open is refused" || return 1
+    assert_eq "Error: fenced job studio/paint is taken by game, and its fence closes .git, where /finish merges; close the job, then run: cs game -finish sky" \
+        "$(printf '%s\n' "$out" | tail -1)" "the refusal names the job and the way on" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "claude never started" || return 1
+)
+
+run_test test_fenced_take_finishes_no_feature
 
 test_fenced_send_running_member() (
     local game="$CS_SESSIONS_ROOT/game" out rc=0

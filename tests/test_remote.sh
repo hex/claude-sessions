@@ -1171,9 +1171,12 @@ test_doctor_reports_a_live_server_and_removes_a_stale_pid_file() {
     local spid="$FAKE_SERVER_PID" dpid out
     printf '%s\n' "$spid" > "$CS_SESSIONS_ROOT/live/.cs/local/remote.pid"
     mkdir -p "$CS_SESSIONS_ROOT/gone/.cs/local"
-    sleep 60 > /dev/null 2>&1 &
+    # A process that ended by itself. A kill that lands between bash's fork
+    # and the exec of a sleep is lost, and the wait for it would then outlast
+    # live's server.
+    true &
     dpid=$!
-    kill "$dpid"; wait "$dpid" 2>/dev/null || true
+    wait "$dpid"
     printf '%s\n' "$dpid" > "$CS_SESSIONS_ROOT/gone/.cs/local/remote.pid"
     out=$("$CS_BIN" -doctor 2>&1 | strip_ansi) || true
     assert_eq "  [ OK ] Remote: live is served by claude remote-control (PID $spid)" \

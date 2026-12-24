@@ -2493,6 +2493,14 @@ impl App {
                     StatusLevel::Error,
                 );
             } else {
+                let _claims = match session::hold_claims_for_rename(&root, &old_name, &old) {
+                    Ok(lock) => lock,
+                    Err(refusal) => {
+                        self.set_status(format!("Can't rename {old_name}: {refusal}"), StatusLevel::Error);
+                        self.mode = Mode::Normal;
+                        return;
+                    }
+                };
                 match self.rename_session(&root, &old_name, &new_name) {
                     Ok(RenameOutcome::Done) => {
                         rename_claude_projects_dir(&old, &new);
@@ -4480,6 +4488,83 @@ mod tests {
         );
         assert!(!root.join("calm").exists(), "nothing is moved to the new name");
         assert!(!tmp.join("argv").exists(), "cs-secrets is never asked to move anything");
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    // A claim names its group and its member by session name: a claim whose
+    // group is no session holds nothing, while its worker may still write, and
+    // a member under another name can neither reopen its job nor see it closed.
+    // So neither is renamed while a live claim names it, or while cs cannot
+    // read a claim. A stale claim, whose job folder is gone, holds nothing.
+    #[cfg(unix)]
+    #[test]
+    fn rename_refuses_the_group_and_the_member_a_claim_names() {
+        use crate::session::test_root;
+        let _env = CS_BIN_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (tmp, root, home) = rename_fixture("claimed", false);
+        let job = root.join("studio/.cs/local/jobs/paint");
+        std::fs::create_dir_all(&job).unwrap();
+        let claim = root.join(".checkouts/1-1/fenced/studio@paint");
+        std::fs::create_dir_all(&claim).unwrap();
+        std::fs::write(claim.join("claim"), "group: studio\njob: paint\nmember: proj\npath: /proj\n").unwrap();
+        let _guard = test_root::scoped(root.clone());
+        let _home = test_home::scoped(home.clone());
+        std::env::set_var("CS_BIN", tmp.join("cs-stub"));
+        let rename = |name: &str| {
+            let mut app = app_on(&root, name);
+            app.handle_key(KeyEvent::from(KeyCode::Char('r')));
+            app.rename_input.set("calm");
+            app.handle_key(KeyEvent::from(KeyCode::Enter));
+            app.status_message.as_ref().map(|m| (m.text.clone(), m.level))
+        };
+
+        for name in ["studio", "proj"] {
+            assert_eq!(
+                rename(name),
+                Some((
+                    format!("Can't rename {name}: job studio/paint holds proj's checkout; close it with /job close paint in studio first"),
+                    StatusLevel::Error
+                ))
+            );
+            assert!(root.join(name).is_dir() && !root.join("calm").exists(), "{name} stays");
+        }
+
+        std::fs::write(claim.join("claim"), "group: studio\njob: paint\nmember: proj\n").unwrap();
+        for name in ["studio", "proj"] {
+            assert_eq!(
+                rename(name),
+                Some((
+                    format!("Can't rename {name}: cs cannot read the claims ({}), so it cannot tell whether a job holds a checkout; repair that claim by hand, or delete it once no job uses it", claim.display()),
+                    StatusLevel::Error
+                ))
+            );
+            assert!(root.join(name).is_dir() && !root.join("calm").exists(), "{name} stays over a claim cs cannot read");
+        }
+        // A session that is a folder inside proj moves with it; a link to proj
+        // moves nothing, and neither does another session.
+        std::fs::create_dir_all(root.join("proj/peer/.cs")).unwrap();
+        std::os::unix::fs::symlink(root.join("proj/peer"), root.join("peer")).unwrap();
+        std::fs::write(claim.join("claim"), "group: studio\njob: paint\nmember: peer\npath: /proj\n").unwrap();
+        assert_eq!(
+            rename("proj"),
+            Some((
+                "Can't rename proj: job studio/paint holds peer's checkout; close it with /job close paint in studio first".to_string(),
+                StatusLevel::Error
+            ))
+        );
+        assert!(root.join("peer/.cs").is_dir(), "the member's folder stays where its session leads");
+        assert!(!tmp.join("argv").exists(), "cs-secrets is never asked to move anything");
+        std::fs::create_dir_all(root.join("other/.cs/local")).unwrap();
+        std::os::unix::fs::symlink(root.join("proj"), root.join("alias")).unwrap();
+        for (name, what) in [("alias", "a link to the folder"), ("other", "a session no claim names")] {
+            assert_eq!(rename(name), Some(("Renamed to: calm".to_string(), StatusLevel::Success)), "{what}");
+            if root.join("calm").is_symlink() { std::fs::remove_file(root.join("calm")).unwrap() } else { std::fs::remove_dir_all(root.join("calm")).unwrap() }
+        }
+
+        std::fs::remove_dir_all(&job).unwrap();
+        assert_eq!(rename("studio"), Some(("Renamed to: calm".to_string(), StatusLevel::Success)));
+        std::env::remove_var("CS_BIN");
+        assert!(root.join("calm").is_dir() && !root.join("studio").exists());
         std::fs::remove_dir_all(&tmp).ok();
     }
 

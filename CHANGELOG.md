@@ -9,6 +9,8 @@ All notable changes to cs are documented here. Release notes are also available 
 ### Features
 - When a session learns a fact that another listed session needs, such as a measurement or a decision, Claude sends it there with `cs -msg` without asking, and says so in one line. It asks first before it sends a personal fact to a work session, or a work fact to a personal one. The session that gets the mail notes the fact in its narrative as that sender's unverified claim. `/wrap` looks once for a fact that Claude did not send, and a claim it moves to a memory entry keeps its label. An encrypted session sends no facts by itself. `CS_OTHER_SESSIONS_DISABLE=1` turns off the list and the sending.
 - When a turn ends with a handoff armed, the `cs` mod writes what became of the automatic `/clear` to the session log, as `Auto-clear:` lines: the count's start, then the `/clear` or the reason it did not run. A missed `/clear` also leaves one dim row in the transcript, which outlasts the toast. When the `/clear` runs has not changed.
+- On a Mac, `/job new` takes `--fenced` for a write job. The member's claude then runs in Claude Code's sandbox, with Code Mode off, and can write only the job's paths in the checkout, plus its own memory and plans. Fenced jobs with separate paths can run in one checkout at the same time, one per member. `/job send` opens the member with the fence, and so does `cs <member>` when you open it again while the job runs. Claude first runs `cs -fence-check`, which tests that the sandbox holds, and its shell commands then run without a permission prompt. cs refuses any start that would go without it, and says why. While the job runs, the member's claude cannot write `.git`, so `cs <member> -finish <feature>` waits until you close the job. Unity projects still take ordinary jobs.
+- A fenced job keeps its paths reserved while its member's claude runs. `/job close` records the outcome, then names the session to close. Close it and run `/job close` again to release the paths.
 
 ### Changed
 - `cs -msg`, `cs -msg log` and `cs -msg thread` show the day of each message beside its time. The log and the thread start with the same warning about other sessions' instructions as `cs -msg`.
@@ -16,6 +18,10 @@ All notable changes to cs are documented here. Release notes are also available 
 
 ### Fixes
 - `tests/ci_wait.sh` retries a failed `gh run view` read up to four times, each wait twice the one before, so a network outage of a few minutes no longer ends a CI wait with exit 4. At the default 30-second interval it waits 7.5 minutes in all.
+- `cs -rm <group>` refuses while a closed job of the group still holds a checkout, and names the job. Before, the removal dropped the claim even when the member's claude could still write. `--force` releases such a claim first, and stops when the member still runs. The picker's delete refuses the same case.
+- The picker no longer renames a group or a member while a job holds the member's checkout. It names the job to close.
+- `cs -rm` and the picker's delete no longer remove a session whose folder holds the folder of a job's member or group while the job holds the member's checkout or runs unattended, `--force` or not. They name the job to close.
+- A member adopted with `cs -adopt` can commit for its job with `cs -commit-paths --job`. cs refused each commit with `was taken by session <member>, not <member>`.
 
 ## 2026.12.3
 

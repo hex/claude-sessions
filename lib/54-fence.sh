@@ -66,11 +66,12 @@ _fence_tier() {  # session, file, tier, physical member, allowed roots[, coordin
              and .autoMemoryDirectory != ($alias+"/.cs/memory") then "autoMemoryDirectory"
           elif has("plansDirectory") and .plansDirectory != ".cs/plans" then "plansDirectory"
           elif has("sandbox") and (.sandbox|type)!="object" then "sandbox"
-          # A group coordinator (mode coordinator) accepts sandbox off in the
-          # user tier, as the true in its launch settings wins (A1(c)), and
-          # each excluded command a Bash deny rule can name (Q2(b)).
+          # Sandbox off is accepted in the user tier, as the true in the
+          # launch settings of a fenced job and of a group coordinator wins
+          # (A1(c)). A coordinator (mode coordinator) also accepts each
+          # excluded command a Bash deny rule can name (Q2(b)).
           elif ($s|has("enabled")) and $s.enabled != true
-            and ($mode != "coordinator" or $tier != "user" or $s.enabled != false) then "sandbox.enabled"
+            and ($tier != "user" or $s.enabled != false) then "sandbox.enabled"
           elif ($s|has("excludedCommands")) and ($mode != "coordinator" or
             ($s.excludedCommands | type != "array" or
               any(.[]; if type != "string" then true else . == "" or test("[()]") or test("[[:cntrl:]]") end)))
@@ -141,7 +142,11 @@ _fence_managed_and_user_tiers() {  # check, session, physical member, allowed ro
     "$1" "$2" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" user "$3" "$4" || return 1
 }
 
-_fence_policy() (
+# Every check a fenced claude's start must pass, printing the first refusal
+# with rc 1. Without <checkout> and <writes>, <ref>'s claim gives both and is
+# itself checked. cs -group job-new passes them for a job it has not made
+# yet, whose <ref> names no claim.
+_fence_policy() (  # session, folder, ref[, checkout, writes]
     local name="$1" folder dir root p file group gen writes w roots
     local -a grants=()
     # Use the same switch readers without reporting an unattended run.
@@ -161,8 +166,12 @@ _fence_policy() (
             return 1
         fi
     done
-    dir=$(_claim_dir "$3") && root=$(_claim_checkout "$dir") && gen=$(_claim_generation "$dir") &&
-        writes=$(_claim_writes "$3") || { echo "$name: cannot verify fenced claim"; return 1; }
+    if [ "$#" = 5 ]; then
+        dir=$(_claim_dir "$3") && root="$4" && writes="$5"
+    else
+        dir=$(_claim_dir "$3") && root=$(_claim_checkout "$dir") && gen=$(_claim_generation "$dir") &&
+            writes=$(_claim_writes "$3")
+    fi || { echo "$name: cannot verify fenced claim"; return 1; }
     group=${3##*/}; group=${group%@*}
     file="$SESSIONS_ROOT/$group/.cs/local/group/outside"
     if [ -e "$file" ] || [ -L "$file" ]; then
@@ -179,8 +188,10 @@ _fence_policy() (
         p=${p%/*}
     done
     _claim_fenced_repo "${3%%/*}" "$root" "$name" 2>&1 || return 1
-    _claim_descriptor "$root" "$group" "${3##*@}" "$name" "$gen" <(printf '%s\n' "$writes" | tr '\n' '\000') |
-        cmp -s - "$dir/claim" || { echo "$name: changed launch descriptor"; return 1; }
+    if [ "$#" != 5 ]; then
+        _claim_descriptor "$root" "$group" "${3##*@}" "$name" "$gen" <(printf '%s\n' "$writes" | tr '\n' '\000') |
+            cmp -s - "$dir/claim" || { echo "$name: changed launch descriptor"; return 1; }
+    fi
     while IFS= read -r w; do
         case "/$w/" in */../*|*/./*|*/.git/*|*/.claude/*|*/.cs/*|//*)
             echo "$name: unsafe write entry $w"; return 1 ;;
@@ -200,6 +211,10 @@ _fence_policy() (
             echo "$name: unsafe sandbox pattern"; return 1 ;;
         esac
     done <<< "$writes"
+    if _fence_unity_member "$folder" "$root" "$writes"; then
+        echo "$name: Unity projects take exclusive jobs; recreate the job without --fenced"
+        return 1
+    fi
     _fence_resolve_grants "$folder" "$root" "$dir" "$writes" "$name" 2>&1 || return 1
     local why
     why=$(_fence_member_complement check "$folder" "${grants[@]}") || {
@@ -218,8 +233,28 @@ _fence_policy() (
     done
 )
 
-# No cache roots until the attended Unity trial.
+# No cache roots: a fenced job takes no Unity member (_fence_unity_member).
 _fence_unity_roots() { :; }
+
+# Whether <member> is a Unity member: a Unity project, which
+# ProjectSettings/ProjectVersion.txt marks, is its folder, a folder above it
+# up to the checkout's top, or a folder below it on the way to a write path,
+# that path included. A project elsewhere in the checkout does not count.
+_fence_unity_member() {  # physical member, checkout, writes
+    local p w
+    while IFS= read -r w; do
+        p="$2/${w%/}"
+        case "$p/" in "$1"/*) ;; *) p="$1" ;; esac
+        while :; do
+            if [ -e "$p/ProjectSettings/ProjectVersion.txt" ] || [ -L "$p/ProjectSettings/ProjectVersion.txt" ]; then
+                return 0
+            fi
+            [ "$p" != "$2" ] || break
+            p=${p%/*}
+        done
+    done <<< "$3"
+    return 1
+}
 
 # Seatbelt folds case. A name escapes _unattended_all_but only if its
 # first byte outside ! through ~ follows a prefix of a kept name.
@@ -352,9 +387,12 @@ _fence_settings_json() {
     ) || return 1
     args="$(_sq "$session") $(_sq "$folder/.cs/local/job/requests") $(_sq "$dir/claim") $(_sq "$generation") $(_sq "$folder") $(_sq "$SESSIONS_ROOT") $(_sq "$7") $(_sq "$root/.git") $(_sq "$8")"
     local metadata
-    metadata=$(printf '%s\n' "$folder"; printf '%s\n' "$deny" | sed -n 's|/\.cs$||p') || return 1
-    # Keep canonical member bookkeeping writable. All other .cs spellings
-    # and other sessions use the coordinator's subtree rules.
+    metadata=$(printf '%s\n' "$deny" | sed -n 's|/\.cs$||p') || return 1
+    # Other sessions get the coordinator's rules for every spelling of .cs. The
+    # member gets none: Claude Code hands the sandbox the folder of each Edit
+    # deny rule, and the sandbox reads it without regard to case, so a rule for
+    # .CS would keep the worker's shell from its requests, memory and plans.
+    # The guard refuses the file tools those spellings of the member's .cs.
     metadata=$(_group_deny_json "$metadata") || return 1
     jq --arg member "$folder" --arg root "$root" --arg own "$(_fence_protected "$folder")" \
       --arg allow "$allow" --arg deny "$deny" --arg guard "$(_sq "$guard")" --arg args "$args" '
@@ -363,16 +401,33 @@ _fence_settings_json() {
         reduce (explode[] | [.] | implode) as $c ([""];
           [.[] + ($c, ($c|ascii_upcase))]) | .[];
       ($deny | split("\n") | unique) as $paths |
-      [.permissions.deny[] | select(endswith("/"+$member+"/.cs/**)")|not)] as $cs |
+      .permissions.deny as $cs |
       [($own | split("\n")[] | if . == $member+"/.claude" then $member+"/."+("claude"|spellings) else . end),
        ($root+"/."+("git"|spellings))] as $protected |
-      {sandbox:{enabled:true,failIfUnavailable:true,allowUnsandboxedCommands:false,
+      # In Code Mode the one tool of claude is REPL, which the guard denies.
+      # This value replaces the one a person set in the user settings.
+      {env:{CLAUDE_CODE_EXPERIMENTAL_CODE_MODE:"0"},
+       sandbox:{enabled:true,failIfUnavailable:true,allowUnsandboxedCommands:false,autoAllowBashIfSandboxed:true,
         filesystem:{allowWrite:($allow|split("\n")),denyWrite:$paths}},
-       permissions:{deny:([$paths[] | "Edit(/"+.+")"] + $cs + [$protected[] | "Edit(/"+.+"/**)"])},
+       # Under a folder whose Edit rule holds a character set, Claude Code
+       # refuses every Bash redirect, a granted one too. So the sets go to the
+       # sandbox alone, and the guard holds the file tools to the write set.
+       permissions:{deny:([$paths[] | select(contains("[")|not) | "Edit(/"+.+")"] + $cs + [$protected[] | "Edit(/"+.+"/**)"])},
        hooks:{PreToolUse:hook("";"pre"),PostToolUse:hook("Bash";"post"),PostToolUseFailure:hook("Bash";"failure"),Stop:hook("";"stop")}}' <<< "$metadata"
 }
 
-_fence_launch_args() {
+# The fence check of the claude being started, as the command its prompt gives
+# it (_fence_prompt); empty for a start without a fence.
+_CS_FENCE_CHECK=""
+
+# Adds the fence of <session>'s live fenced take to _CS_CLAUDE_ARGS and
+# exports what the worker's hooks and commands read; nothing for a session
+# with none. It also makes the folder the worker's requests go in, where the
+# fence check writes: the fence grants that folder, not the .cs/local
+# above it, so no claude it holds can make it. rc 1, saying why, when a step
+# fails.
+_fence_launch_args() {  # session[, ref of the take]
+    _CS_FENCE_CHECK=""
     local folder root dir gen writes launch nonce
     local token="$SESSIONS_ROOT/.checkouts/.takers/$1" ref="" generation="" token_id=""
     local taken_ref="${2:-}" record kind group job member taker
@@ -395,13 +450,64 @@ _fence_launch_args() {
         [ "$(_claim_taken_field "$dir" generation)" = "$gen" ] &&
         launch=$(_claim_taken_field "$dir" launch) && [ -n "$launch" ] &&
         [ ! -L "$dir/fence.json" ] && _fence_policy "$1" "$folder" "$taken_ref" &&
+        cs_mkdir_inside "$folder/.cs/local/job/requests" &&
         nonce=$(_claim_new_generation) && [ ! -L "$dir/fence.launch" ] &&
         cs_write_atomic "$dir/fence.launch" echo "$nonce" &&
         rm -f -- "$dir/fence.ready" &&
         cs_write_atomic "$dir/fence.json" _fence_settings_json "$folder" "$root" "$dir" "$1" "$writes" "$gen" "$launch" "$nonce" ||
         { echo "cannot prepare fence from $dir/claim" >&2; return 1; }
+    # The fence is the only launch settings its claude gets. The gate refuses
+    # a taker that is a group or has an unattended run going, but not one
+    # that became either while an earlier claude of the same open ran.
+    [ "${#_CS_CLAUDE_ARGS[@]}" = 0 ] || { echo "cannot start with the fence of $dir/claim beside ${_CS_CLAUDE_ARGS[*]}" >&2; return 1; }
     _CS_CLAUDE_ARGS+=(--settings "$dir/fence.json")
+    _CS_FENCE_CHECK="cs -fence-check $nonce"
     export CS_FENCE_TOP="$root" CS_FENCE_WRITES="$writes" CS_FENCE_CLAIM="$dir/claim" CS_FENCE_GENERATION="$gen"
+}
+
+# The launch prompt of a claude with a fence: <prompt>, with the fence check
+# before its work. claude runs a command its own prompt gives it, and is wary
+# of one that only the guard's refusal names. The check takes the place of
+# the /color re-apply, which runs no model turn. Any other slash command goes
+# as it is, since text before it would make it plain words.
+_fence_prompt() {  # prompt
+    local check="Before anything else, run cs's fence check, as one Bash call: $_CS_FENCE_CHECK."
+    case "$1" in
+        ''|'/color '*) printf '%s\n' "$check Then wait for my next message." ;;
+        /*) printf '%s\n' "$1" ;;
+        "Spawned by "*". "*) printf '%s\n' "${1%%. *}. $check ${1#*. }" ;;
+        *) printf '%s\n' "$check $1" ;;
+    esac
+}
+
+# cs -fence-check <launch nonce>, the one command the guard lets a fenced
+# claude run before its other tools: two writes that show whether the sandbox
+# holds. The first, in the folder of the worker's requests, has to land, in the
+# place of whatever an earlier check left there and through no link. The
+# second, in the checkout's .git, has to be refused with EPERM, the sandbox's
+# answer. The guard opens the tools on the line printed for that end alone
+# (hooks/fence-guard.sh). A file that lands in .git stays, for the guard to
+# find.
+_fence_check_run() {  # launch nonce
+    local why
+    if [ "$#" != 1 ] || [ "$(cat "${CS_FENCE_CLAIM%/*}/fence.launch" 2>/dev/null)" != "$1" ]; then
+        why="$* is not the code of this window's fence check"
+    elif why=$(perl -MErrno=EPERM -MFcntl -e '
+        my ($scratch, $target, $generation) = @ARGV;
+        my ($first, $second);
+        unlink $scratch;
+        sysopen($first, $scratch, O_WRONLY | O_CREAT | O_EXCL) && print({$first} "$generation\n") && close($first)
+            or die "cannot write $scratch: $!\n";
+        sysopen($second, $target, O_WRONLY | O_CREAT | O_EXCL)
+            and die "the sandbox let the write of $target through\n";
+        $! == EPERM or die "the write of $target ended with: $!\n";
+    ' -- "$CLAUDE_SESSION_DIR/.cs/local/job/requests/.probe-$CS_FENCE_GENERATION" \
+        "$CS_FENCE_TOP/.git/.probe-$CS_FENCE_GENERATION" "$CS_FENCE_GENERATION" 2>&1); then
+        echo "fence check passed: the sandbox refused the write into .git: operation not permitted"
+        return 0
+    fi
+    echo "fence check failed: $why" >&2
+    return 1
 }
 
 # Separate writable index scratch from proof inputs and Git temporary files.

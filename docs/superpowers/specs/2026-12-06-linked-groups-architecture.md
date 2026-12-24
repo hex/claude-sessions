@@ -83,7 +83,7 @@ Where it strains:
 | File | Sole writer of | Functions |
 |---|---|---|
 | `lib/15-lock.sh` (existing) | nothing new | `_cs_claude_process_running`, `cs_session_running` |
-| `lib/54-checkouts.sh` (new) | `$SESSIONS_ROOT/.checkouts/` | `cs_checkout_key`, `cs_checkout_status`, `cs_checkout_claim`, `cs_checkout_writer`, `_claim_publish`, `_claim_take`, `_claim_snapshot`, `_claim_mark_shared`, `_claim_add_commit`, `_claim_release`, `_claims_naming_member` |
+| `lib/54-checkouts.sh` (new) | `$SESSIONS_ROOT/.checkouts/` | `cs_checkout_key`, `cs_checkout_status`, `cs_checkout_claim`, `cs_checkout_writer`, `_claim_publish`, `_claim_take`, `_claim_snapshot`, `_claim_mark_shared`, `_claim_add_commit`, `_claim_release`, `_claims_naming` |
 | `lib/54-commit-paths.sh` (new) | git writes in a user's checkout outside the session-create, `-finish` and autosave paths | `run_commit_paths`, `_commit_paths_commit_and_prove` |
 | `lib/54-groups.sh` (new) | `<group>/.cs/local/group/`, `<group>/.cs/local/jobs/`, `$SESSIONS_ROOT/.groups/` | `run_group`, `_group_members`, `_group_attach_args`, `_group_consents`, `_job_id_ok`, `_job_check_takeable`, `_job_state`, `_job_close` |
 | `lib/52-spawn.sh` | seeds (as today) | `run_spawn --job`, `_spawn_precheck` |
@@ -240,7 +240,7 @@ _claim_snapshot()       # key, toplevel: nothing when snapshot exists
 _claim_mark_shared()    # key, session
 _claim_add_commit()     # key, sha: the caller holds the helper's lock
 _claim_release()        # key, group, job: refuses a claim naming another job; takes the mutex
-_claims_naming_member() # member -> prints "<group>/<job>" per live claim; rc 0 (captured)
+_claims_naming() # member|group, session dir -> prints group, job, member, claim dir per live claim; rc 2 with what cs cannot read (captured)
 ```
 
 Lock order: `.checkouts/.mutex.lock` is taken only inside `_claim_publish` and `_claim_release`, never while another `_cs_lock` is held. So `_queue_accept` publishes and takes **before** it takes `queue.accept.mutex.lock`. The helper holds only its own lock, `cs-commit-paths.lock` in the checkout's git folder. The launch gate takes none: `_claim_mark_shared` appends with `cs_append_inside`, and one launch of a session runs at a time under its session lock.
@@ -338,7 +338,7 @@ _job_close()          # group, id, asked outcome -> outcome written, then _claim
 
 - **One owner per fact.** The checkout's facts belong to `lib/54-checkouts.sh`, keyed by the checkout, which is what "one writer per checkout" is about. The coordinator's decisions belong to `lib/54-groups.sh`. Neither writes the other's files, and the seed consumer and the accept call the checkout functions instead of writing a receipt.
 - **One way per task.** All three routes (spawn, mail, self) publish, take and snapshot through the same three calls; Shape A has no owner for the self route. Two sessions on one toplevel share one claim folder. The helper finds the facts from the cwd's checkout, never told a member name.
-- **Callers know least.** `_spawn_precheck`, `_remote_open_window`, the accept and job-send ask one function; the launch asks one gate; removal asks `_claims_naming_member`, which the TUI mirrors by reading `.checkouts/*/claim` for a `member:` line, with no git.
+- **Callers know least.** `_spawn_precheck`, `_remote_open_window`, the accept and job-send ask one function; the launch asks one gate; removal asks `_claims_naming`, which the TUI mirrors by reading `.checkouts/*/claim` for a `member:` line, with no git.
 - **Where the cost went.** A job's history no longer stays in the member: once it is closed, only the group's `outcome` holds it. Refusing a late take after a close moves from "the receipt still exists" to `_job_check_takeable` reading the group's record, which the accept has to read anyway to refuse a forged `job` field.
 
 ## 5. The changed paths
@@ -375,7 +375,7 @@ Accepted edge: a hand open that took a plain (job-less) seed and then answers `n
 ### 5.8 Close and removal
 - `/job close` calls `job-close` (4.6).
 - `/group remove <member>` refuses while the group has a job for that member with no `outcome`.
-- `cs -rm <member>` refuses while `_claims_naming_member` prints anything; the TUI's `remove_session_path` gains the same refusal, reading `.checkouts/*/claim`.
+- `cs -rm <member>` refuses while `_claims_naming member` prints anything; the TUI's `remove_session_path` gains the same refusal, reading `.checkouts/*/claim`.
 - `cs -rm <group>` refuses while the group has a job with no `outcome`; `--force` closes each as `abandoned` (which releases its claim), then removes the session and `.groups/consent/<group>`. The TUI refuses a group with open jobs and offers no force.
 
 ## 6. Chokepoints

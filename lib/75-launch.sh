@@ -278,6 +278,10 @@ _launch_seed_is_the_jobs_own() {  # session, group, id, token
 # terminal said yes to opening over, at the gate's first call. A shell
 # variable, never exported: it is this open's answer alone.
 _CS_GATE_YES=""
+# The fenced job, <group>/<id>, whose own spawned window this open is, and
+# the generation of its reservation (_launch_fenced_seed). _CS_FENCED_REF is
+# that reservation, and after the gate's second call the live fenced take of
+# the session being opened, which _claude_launch_args binds each claude to.
 _CS_FENCED_OPEN=""
 _CS_FENCED_REF=""
 _CS_FENCED_GENERATION=""
@@ -297,6 +301,35 @@ _launch_fenced_seed() {  # session, records, token
     return 1
 }
 
+# Settles one open of a folder that holds a live fenced take, whose claim
+# folder is <claim dir>. It returns for the recorded taker, by name, once the
+# fence policy admits it: that open's claude carries the take's fence
+# (_fence_launch_args). Any other claude there would start without it, or
+# beside other settings, so the open is refused: another name for the folder;
+# claude remote-control, which builds no claude command line; and a taker
+# that is also a group or has an unattended run going, as either adds
+# settings of its own (_claude_launch_args). cs -group add and cs -spawn
+# keep a member from being either, but nothing holds that until here.
+_launch_fenced_taker() {  # session_name, session_dir, claim dir, [remote mode]
+    local ref job taker also=""
+    ref=$(_claim_ref_of "$3") || error "invalid claim folder: $3"
+    job="${ref#*/fenced/}"
+    job="${job%@*}/${job#*@}"
+    taker=$(_claim_taken_field "$3" session)
+    if [ "$taker" != "$1" ]; then
+        [ ! "$SESSIONS_ROOT/$taker" -ef "$2" ] || error "fenced job $job is taken by $taker; open it with: cs $taker"
+        error "fenced job $job is taken by $taker, which no longer names this folder; $1 cannot start"
+    fi
+    [ -z "${4:-}" ] || error "fenced job $job is taken by $1, and claude remote-control starts without its fence; open it with: cs $1"
+    if _group_members "$SESSIONS_ROOT/$1" > /dev/null; then
+        also="is a group with a roster of its own"
+    elif _unattended_rails_on "$1"; then
+        also="has an unattended run going"
+    fi
+    [ -z "$also" ] || error "fenced job $job is taken by $1, which $also, so its claude would get settings beside the fence; $1 cannot start"
+    # The gate has checked the ref the spawned window's seed names already.
+    [ "$ref" = "$_CS_FENCED_REF" ] || _fence_check "$1" "$2" "$ref"
+}
 
 # Every open of <session> but its own spawned job window's asks here whether
 # a job's claim holds the checkout its folder lies in (architecture 5.6),
@@ -317,21 +350,34 @@ _launch_fenced_seed() {  # session, records, token
 # held checkout is recorded in the claim's shared, on the yes the first
 # call got; a claim that came to hold the checkout since that call is
 # asked about here.
-_launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spawn token]
-    local name="$1" dir="$2" unattended="${3:-}" first="${4:-}" token="${5:-}"
+# A live fenced take on the folder is settled first, at both calls, for
+# every open there (_launch_fenced_taker). The first call finds it among the
+# checkout's claims. The second finds it by the taker's token, as the folder
+# may since have become a Git root of its own, whose claims do not hold it;
+# it leaves the take in _CS_FENCED_REF, so no claude this open starts goes
+# without the fence. Any other session of a fenced checkout is refused
+# (_claim_refuse_fenced).
+_launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spawn token, remote mode]
+    local name="$1" dir="$2" unattended="${3:-}" first="${4:-}" token="${5:-}" remote="${6:-}"
     local rec rc=0 kind group job member taker cdir ref why top held answer=""
     if [ -z "$first" ]; then
-        local fenced_job="${_CS_FENCED_OPEN:-}"
+        local fenced_job
         if [ -n "${_CS_FENCED_REF:-}" ]; then
             _fence_check "$name" "$dir" "$_CS_FENCED_REF"
         fi
-        if [ -z "$fenced_job" ]; then
-            fenced_job=$(_claim_fenced_job_of "$name") || {
-                [ "$?" != 1 ] || exit 1
-                error "cannot verify the fenced take of $name; it cannot start"
-            }
+        fenced_job=$(_claim_fenced_job_of "$name") || {
+            [ "$?" != 1 ] || exit 1
+            error "cannot verify the fenced take of $name; it cannot start"
+        }
+        if [ -n "$fenced_job" ]; then
+            cdir=$(_claim_naming_job "${fenced_job%/*}" "${fenced_job#*/}") \
+                || error "cannot verify the fenced take of $name; it cannot start"
+            _launch_fenced_taker "$name" "$dir" "$cdir" "$remote"
+            _CS_FENCED_REF=$(_claim_ref_of "$cdir") && top=$(_claim_checkout "$cdir") \
+                || error "cannot verify the fenced take of $name; it cannot start"
+            _claim_snapshot "$_CS_FENCED_REF" "$top"
+            return 0
         fi
-        [ -z "$fenced_job" ] || error "fenced job $fenced_job is taken, but the launch fence is unavailable; $name cannot start"
     fi
     # The session lock already advertises this opener at the final gate.
     # Serialize its read with any publisher that scanned before that lock
@@ -350,6 +396,12 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
                 return 0
             fi
             while IFS=$'\037' read -r kind group job member taker cdir; do
+                if [ -n "$first" ] && [ "$kind" = fenced ] && [ "$taker" != - ] \
+                    && [ "$SESSIONS_ROOT/$taker" -ef "$dir" ] \
+                    && ! _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$job"; then
+                    _launch_fenced_taker "$name" "$dir" "$cdir"
+                    return 0
+                fi
                 if [ "$kind" = fenced ] && [ "$taker" = "$name" ]; then
                     ref=$(_claim_ref_of "$cdir") || error "invalid claim folder: $cdir"
                     _fence_check "$name" "$dir" "$ref"
@@ -664,11 +716,12 @@ launch_claude_code() {
     # The session is open and every export above is in place: `--remote`
     # serves it through claude remote-control instead of starting claude.
     # A staged spawn seed stays staged for an interactive open, since the
-    # server takes no prompt to kick it with, and one line says so.
+    # server takes no prompt to kick it with, and one line says so. A live
+    # fenced take is not served (_launch_fenced_taker).
     if [ -n "$remote_mode" ]; then
         [ ! -f "$SESSIONS_ROOT/.spawn/$session_name.seed" ] \
             || warn "A spawn seed is staged for $session_name; it stays staged for the next cs $session_name, since claude remote-control takes no prompt to start it with."
-        _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended"
+        _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended" "" "" "$remote_mode"
         _serve_remote "$session_name" "$session_dir" "$remote_mode"
     fi
 
@@ -1013,6 +1066,12 @@ EOF
         fi
     fi
     _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended"
+    # A fenced worker's commits and results are requests, which the guard's
+    # receipts (receipt_text in hooks/fence-guard.sh) answer: its first prompt
+    # says in the same words what comes between one and the next.
+    if [ -n "$spawn_kick" ] && [ -n "$_CS_FENCED_REF" ]; then
+        spawn_kick="${spawn_kick%.}. cs answers each commit or result with a receipt. Acknowledge it with cs -request-ack <operation>; until then cs refuses the next request."
+    fi
 
     # Arming the ritual is an explicit action the user took seconds ago, so it
     # outranks a spawn seed staged earlier. The queue is already armed by this
@@ -1434,9 +1493,11 @@ EOF
         # stays to start a fresh one if it cannot and to detach a vault.
         # CS_LEAD_PID is this shell's pid and claude is its child here, so the
         # hooks know the lead by the claim its SessionStart writes (cs_is_lead).
-        SECONDS=0
         local rc=0
         _claude_launch_args "$session_name" "$launch_prompt" --name "$claude_name" --resume "$resume_id"
+        # SECONDS says how long claude lived, for the quick-failure check
+        # below, so it starts after cs has built the command line.
+        SECONDS=0
         # shellcheck disable=SC2086
         $CLAUDE_CODE_BIN "${_CS_CLAUDE_ARGS[@]}" || rc=$?
         # A claude can end because its session was removed under it
@@ -1483,11 +1544,15 @@ EOF
 
 # claude's arguments for one start, in _CS_CLAUDE_ARGS: the rails of the
 # session's unattended run while it is going (_unattended_add_rails), then a
-# group's member folders (_group_attach_args), then the site's own arguments, then the launch prompt when there is one, in claude's
-# one positional slot. Every site that starts claude builds its command line
-# here, so none can start a going run without its rails. A start of a going
-# run, fresh or a resume, whose launch prompt is none, or only the /color
-# re-apply, which runs no model turn, takes the run's prompt for its queue
+# group's member folders (_group_attach_args), then the fence of the
+# session's fenced take (_fence_launch_args), which refuses to start beside
+# either, as the gate does (_launch_fenced_taker), then the site's own
+# arguments, then the launch prompt when there is one, in claude's one
+# positional slot. A claude with a fence always gets one, which has it run
+# the fence check first (_fence_prompt). Every site that starts claude builds
+# its command line here, so none can start a going run without its rails. A
+# start of a going run, fresh or a resume, whose launch prompt is none, or only
+# the /color re-apply, which runs no model turn, takes the run's prompt for its queue
 # (_unattended_start_prompt) in its place, so the run works on with nobody
 # there to type; the color is applied again at the first start once the
 # run has ended. Claude Code may switch a fresh start in bypassPermissions
@@ -1505,6 +1570,7 @@ _claude_launch_args() {  # session_name, launch_prompt, site arguments...
     _group_attach_args "$name"
     _fence_launch_args "$name" "${_CS_FENCED_REF:-}" || error "cannot prepare fenced settings for $name"
     _CS_CLAUDE_ARGS+=("$@")
+    [ -z "$_CS_FENCE_CHECK" ] || prompt=$(_fence_prompt "$prompt")
     case "$prompt" in
         ''|'/color '*)
             if _unattended_rails_on "$name" \

@@ -53,7 +53,7 @@ _group_link_only_why_open() {  # name
 # cs -group add <member> --consent yes|no
 # cs -group rm <member>
 # cs -group list --porcelain   "<member>\037<yes|no>\037<attached, or not attached: why>\037<busy|waiting|idle|running|closed>"
-# cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>
+# cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] [--fenced] --brief <file>
 #                              stdout: the job's id
 # cs -group jobs --porcelain   "<id>\037<member>\037<state>\037<last route or ->\037<outcome or ->"
 # cs -group job-send <id>
@@ -711,6 +711,60 @@ _group_abandon_jobs() {  # name
     done <<< "$jobs"
 }
 
+# The jobs of the group whose folder is <group dir> that a live claim names
+# (_claims_naming), one "<group>\037<id>\037<member>" line each, as the claim
+# spells them, in the order of their ids. Beside the jobs with no outcome,
+# that is a fenced job closed while its member's claude ran, a close killed
+# before its release, and a job whose record cs cannot read. The claims are
+# read only when the group has a job folder. rc 2, printing what cs cannot
+# read, as _claims_naming.
+_group_held_jobs() {  # group dir
+    local d claims group id member jobs=""
+    for d in "$1/.cs/local/jobs"/*; do
+        [ ! -d "$d" ] || jobs=yes
+    done
+    [ -n "$jobs" ] || return 0
+    claims=$(_claims_naming group "$1") || { printf '%s\n' "$claims"; return 2; }
+    while IFS=$'\037' read -r group id member _; do
+        [ -z "$id" ] || printf '%s\037%s\037%s\n' "$group" "$id" "$member"
+    done <<< "$claims" | env LC_ALL=C sort -u
+}
+
+# Settles the claims that name jobs of the group cs -rm takes with the entry
+# <name> (_group_held_jobs), its jobs with no outcome aside, which
+# _refuse_group_with_open_jobs and _group_abandon_jobs settle first: once the
+# group is no session, such a claim holds nothing, while its member's claude
+# may still write under it. Claims or a job record cs cannot read refuse the
+# removal in every mode, and "check" looks for nothing else, so cs -rm
+# --force refuses over them before it closes a job. "refuse" names each job
+# that holds a checkout; "release" finishes the release of each
+# (_job_close). Called directly: a release that is refused stops the removal.
+# The picker's delete, which offers no force, refuses the same
+# (unreleased_jobs_refusal in tui/src/session.rs).
+_settle_group_held_jobs() {  # name, check|refuse|release
+    local held group id member record rc=0 removed=0 listed=""
+    held=$(_group_held_jobs "$SESSIONS_ROOT/$1") || rc=$?
+    [ "$rc" != 0 ] || [ -n "$held" ] || return 0
+    _group_removed_by "$1" > /dev/null || removed=$?
+    [ "$removed" != 1 ] || return 0
+    [ "$rc" = 0 ] \
+        || error "cs -rm: cs cannot read the claims ($held), so it cannot tell whether a job of $1 still holds a checkout; nothing was removed; repair that claim by hand, or delete it once no job uses it, then remove $1"
+    while IFS=$'\037' read -r group id member; do
+        record="$SESSIONS_ROOT/$1/.cs/local/jobs/$id"
+        _job_record "$SESSIONS_ROOT/$1" "$id" \
+            || error "cs -rm: job $group/$id ($member) still holds a checkout, and cs cannot read its record $record/job; nothing was removed; repair that record and close the job, or remove $record by hand once no claude works for it"
+        listed="${listed:+$listed, }$group/$id ($member)"
+    done <<< "$held"
+    [ "$2" != check ] || return 0
+    [ "$removed" = 0 ] \
+        || error "cs -rm: $(_session_link_only_why "$1"); its jobs still hold a checkout: $listed; put the folder back under the sessions root, then close each again with /job close <id>"
+    [ "$2" = release ] \
+        || error "cs -rm: $1 has jobs that still hold a checkout: $listed; end each member's session, then close each again with /job close <id> in $1, or add --force"
+    while IFS=$'\037' read -r group id member; do
+        _job_close "$group" "$id" abandoned
+    done <<< "$held"
+}
+
 # Removes the member lists of group <group> once cs -rm removed it, so a
 # session given its name later is spawned by no member's word and given no
 # member's control, and its launch folder, so that session's claude starts
@@ -1054,7 +1108,7 @@ _job_new() {
     local route="" task="" explicit_mode=no has_task=no _JOB_SHARED_WITH=""
     local fenced=no member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock lock_rc=0 lock_why
     local -a writes=()
-    local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>"
+    local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] [--fenced] --brief <file>"
     while [ $# -gt 0 ]; do
         case "$1" in
             --unattended) route=unattended; shift ;;
@@ -1148,7 +1202,8 @@ _job_new() {
         [ "$(_fence_platform)" = darwin ] || error "cs -group job-new: fenced jobs require working sandbox-exec on macOS (platform $(uname -s))"
         [ "$self" = no ] || error "cs -group job-new: fenced self jobs need a dedicated launch and are disabled"
         rec=$(cs_checkout_key "$folder") || error "cannot identify the checkout of $member"
-        _claim_fenced_repo "${rec%%$'\037'*}" "$top" "$member" || exit 1
+        key="${rec%%$'\037'*}"
+        _claim_fenced_repo "$key" "$top" "$member" || exit 1
         rec=$(cs_checkout_claims "$folder") || { [ "$?" != 2 ] || error "cannot read claims on $top$(_claim_fenced_detail "$rec")"; }
         _claim_check_sessions "$top" "$_GROUP_NAME" "$rec"
     fi
@@ -1159,6 +1214,12 @@ _job_new() {
     now=$(date +%s)
     id="${_GROUP_GIVEN_JOB:-$now-$$-$RANDOM}"
     _job_id_ok "$id" || error "cs -group job-new: cs made a job id of the wrong shape: $id"
+    if [ "$fenced" = yes ]; then
+        # What would refuse the job's claude refuses the job here, while
+        # there is nothing to undo.
+        why=$(_fence_policy "$member" "$folder" "$key/fenced/$_GROUP_NAME@$id" "$top" "$(printf '%s\n' "${writes[@]}")") \
+            || error "$why"
+    fi
     jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
     # The roster lock, held from the membership check to the job record, as
     # cs -group rm holds it from its open-job check to the roster: a removal

@@ -297,7 +297,8 @@ test_human_prompt_sources_kept() {
 
 # cs launches claude with a kick as its positional prompt, and Claude Code
 # stamps that record promptSource "typed". The fixtures copy the kick texts
-# built in lib/40-state.sh (rotation handoff) and lib/75-launch.sh (spawn);
+# built in lib/40-state.sh (rotation handoff), lib/75-launch.sh (spawn) and
+# lib/54-fence.sh (fence check);
 # the pins below fail when either wording moves without the filter.
 test_cs_launch_kicks_dropped() {
     local f; f="$(proj_file projA)"
@@ -311,11 +312,13 @@ test_cs_launch_kicks_dropped() {
         "2026-07-01T10:00:03Z" '{"promptSource": "typed"}'
     add_msg "$f" "Continue from the pending rotation handoff." \
         "2026-07-01T10:00:04Z" '{"promptSource": "typed"}'
+    add_msg "$f" "Before anything else, run cs's fence check, as one Bash call: cs -fence-check 0123456789abcdef0123456789abcdef. Then wait for my next message." \
+        "2026-07-01T10:00:05Z" '{"promptSource": "typed"}'
     run_build > /dev/null || { echo "  FAIL: build exited non-zero"; return 1; }
-    if grep -q -e "pending rotation handoff" -e "Send results with" -e "brief is .cs/brief.md" "$(corpus_path)"; then
+    if grep -q -e "pending rotation handoff" -e "Send results with" -e "brief is .cs/brief.md" -e "fence-check" "$(corpus_path)"; then
         echo "  FAIL: a cs launch kick reached the corpus"; return 1
     fi
-    assert_file_contains "$(corpus_path)" "4 machine-authored" \
+    assert_file_contains "$(corpus_path)" "5 machine-authored" \
         "stats should count the launch kicks as machine-authored" || return 1
     assert_file_contains "$(corpus_path)" "Continue from where we stopped" \
         "a typed message sharing the opening words must be kept" || return 1
@@ -331,6 +334,9 @@ test_cs_launch_kicks_dropped() {
     assert_file_contains "$SCRIPT_DIR/../lib/75-launch.sh" \
         '_work="Your brief is .cs/brief.md: read it first."' \
         "brief kick wording moved; update the corpus filter" || return 1
+    assert_file_contains "$SCRIPT_DIR/../lib/54-fence.sh" \
+        "Before anything else, run cs's fence check, as one Bash call: " \
+        "fence check wording moved; update the corpus filter" || return 1
 }
 
 # A side agent's note reaches the prompt in one of two drafts the person sends

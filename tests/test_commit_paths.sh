@@ -2421,6 +2421,29 @@ run_test test_missing_checkout_sealed
 run_test test_missing_checkout_uncertain
 run_test test_missing_claim_sealed
 
+# art is a session only a link leads to. Its claude can review the operation
+# its closed job left, and another session's cannot.
+test_linked_member_reviews_its_closed_job() (
+    _parallel_jobs || return 1
+    local store
+    store=$(_receipt_store) || return 1
+    echo art > "$REPO/art/a.txt"
+    _interrupt_before_commit || return 1
+    _parallel_commit art
+    assert_eq 137 "$RC" "helper interrupted" || return 1
+    rm -f "$TEST_TMPDIR/tools/git" "$TEST_TMPDIR/tools/ln" || return 1
+    mv "$history/studio@art" "$TEST_TMPDIR/removed" || return 1
+    _parallel_close art failed > /dev/null 2>&1 || return 1
+    : > "$TEST_TMPDIR/named"
+    CLAUDE_SESSION_NAME=game _commit_paths --job studio/art --accept-head
+    assert_eq "1 Error: job studio/art was taken by session art, not game; nothing committed" "$RC $ERR" "another session" || return 1
+    CLAUDE_SESSION_NAME=art _commit_paths --job studio/art --accept-head
+    assert_eq 0 "$RC" "its own session: $ERR" || return 1
+    assert_not_exists "$store/active" "reviewed" || return 1
+)
+
+run_test test_linked_member_reviews_its_closed_job
+
 _review_without_commit() (
     _parallel_jobs || return 1
     local store id sha base ref gen
@@ -2627,6 +2650,16 @@ _callback() {
         "$dir/claim" "$gen" "$folder" "$SESSIONS_ROOT" "$gen" "$REPO/peer" nonce <<< "${3:-$input}"
 }
 
+# The text a hook hands claude for the receipt of request <operation>.
+_receipt_text() {  # operation, receipt
+    printf 'cs request %s: %s\nAcknowledge it with cs -request-ack %s; until then cs refuses the next request.' "$1" "$2" "$1"
+}
+
+# The receipt in the text a hook handed claude.
+_receipt_of() {  # hook text
+    sed -n '1s/^cs request [^ ]*: //p' <<< "$1"
+}
+
 _callback_setup() {
     local member
     _request_fixture || return 1
@@ -2651,7 +2684,8 @@ test_request_hooks() (
     out=$(_callback game post) || rc=$?
     wait "$pid" || rc=$?
     assert_eq 0 "$rc" "concurrent callbacks" || return 1
-    jq -e '.hookSpecificOutput.additionalContext | fromjson | .exit==0' <<< "$out" >/dev/null || return 1
+    out=$(_receipt_of "$(jq -r .hookSpecificOutput.additionalContext <<< "$out")") || return 1
+    assert_eq 0 "$(jq -r .exit <<< "$out")" "receipt of the commit" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/stop")" "quiet success" || return 1
     assert_eq 2 "$(git -C "$REPO" rev-list --count HEAD)" "exactly one commit" || return 1
     _run_change game ack 1 || return 1
@@ -2665,7 +2699,7 @@ run_test test_request_hooks
 
 test_request_failure_callback() (
     _callback_setup || return 1
-    local payload out gen receipt stop
+    local payload out gen receipt stop expected
     gen=$(_claim_generation "$history/studio@game") || return 1
     _queue_change game art/a.txt 1 || return 1
     payload='{"tool_name":"Bash","tool_input":{"command":"cs -commit-paths --job studio/game -m game"},"tool_use_id":"tool-1","error":"Exit code 1","is_interrupt":false}'
@@ -2673,9 +2707,10 @@ test_request_failure_callback() (
     assert_eq PostToolUseFailure "$(jq -r .hookSpecificOutput.hookEventName <<< "$out")" "deliver refusal on Bash failure" || return 1
     receipt=$(cat "$journal/$gen.1/receipt") || return 1
     jq -e '.state=="completed" and .exit!=0' <<< "$receipt" >/dev/null || return 1
-    assert_eq "$receipt" "$(jq -r .hookSpecificOutput.additionalContext <<< "$out")" "protected failure receipt" || return 1
+    expected=$(_receipt_text "$gen.1" "$receipt") || return 1
+    assert_eq "$expected" "$(jq -r .hookSpecificOutput.additionalContext <<< "$out")" "protected failure receipt" || return 1
     stop=$(_callback game stop) || return 1
-    assert_eq "$receipt" "$(jq -r .reason <<< "$stop")" "Stop repeats the same refusal" || return 1
+    assert_eq "$expected" "$(jq -r .reason <<< "$stop")" "Stop repeats the same refusal" || return 1
     assert_eq 1 "$(git -C "$REPO" rev-list --count HEAD)" "no peer commit" || return 1
 )
 
@@ -2697,7 +2732,7 @@ _request_writer() (
         seq=$((i+$3))
         _queue_change "$1" "$path" "$seq" || return 1
         time result=$(_callback "$1" post) || return 1
-        jq -e '.hookSpecificOutput.additionalContext | fromjson | .exit==0' <<< "$result" >/dev/null ||
+        _receipt_of "$(jq -r .hookSpecificOutput.additionalContext <<< "$result")" | jq -e '.exit==0' >/dev/null ||
             { echo "$result" >&2; return 1; }
         _ack_change "$1" "$seq" >/dev/null && _callback "$1" stop || return 1
     done
@@ -2768,7 +2803,9 @@ test_request_interruptions() (
     assert_eq 0 "$rc" "resume callback" || return 1
     assert_eq 2 "$(git -C "$REPO" rev-list --count HEAD)" "resume from protected bytes" || return 1
     first=$(_run_change game) || return 1
-    assert_eq "$first" "$(jq -r .hookSpecificOutput.additionalContext <<< "$out")" "repeat delivery" || return 1
+    for out in "$out" "$(_callback game post)"; do
+        assert_eq "$(_receipt_text "$gen.1" "$first")" "$(jq -r .hookSpecificOutput.additionalContext <<< "$out")" "repeat delivery" || return 1
+    done
     unlink "$op/receipt" || return 1
     assert_eq "$first" "$(_run_change game)" "rebuild missing receipt from completion" || return 1
     _ack_change game 1 >/dev/null || return 1
@@ -3141,6 +3178,7 @@ test_request_idle_ack() (
     _callback game post >/dev/null || return 1
     _game_request -request-resume >/dev/null || return 1
     _ack_change game 1 >/dev/null || return 1
+    assert_eq "" "$(_callback game post)" "an acknowledged request prints nothing" || return 1
     _callback game stop || return 1
     assert_eq "" "$(ls -A "$slot")" "empty slot after worker acknowledgement" || return 1
     printf '#!/bin/sh\necho called > "$HOME/called"\n' > "$TEST_TMPDIR/pm/cs"

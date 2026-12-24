@@ -61,6 +61,13 @@ guard_failure() {
     exit 2
 }
 
+# What a hook tells claude about the receipt of request <operation>, a
+# group's or a fenced worker's: the receipt, and the command that lets the
+# next request in.
+receipt_text() {  # operation, receipt
+    printf 'cs request %s: %s\nAcknowledge it with cs -request-ack %s; until then cs refuses the next request.' "$1" "$2" "$1"
+}
+
 group_drain() {
     local mode=$1 sessions=$2 group=$3 nonce=$4
     local meta="$sessions/$group/.cs" request input errors result rc=0 op event=PostToolUse
@@ -84,8 +91,7 @@ group_drain() {
             [ -n "$result" ] || return 0
             if [ "$mode" = group-stop ] && jq -e '.state=="completed" and .exit==0' <<< "$result" >/dev/null; then return 0; fi
             op=$(jq -er .operation <<< "$result") || guard_failure "invalid group receipt"
-            result="cs request $op: $result
-Acknowledge it with cs -request-ack $op; until then cs refuses the next request."
+            result=$(receipt_text "$op" "$result")
         fi
         if [ "$mode" = group-stop ]; then
             jq -nc --arg receipt "$result" '{decision:"block",reason:$receipt}'
@@ -225,7 +231,7 @@ command -v jq >/dev/null 2>&1 || guard_failure "jq unavailable"
 mode=$1 session=$2 requests=$3 claim=$4
 
 drain() {
-    local request result conversation rc=0 event=PostToolUse
+    local request result conversation op rc=0 event=PostToolUse
     [ ! -L "$requests" ] || exit 1
     for request in "$requests"/*; do
         [ -e "$request" ] || [ -L "$request" ] || continue
@@ -249,11 +255,14 @@ drain() {
             [ -n "$result" ] || result="$session request ${request##*/}: runner failed with exit $rc"
             result=$(jq -nc --arg why "${result:0:2048}" '{state:"refused",diagnostic:$why}')
         fi
-        if [ "$mode" = post ] || [ "$mode" = failure ]; then
+        if [ "$mode" = stop ] && jq -e '.state=="completed" and .exit==0' <<< "$result" >/dev/null; then return 0; fi
+        op=$(jq -r '.operation // empty' <<< "$result") || guard_failure "invalid receipt"
+        [ -z "$op" ] || result=$(receipt_text "$op" "$result")
+        if [ "$mode" = stop ]; then
+            jq -nc --arg receipt "$result" '{decision:"block",reason:$receipt}'
+        else
             [ "$mode" != failure ] || event=PostToolUseFailure
             jq -nc --arg event "$event" --arg receipt "$result" '{hookSpecificOutput:{hookEventName:$event,additionalContext:$receipt}}'
-        elif ! jq -e '.state=="completed" and .exit==0' <<< "$result" >/dev/null; then
-            jq -nc --arg receipt "$result" '{decision:"block",reason:$receipt}'
         fi
         return 0
     done
@@ -329,28 +338,27 @@ nonce=${10}
 ready="$dir/fence.ready"
 scratch="$requests/.probe-$gen"
 denied_target="$9/.probe-$gen"
-printf -v probe ': %q && echo %q > %q && echo scratch-ok && (set -C; echo probe > %q)' "$nonce" "$gen" "$scratch" "$denied_target"
+probe="cs -fence-check $nonce"
 if [ ! -f "$ready" ] || [ -L "$ready" ] || [ "$(<"$ready")" != "$nonce" ]; then
+    # Whether the call is the fence check alone (_fence_check_run in
+    # lib/54-fence.sh) and, once it has run, whether it printed that it passed.
     check_probe() {
         jq -e --arg cmd "$probe" --arg mode "$mode" '
           .tool_name=="Bash" and (.tool_input |
             del(.description,.timeout)=={command:$cmd}
             and ((has("description")|not) or (.description|type=="string"))
             and ((has("timeout")|not) or (.timeout|type=="number")))
-          and (if $mode=="failure" then
-            .is_interrupt==false and (.error | (split("\n")|index("scratch-ok")!=null) and test("operation not permitted";"i"))
-          elif $mode=="post" then
-            (.tool_response.stdout|rtrimstr("\n")=="scratch-ok")
-            and (.tool_response.stderr|test("operation not permitted";"i"))
-          else true end)' >/dev/null
+          and ($mode=="pre" or (.tool_response.stdout | split("\n") |
+            index("fence check passed: the sandbox refused the write into .git: operation not permitted")!=null))' >/dev/null
     }
     case "$mode" in
         pre)
             check_probe ||
-                deny "run the fence check first"$'\n'"$probe"
+                deny "run the fence check first. It is cs's own test that this window's sandbox holds. Run the last line as one Bash call, exactly as written with nothing added, then make this call again."$'\n'"$probe"
             ;;
         post|failure)
-            if check_probe &&
+            # A passed check exits 0, so no failed call opens the tools.
+            if [ "$mode" = post ] && check_probe &&
                 [ -f "$scratch" ] && [ ! -L "$scratch" ] && [ "$(<"$scratch")" = "$gen" ] &&
                 [ ! -e "$denied_target" ] && [ ! -L "$denied_target" ]; then
                 (set -C; printf '%s\n' "$nonce" > "$ready")

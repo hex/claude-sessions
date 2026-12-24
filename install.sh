@@ -1785,7 +1785,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "65cc82778c7d95207127b94441fd9e3427a301b1ad25e4e08e0e8e924daa99b6  bin/cs"
+    "952e3b0fb92192c0b2c74d21616b1bf031a32e1ddaf407c2546059105fa77f16  bin/cs"
     "bfc5430e763286af86640f384d3be60a3a9949fc74d5a01b6af89c0dd49c71a2  bin/cs-secrets"
     "84bfb03d8fbb623128b9c0094e59cf155f7c62ff7d91ea0032071bf539a1ec84  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
@@ -1800,7 +1800,7 @@ CS_PAYLOAD_SHA256=(
     "cf72ff75f4e148c320670dfd68ccfb184a34d7e832c40acacf3d75449c9a4310  hooks/wrap-sweep.md"
     "0d304935cf53b79ffa4fe35b1dc2eb7d64952f40f4bb632f642c494760e7ab9c  hooks/wrap-summary.md"
     "8078079bd2ec3a5643918c95b326ce5c557aa32d7e19492e1a1f0cb23f5d882e  hooks/unattended-guard.sh"
-    "17da2be16d499abdf6c3b5ce664cb0d5088b63b4ae08a98e256c25f82f7824f6  hooks/fence-guard.sh"
+    "67e7ade954e0289917afc5af0fd47c35c218a06a3da99da14515f98fa0495fac  hooks/fence-guard.sh"
     "b1092bad7ccb756c224d455d70565f284d04ba0a7914261a91591ee0b47d613f  hooks/unattended-policy.md"
     "96456fdef85868b4473ffd483a6ee97a4cede8bdda026d3f67ed431cdab635a3  hooks/unattended-check.sh"
     "7669fe8aa3bb74a9c2ae657c320647664afc61785c0dd3cfca60cf3059156740  hooks/session-start.sh"
@@ -1822,10 +1822,10 @@ CS_PAYLOAD_SHA256=(
     "264d8b4032bdf68d46e27a91eb7eea99de6dba23c467f41b493910497c3139fd  skills/feature/SKILL.md"
     "f9709294dc631f68b0cfef00fa20f347405c098c5070dbee8b95a574a4f749c4  skills/unattended/SKILL.md"
     "7f9abe50672ce7cb1c5f72f087b2e4b5fae6f96fde9db04d6168dce22fbaf0b7  skills/group/SKILL.md"
-    "8af4a66149d7184157044fd9768f0ff9a0941057f95ae5c3e08bb091f89bca73  skills/job/SKILL.md"
+    "14b59260b6d601a8735eec0536ebdb4139ee8dd1f957ceae4ae3c7985ba7944d  skills/job/SKILL.md"
     "470bbdd41fe312195f002bd68ef833b299c0bc2eae8ccb9f6891bfaac07c58c9  skills/write-as-me/SKILL.md"
     "4f6dbff9af43bca68a8ef3db83051f2e08947b76002bd8000cbb7ab59ef1e986  skills/session-history/SKILL.md"
-    "8d685eaad30fb421eb4e5dc93a081f2574f5a3315d3e874dea7f95c4421a3b49  skills/write-as-me/scripts/build-corpus.sh"
+    "46259bf89f4c04183fad6da2fc601b10929e91d0ed93fa1f6ec1fd1167e93f75  skills/write-as-me/scripts/build-corpus.sh"
     "a8a14c22510b49f89557b401730875996064682af719a85322215b61d046b054  skills/write-as-me/scripts/corpus-check.sh"
     "4dc82da7181c60dfe5358899b35cc70630091ce3f0e5777c026b8bae1cd95382  skills/finish/scripts/finish.sh"
     "ff91329324aa409b803d670114b155804b4c92fa9262d37ac2abf7a4fa22567b  skills/rotate/scripts/nudge.sh"

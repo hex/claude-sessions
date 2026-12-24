@@ -464,7 +464,25 @@ _cs_lies_within() {  # path, ancestor
     done
 }
 
-# Until fenced dispatch exists, every route stops before staging work.
+# True when the session at the sessions-root entry <entry> is another than
+# the one at <dir>, with its folder inside that one's: the physical folder
+# <entry> leads to, so an entry that links into <dir> counts. False when
+# <dir> is a link, whose removal or rename takes no folder with it. Twin of
+# entry_inside in tui/src/session.rs.
+_cs_entry_inside() {  # entry, dir
+    local phys
+    [ ! "$1" -ef "$2" ] && [ ! -L "$2" ] || return 1
+    phys=$(cd -P -- "$1" 2> /dev/null && pwd -P) || return 1
+    _cs_lies_within "$phys" "$2"
+}
+
+# True when the sessions-root entries <entry> and <dir> are one folder.
+_cs_same_entry() {  # entry, dir
+    [ "$1" -ef "$2" ]
+}
+
+# A fenced reservation among <records> stops the route before it stages work.
+# The job's own spawn and the open of its taker pass before they ask here.
 _claim_refuse_fenced() {  # member, records
     local row group job
     row=$(_claim_select "$2" fenced) || return 0
@@ -694,16 +712,18 @@ _claim_naming_job() {  # group, id
     printf '%s' "$found"
 }
 
-# The live claims whose member is the session whose folder is <dir>, one
-# "<group>\037<job>\037<claim dir>" line each, in name order
-# (_claim_folders). The member is that session when its sessions-root entry
-# is the same folder (-ef), so a name typed in another letter case or a
-# link to the folder counts. A stale claim (ruling 13) holds nothing and is
-# left out. rc 2, printing what it cannot read, when cs cannot read the
-# claims, when a claim holds a NUL byte, or when a claim it cannot read
-# names no member or this one.
-_claims_naming_member() {  # session dir
-    local folders d rec rc line group job member found=""
+# The live claims whose member, or whose group, is the session whose folder
+# is <dir>, one "<group>\037<job>\037<member>\037<claim dir>" line each, in
+# name order (_claim_folders). The claim names that session when the
+# sessions-root entry it names is the same folder (-ef), so a name typed in
+# another letter case or a link to the folder counts. <test>, a function
+# given that entry and <dir>, asks something else in its place
+# (_cs_entry_inside: the session's folder lies inside <dir>). A stale claim
+# (ruling 13) holds nothing and is left out. rc 2, printing what it cannot
+# read, when cs cannot read the claims, when a claim holds a NUL byte, or
+# when a claim it cannot read names no member (group) or this one.
+_claims_naming() {  # member|group, session dir, [test]
+    local folders d rec rc line group job member name found="" names="${3:-_cs_same_entry}"
     folders=$(_claim_folders) || { _claim_walk_problem "$folders"; return 2; }
     while IFS= read -r d; do
         [ -n "$d" ] || continue
@@ -717,7 +737,9 @@ _claims_naming_member() {  # session dir
                 job="${rec%%$'\037'*}"
                 rec="${rec#*$'\037'}"
                 member="${rec%%$'\037'*}"
-                [ ! "$SESSIONS_ROOT/$member" -ef "$1" ] || found="$found$group"$'\037'"$job"$'\037'"$d"$'\n'
+                name="$member"
+                [ "$1" = member ] || name="$group"
+                ! "$names" "$SESSIONS_ROOT/$name" "$2" || found="$found$group"$'\037'"$job"$'\037'"$member"$'\037'"$d"$'\n'
                 ;;
             1 | 3) ;;
             *)
@@ -725,13 +747,13 @@ _claims_naming_member() {  # session dir
                     printf '%s\n' "$d"
                     return 2
                 fi
-                member=""
+                name=""
                 while IFS= read -r line || [ -n "$line" ]; do
                     case "$line" in
-                        "member: "?*) member="${line#member: }"; break ;;
+                        "$1: "?*) name="${line#"$1: "}"; break ;;
                     esac
                 done < "$d/claim"
-                if [ -z "$member" ] || ! _cs_claim_field_ok "$member" || [ "$SESSIONS_ROOT/$member" -ef "$1" ]; then
+                if [ -z "$name" ] || ! _cs_claim_field_ok "$name" || "$names" "$SESSIONS_ROOT/$name" "$2"; then
                     printf '%s\n' "$d"
                     return 2
                 fi
@@ -1671,7 +1693,7 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
             && _claim_record_head "$1" "$head" "$branch" || error "cannot initialize fenced history for $2/$3"
     fi
     stage=$(cs_mktemp_in "$dir" .cs-tmp.taken.XXXXXX) || error "cannot stage $dir/taken"
-    if ! printf 'route: %s\nsession: %s\nat: %s\ngeneration: %s\nlaunch: %s\nworker: disabled\n' \
+    if ! printf 'route: %s\nsession: %s\nat: %s\ngeneration: %s\nlaunch: %s\n' \
         "$4" "$member" "$(date +%s)" "$generation" "${7:-$generation}" > "$stage" \
         || ! ln -- "$stage" "$dir/taken"; then
         rm -f -- "$stage"
@@ -2044,15 +2066,21 @@ _claim_token_detail() {  # token path, diagnostics only
     fi
 }
 
-# Unit 4 records that no worker could start. Unknown or future launch
-# records still require positive evidence that every writer has stopped.
+# A take requires positive evidence that every writer has stopped: its job
+# is closed, it is of this generation, and the session that took it does not
+# run (cs_session_running), as that session's claude started with the job's
+# write grant. A take that names no session, or a process list cs cannot
+# read, is no such evidence.
 _claim_require_stopped() {  # dir, group, id
-    if [ -e "$1/taken" ] || [ -L "$1/taken" ]; then
-        _job_closed "$SESSIONS_ROOT/$2/.cs/local/jobs/$3" \
-            && [ "$(_claim_taken_field "$1" worker)" = disabled ] \
-            && [ "$(_claim_taken_field "$1" generation)" = "$(_claim_generation "$1")" ] \
-            || error "cannot confirm that all writers of $2/$3 stopped; its reservation stays"
-    fi
+    local taker ps_out
+    [ -e "$1/taken" ] || [ -L "$1/taken" ] || return 0
+    taker=$(_claim_taken_field "$1" session)
+    _job_closed "$SESSIONS_ROOT/$2/.cs/local/jobs/$3" \
+        && [ "$(_claim_taken_field "$1" generation)" = "$(_claim_generation "$1")" ] \
+        && [ -n "$taker" ] && ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null) \
+        || error "cannot confirm that all writers of $2/$3 stopped; its reservation stays"
+    ! cs_session_running "$taker" "$ps_out" \
+        || error "session $taker still runs with the fence of $2/$3; its reservation stays until that session is closed"
 }
 
 # A failed send must first exclude a concurrent take. Cancel the observed
