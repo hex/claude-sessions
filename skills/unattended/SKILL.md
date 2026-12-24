@@ -37,7 +37,8 @@ Do these steps in this order, every time, and skip none:
    showed, and question 2 names the task the goal covers.
 5. Apply the answers to the file. When an answer changes the brief, rewrite
    the file, and say in the report what changed.
-6. Spawn that file as it stands (**Spawn**).
+6. Spawn that file as it stands (**Spawn**). In a group session on a Mac
+   the user types the line that starts it (**Spawn in a group**).
 7. Compare the counts `cs -spawn` prints with the brief the user confirmed
    (**Check the counts**).
 
@@ -85,7 +86,10 @@ if not.
     name (`<base>@<task>.seed.stale` or `<base>@<task>+<n>.seed.stale`),
     and nothing else: a start refused in the run's own window leaves these,
     and `cs -spawn` takes that session again. An open by hand that set a
-    seed aside leaves them too, with the session in use since, so check that
+    seed aside leaves them too, with the session in use since. In a group
+    session on a Mac (`$CS_GROUP_LAUNCH` has a value) the sandbox refuses two
+    of the commands that tell the cases apart, so there the session holds
+    the name: pick another `<task>` as below. Elsewhere check that
     the session is not open and holds no work of its own, with one command:
     `git -C <root>/<base> rev-list --left-right --count HEAD...cs/<task>; git -C <root>/<base>@<task> status --porcelain --branch --untracked-files=normal -- ':(exclude).cs'; git -C <root>/<base>@<task> stash list; cs -live; cs <base>@<task> -conversations`.
     Keep the name only when each of these holds:
@@ -269,6 +273,9 @@ Write the draft to a file of its own in this session's `.cs/local/`, the
 machine-local folder git ignores, inside this conversation's working
 folder. This command makes the file and prints its path:
 `(cd -- "$CLAUDE_SESSION_DIR/.cs/local" && f=$(mktemp unattended-brief.XXXXXX) && printf '%s\n' "$CLAUDE_SESSION_DIR/.cs/local/$f")`.
+In a group session on a Mac, where `$CS_GROUP_LAUNCH` has a value, the
+sandbox denies `.cs/local`. Run this one there instead:
+`(cd -- "$CLAUDE_SESSION_DIR" && umask 077 && mkdir -p .cs/group-requests/drafts && cd ./.cs/group-requests/drafts && f=$(mktemp unattended-brief.XXXXXX) && printf '%s\n' "$CLAUDE_SESSION_DIR/.cs/group-requests/drafts/$f")`.
 mktemp runs from inside that folder and gets only the file's name: uutils
 mktemp refuses a template that is not UTF-8, and the session's path need
 not be. A subshell runs it, so the working folder stays put. Each run
@@ -374,6 +381,30 @@ below). Sort a refusal by its subject:
   open, a failed `tmux new-window`.
   Print it verbatim, remove the brief file and stop. Never run the
   `rm -rf` or `git branch -D` a refusal names; the user makes that call.
+
+## Spawn in a group
+
+In a group session on a Mac (`$CS_GROUP_LAUNCH` has a value) only the user
+can start a run, as its `## Done when` commands run outside the sandbox. Run
+the same `cs -spawn` line. It starts nothing and exits 1, and what it prints
+says which of two answers you got:
+
+- **The approval line**, `<group>: an unattended spawn needs your approval;
+  type: !cs -spawn ... --brief-digest <hex>`. The brief passed. Above it cs
+  lists, under `Outside the sandbox:`, each command of the brief that runs
+  there and each allowed pattern that can start a `wh` call, or says that the
+  brief starts nothing outside the sandbox. Copy the list and the line word
+  for word into your reply, and ask the user to type the line from `!cs` on.
+- **Any other message** is a refusal. Sort it as above.
+
+The digest ties the line to the brief as it stands, so leave the file alone
+once cs has printed the line, and keep it until the user has typed the line
+and the counts match, or has said no. After a no, remove it and say no run
+started. When the typed line answers that the brief changed, show the user
+the file's current text, ask about the change, and only then run `cs -spawn`
+again for a new line. Never write or change a digest yourself. The checks
+that need the machine, such as a second run of the base, come only once the
+user types the line: sort their refusals as above too.
 
 ## Check the counts
 
