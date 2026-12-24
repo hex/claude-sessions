@@ -472,7 +472,6 @@ run_spawn() {
                 [ -s "$1" ] || error "cs -spawn --brief: $1 is empty"
                 brief="$1";;
             --brief-digest)
-                [ -n "${_GROUP_SUBMIT:-}" ] || error "Unknown option: $1. $usage"
                 [ "$#" -ge 2 ] || error "--brief-digest needs a value"
                 [ -z "$digest" ] || error "cs -spawn takes one --brief-digest"
                 shift
@@ -606,6 +605,19 @@ $spawner${job:+$_tab$job}
 "
         { printf '%s' "$_payload" && { [ -z "$brief" ] || cat "$brief"; }; } > "$staged" \
             || { rm -f "$staged" 2>/dev/null || :; error "cs -spawn: cannot stage the seed in $sdir"; }
+        if [ -n "$digest" ]; then
+            # An unattended seed has no task lines. Its token, spawner and
+            # two markers occupy four lines. Hash the bytes ln will publish.
+            local staged_digest
+            if ! staged_digest=$(tail -n +5 "$staged" | _cs_sha256_file); then
+                rm -f "$staged" || error "cs -spawn: cannot remove $staged"
+                error "cs -spawn: cannot compute the staged brief digest"
+            fi
+            if [ "$staged_digest" != "$digest" ]; then
+                rm -f "$staged" || error "cs -spawn: cannot remove $staged"
+                error "cs -spawn: the brief changed after the approval line was printed. Run cs -spawn again in the group to print a new line."
+            fi
+        fi
         if ! ln "$staged" "$seed" 2>/dev/null; then
             rm -f "$staged" 2>/dev/null || :
             [ ! -e "$seed" ] || error "A pending spawn for $name exists: $seed"
