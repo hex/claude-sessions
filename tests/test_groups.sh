@@ -5493,6 +5493,105 @@ run_test test_group_mail_read
 run_test test_group_mail_bound
 run_test test_group_msg_log
 
+_mark_fixture() {
+    _coordinator || return 1
+    mkdir -p "$CLAUDE_SESSION_META_DIR/handoffs" || return 1
+    printf -- '---\nstatus: unconsumed\n---\n' > "$CLAUDE_SESSION_META_DIR/handoffs/next.md"
+    marker="$CLAUDE_SESSION_META_DIR/local/pending-handoff"
+}
+
+_receipt() { jq -r '"\(.exit) \(.output)\(.diagnostic)"' <<< "$1"; }
+
+_group_ack() {  # sequence
+    "$CS_BIN" -request-ack "$CS_GROUP_LAUNCH.$1" && _drain
+}
+
+# A group's sandbox denies .cs/local, so the runner writes the mark. A
+# receipt nobody acknowledged is handed out again after a /clear, and arms
+# nothing a second time.
+test_group_mark_request() (
+    _mark_fixture || return 1
+    local first
+    _coordinator_submit 1 "$CS_BIN" -mark handoff next.md || return 1
+    first=$(_drain) || return 1
+    assert_eq "0 armed: next.md" "$(_receipt "$first")" "the receipt" || return 1
+    assert_eq next.md "$(cat "$marker")" "armed by the runner" || return 1
+    rm "$marker" || return 1
+    assert_eq "$first" "$(_drain)" "the same receipt again" || return 1
+    assert_not_exists "$marker" "armed once" || return 1
+)
+
+# The runner died between the intent and the receipt. The mark may have been
+# written and used since, so the replay looks at it and never writes.
+test_group_mark_replay() (
+    _mark_fixture || return 1
+    _coordinator_submit 1 "$CS_BIN" -mark handoff next.md && _drain > /dev/null || return 1
+    rm "$journal/$op/receipt" "$marker" || return 1
+    assert_eq "1 Error: cs -mark handoff next.md was interrupted before the mark was written, or the mark is gone since; run it again" \
+        "$(_receipt "$(_drain)")" "a missing mark" || return 1
+    assert_not_exists "$marker" "a replay arms nothing" || return 1
+    rm "$journal/$op/receipt" && echo next.md > "$marker" || return 1
+    assert_eq "0 armed: next.md" "$(_receipt "$(_drain)")" "a mark that stands" || return 1
+)
+
+# The sandboxed claude can write any request, so the runner checks the name
+# again.
+test_group_mark_forged() (
+    _mark_fixture || return 1
+    _stage_group mark handoff ../handoffs/next.md || return 1
+    assert_eq "1 Error: cs -mark handoff: '../handoffs/next.md' is not a plain file name" \
+        "$(_receipt "$(_drain)")" "refused by the runner" || return 1
+    assert_not_exists "$marker" "nothing armed" || return 1
+    ! _stage_group mark other next.md 2>/dev/null || { echo "  FAIL: an unknown mark was queued"; return 1; }
+)
+
+# The runner works out the task store from its own environment. One that
+# differs from the claude's would archive another list.
+test_group_archive_request() (
+    _coordinator || return 1
+    export CLAUDE_CODE_TASK_LIST_ID=studio CS_ACTOR=alice
+    unset CLAUDE_CONFIG_DIR
+    local store="$HOME/.claude/tasks/studio" id status
+    mkdir -p "$store" && : > "$store/.lock" || return 1
+    for id in 1 2; do
+        status=completed
+        [ "$id" = 1 ] || status=pending
+        printf '{\n  "id": "%s",\n  "subject": "row %s",\n  "description": "d",\n  "activeForm": "a",\n  "status": "%s",\n  "blocks": [],\n  "blockedBy": []\n}' \
+            "$id" "$id" "$status" > "$store/$id.json"
+    done
+    _coordinator_submit 1 "$CS_BIN" -archive-tasks answer yes || return 1
+    assert_eq "0 " "$(_receipt "$(_drain)")" "the answer's receipt" || return 1
+    assert_eq yes "$(cat "$CLAUDE_SESSION_META_DIR/local/task-archive")" "the answer" || return 1
+    _group_ack 1 || return 1
+    _coordinator_submit 2 "$CS_BIN" -archive-tasks run || return 1
+    assert_eq "1 Error: cs -archive-tasks: the task list here is $HOME/.claude/tasks/other, and the request names $store; nothing archived" \
+        "$(_receipt "$(CLAUDE_CODE_TASK_LIST_ID=other _drain)")" "another store" || return 1
+    assert_file_exists "$store/1.json" "the row stays" || return 1
+    _group_ack 2 || return 1
+    _coordinator_submit 3 "$CS_BIN" -archive-tasks run || return 1
+    assert_eq "0 Archived 1 completed task row to .cs/task-archive/$(date +%Y-%m-%d)/alice/studio" \
+        "$(_receipt "$(_drain)")" "the run's receipt" || return 1
+    assert_not_exists "$store/1.json" "the row moved" || return 1
+    assert_file_exists "$store/2.json" "the open row stays" || return 1
+)
+
+# tmux hands a window the environment its server started with, so a plain
+# session can inherit a group's launch. Scripts read that name as "this
+# claude's shell is sandboxed".
+test_plain_launch_drops_a_groups_launch() (
+    _studio_with_game || return 1
+    printf '#!/bin/bash\nprintf "%%s\\n" "${CS_GROUP_LAUNCH-none}" > "%s"\n' "$TEST_TMPDIR/seen" > "$TEST_TMPDIR/claude-env"
+    chmod +x "$TEST_TMPDIR/claude-env"
+    CS_GROUP_LAUNCH=0123456789abcdef0123456789abcdef CLAUDE_CODE_BIN="$TEST_TMPDIR/claude-env" "$CS_BIN" game <<< "" > /dev/null 2>&1 || return 1
+    assert_eq none "$(cat "$TEST_TMPDIR/seen")" "the claude of a plain session" || return 1
+)
+
+run_test test_group_mark_request
+run_test test_group_mark_replay
+run_test test_group_mark_forged
+run_test test_group_archive_request
+run_test test_plain_launch_drops_a_groups_launch
+
 test_group_reconcile_missing_launch() (
     _coordinator || return 1
     chmod 755 "$launch_dir"
@@ -6147,6 +6246,7 @@ test_group_local_forms() (
     for flag in -h -help --help -v -version --version -whoami -conversations; do _local_form "$flag" || return 1; done
     _local_form -vet-session "$CLAUDE_SESSION_DIR" && _local_form -search hello &&
         _local_form -narrative rotate && _local_form -group jobs &&
+        _local_form -checkpoint list && _local_form -archive-tasks plan &&
         _local_form -msg log && _local_form -msg thread &&
         _local_form -queue list && _local_form -queue log &&
         _local_form -config list && _local_form -config get CS_STATUSLINE_LAYOUT &&
@@ -6173,7 +6273,6 @@ test_group_refuse_who() { _sandbox_refuses -who -who; }
 test_group_refuse_history() { _sandbox_refuses -session-history-dirs -session-history-dirs; }
 test_group_refuse_paths() { _sandbox_refuses -commit-paths -commit-paths --job studio/x --accept-head; }
 test_group_refuse_paths_without_job() { _sandbox_refuses -commit-paths -commit-paths -m m --since HEAD --within art/ --snapshot s; }
-test_group_refuse_checkpoint() { _sandbox_refuses -checkpoint -checkpoint; }
 test_group_refuse_control() { _sandbox_refuses "-group a?b?" -group $'a\nb\t'; }
 
 test_group_secrets_help() (
@@ -6207,7 +6306,6 @@ run_test test_group_refuse_who
 run_test test_group_refuse_history
 run_test test_group_refuse_paths
 run_test test_group_refuse_paths_without_job
-run_test test_group_refuse_checkpoint
 run_test test_group_refuse_control
 run_test test_group_terminal_list
 
