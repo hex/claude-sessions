@@ -4360,7 +4360,8 @@ Error: cannot prepare fenced settings for game" "$rc $(printf '%s\n' "$out" | ta
     rc=0
     out=$("$CS_BIN" game <<< y 2>&1) || rc=$?
     assert_eq "1 Error: cannot prepare fenced settings for game" "$rc $(printf '%s\n' "$out" | tail -1)" "no request folder, no start" || return 1
-    assert_eq 1 "$(printf '%s\n' "$out" | grep -c "^mkdir: .*$game/.cs/local/job.*: Not a directory$")" "mkdir says why: $out" || return 1
+    assert_eq 1 "$(printf '%s\n' "$out" | grep -c '^mkdir: .*Not a directory$')" "mkdir says why: $out" || return 1
+    assert_eq 1 "$(printf '%s\n' "$out" | grep -c "^cannot make .*$game/.cs/local/job/requests$")" "cs names the folder: $out" || return 1
     assert_not_exists "$TEST_TMPDIR/argv-all" "claude never started" || return 1
     rm "$game/.cs/local/job" || return 1
     rc=0
