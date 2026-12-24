@@ -5503,7 +5503,14 @@ _mark_fixture() {
 _receipt() { jq -r '"\(.exit) \(.output)\(.diagnostic)"' <<< "$1"; }
 
 _group_ack() {  # sequence
-    "$CS_BIN" -request-ack "$CS_GROUP_LAUNCH.$1" && _drain
+    "$CS_BIN" -request-ack "$CS_GROUP_LAUNCH.$1" > /dev/null && _drain
+}
+
+# <args> queues request <sequence> from inside the sandbox, not yet drained.
+_group_queued() {  # sequence, args...
+    local id="$CS_GROUP_LAUNCH.$1"
+    shift
+    assert_eq "request $id queued; its result comes back after this command" "$("$CS_BIN" "$@" 2>&1)" "queue $*"
 }
 
 # A group's sandbox denies .cs/local, so the runner writes the mark. A
@@ -5512,7 +5519,7 @@ _group_ack() {  # sequence
 test_group_mark_request() (
     _mark_fixture || return 1
     local first
-    _coordinator_submit 1 "$CS_BIN" -mark handoff next.md || return 1
+    _group_queued 1 -mark handoff next.md || return 1
     first=$(_drain) || return 1
     assert_eq "0 armed: next.md" "$(_receipt "$first")" "the receipt" || return 1
     assert_eq next.md "$(cat "$marker")" "armed by the runner" || return 1
@@ -5525,7 +5532,7 @@ test_group_mark_request() (
 # written and used since, so the replay looks at it and never writes.
 test_group_mark_replay() (
     _mark_fixture || return 1
-    _coordinator_submit 1 "$CS_BIN" -mark handoff next.md && _drain > /dev/null || return 1
+    _group_queued 1 -mark handoff next.md && _drain > /dev/null || return 1
     rm "$journal/$op/receipt" "$marker" || return 1
     assert_eq "1 Error: cs -mark handoff next.md was interrupted before the mark was written, or the mark is gone since; run it again" \
         "$(_receipt "$(_drain)")" "a missing mark" || return 1
@@ -5559,16 +5566,16 @@ test_group_archive_request() (
         printf '{\n  "id": "%s",\n  "subject": "row %s",\n  "description": "d",\n  "activeForm": "a",\n  "status": "%s",\n  "blocks": [],\n  "blockedBy": []\n}' \
             "$id" "$id" "$status" > "$store/$id.json"
     done
-    _coordinator_submit 1 "$CS_BIN" -archive-tasks answer yes || return 1
+    _group_queued 1 -archive-tasks answer yes || return 1
     assert_eq "0 " "$(_receipt "$(_drain)")" "the answer's receipt" || return 1
     assert_eq yes "$(cat "$CLAUDE_SESSION_META_DIR/local/task-archive")" "the answer" || return 1
     _group_ack 1 || return 1
-    _coordinator_submit 2 "$CS_BIN" -archive-tasks run || return 1
+    _group_queued 2 -archive-tasks run || return 1
     assert_eq "1 Error: cs -archive-tasks: the task list here is $HOME/.claude/tasks/other, and the request names $store; nothing archived" \
         "$(_receipt "$(CLAUDE_CODE_TASK_LIST_ID=other _drain)")" "another store" || return 1
     assert_file_exists "$store/1.json" "the row stays" || return 1
     _group_ack 2 || return 1
-    _coordinator_submit 3 "$CS_BIN" -archive-tasks run || return 1
+    _group_queued 3 -archive-tasks run || return 1
     assert_eq "0 Archived 1 completed task row to .cs/task-archive/$(date +%Y-%m-%d)/alice/studio" \
         "$(_receipt "$(_drain)")" "the run's receipt" || return 1
     assert_not_exists "$store/1.json" "the row moved" || return 1
