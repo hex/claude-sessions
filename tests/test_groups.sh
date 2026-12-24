@@ -5403,16 +5403,20 @@ test_group_spawn_approval_refuses_hidden_characters() (
     _coordinator || return 1
     local brief="$TEST_TMPDIR/brief.md" case_ held
     for case_ in $'\033[2J|U+001B' $'\r|U+000D' $'\037|U+001F' $'\302\233|U+009B' $'\342\200\256|U+202E' \
-        $'\342\200\213|U+200B' $'\377|bytes that are not UTF-8'; do
+        $'\342\200\213|U+200B' $'\342\200\250|U+2028' $'\302\240|U+00A0' $'\315\217|U+034F' \
+        $'\343\205\244|U+3164' $'\342\240\200|U+2800' $'\342\200\215|U+200D' $'\357\270\217|U+FE0F' \
+        $'\377|bytes that are not UTF-8'; do
         held=${case_#*|}
         _group_approval_brief "$brief" "- \`echo ${case_%|*}paint\`" || return 1
         _group_refusal "Error: cs -spawn: a command of the brief holds $held, which the list the user approves would not show; remove it" \
             "$CS_BIN" -spawn game@t --brief "$brief" --unattended || return 1
     done
-    _group_approval_brief "$brief" $'- `echo pânză\t1`' || return 1
-    local out
-    out=$("$CS_BIN" -spawn game@t --brief "$brief" --unattended 2>&1)
-    assert_eq $'Done when: echo pânză\t1' "$(sed -n 2p <<< "$out")" "text that shows is listed" || return 1
+    # Persian writes a non-joiner inside a word; an emoji holds joiners and
+    # variation selectors.
+    local out text=$'echo pânză\t1 می\342\200\214خواهم 👩\342\200\215💻 ❤\357\270\217'
+    _group_approval_brief "$brief" "- \`$text\`" || return 1
+    out=$(PERL_UNICODE=SDA "$CS_BIN" -spawn game@t --brief "$brief" --unattended 2>&1)
+    assert_eq "Done when: $text" "$(sed -n 2p <<< "$out")" "text that shows is listed" || return 1
 )
 
 
