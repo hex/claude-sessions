@@ -202,36 +202,36 @@ _CS_LOCAL_NAMES='
  sorted source source_backend sources space span spare spawn
  spawn_args spawn_dir spawn_kick spawner spec spelled spid split
  split_line sq src src_dev src_space src_version srclog srv
- stage staged staging stale stale_record stalls stamp stamped
- start start5 started startgone startref startw state state_file
- statements states status status_icon status_text statuses stayed staying
- stem step steps stop stops store store_real stored
- stored_names stores strip_name stripped stuck sub subbin subfolder
- submodules subrc suffix sum sums switched system sz
- t tab table tag tag_filter tags tail taken
- taken_ref taker tampered tarball target target_backend target_dir target_files
- targets task task_args task_branch task_count tasks text tgroup
- them theme thread through tid tier timeline timeline_branch
- timeline_file timeout timer tip tips_rc title tjob tkey
- tlaunch tmember tmp tmpdir to todo tok token
- token_id tokens toks tool tools top total tracked
- tracked_tree_is_ours trailers transcript transcripts transport trash_cmd trash_err trash_paths
- trashed tree tries trimmed trip trusted try ts
- tty tui_bin tui_flags tui_output typed unattended unchanged uncopied
- unpinned unpinned_files unread unreadable unresolved unruled unsigned untargeted
- until untracked untracked_count untracked_listing untrusted unusable_age up update_arg
- update_cache_dir updated upper upto url usage use_age used
- user users_copies utf8_rc uuid v v1 v2 val
- value value_max valued var var_name vault vault_locked ver
- verb verdict version via via_tmux w w1 w2
- w3 w5 wait waited wakes want warn was
- weight what when where wholesale why wid width
- win window with_sig within witness witness_file wk woke
- word words wrap_w wrapper wrc writer writes written
- wt wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir
- wt_dirty wt_json wt_listing wt_name wt_real wt_root wt_shown wt_task
- wt_them wt_top wt_untracked x xy y y1 y2
- yes zsh_completion_dirs zsh_dir
+ stage staged staged_digest staging stale stale_record stalls stamp
+ stamped start start5 started startgone startref startw state
+ state_file statements states status status_icon status_text statuses stayed
+ staying stem step steps stop stops store store_real
+ stored stored_names stores strip_name stripped stuck sub subbin
+ subfolder submodules subrc suffix sum sums switched system
+ sz t tab table tag tag_filter tags tail
+ taken taken_ref taker tampered tarball target target_backend target_dir
+ target_files targets task task_args task_branch task_count tasks text
+ tgroup them theme thread through tid tier timeline
+ timeline_branch timeline_file timeout timer tip tips_rc title tjob
+ tkey tlaunch tmember tmp tmpdir to todo tok
+ token token_id tokens toks tool tools top total
+ tracked tracked_tree_is_ours trailers transcript transcripts transport trash_cmd trash_err
+ trash_paths trashed tree tries trimmed trip trusted try
+ ts tty tui_bin tui_flags tui_output typed unattended unchanged
+ uncopied unpinned unpinned_files unread unreadable unresolved unruled unsigned
+ untargeted until untracked untracked_count untracked_listing untrusted unusable_age up
+ update_arg update_cache_dir updated upper upto url usage use_age
+ used user users_copies utf8_rc uuid v v1 v2
+ val value value_max valued var var_name vault vault_locked
+ ver verb verdict version via via_tmux w w1
+ w2 w3 w5 wait waited wakes want warn
+ was weight what when where wholesale why wid
+ width win window with_sig within witness witness_file wk
+ woke word words wrap_w wrapper wrc writer writes
+ written wt wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count
+ wt_dir wt_dirty wt_json wt_listing wt_name wt_real wt_root wt_shown
+ wt_task wt_them wt_top wt_untracked x xy y y1
+ y2 yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -851,18 +851,22 @@ _cs_install_record() {
 # link to one, without reading it: a FIFO or a device can keep a read
 # waiting forever. Fails too when the file cannot be read or there is no
 # sha256sum or shasum to compute it.
-_cs_sha256_file() {  # file
+_cs_sha256_file() {  # file, or stdin with no arguments
     local out
-    [ -f "$1" ] || return 1
+    if [ "$#" -gt 0 ]; then
+        [ -f "$1" ] || return 1
+        _cs_sha256_file < "$1"
+        return
+    fi
     if command -v sha256sum >/dev/null 2>&1; then
-        out=$(sha256sum < "$1") || return 1
+        out=$(sha256sum) || return 1
     elif command -v shasum >/dev/null 2>&1; then
-        out=$(shasum -a 256 < "$1") || return 1
+        out=$(shasum -a 256) || return 1
     else
         return 1
     fi
     out="${out%% *}"
-    [ "${#out}" = 64 ] || return 1
+    [[ "$out" =~ ^[0-9a-f]{64}$ ]] || return 1
     printf '%s\n' "$out"
 }
 
@@ -3440,6 +3444,52 @@ cs_brief_items() {  # file, title
             if ($0 ~ /^`[^`]*`$/) $0 = substr($0, 2, length($0) - 2)
             if ($0 != "") print
         }'
+}
+
+# The run's ## Done when items, one per line, the fields split by the unit
+# separator, which unlike a tab is not IFS whitespace, so an empty field
+# survives a read: "command", the item's timeout in seconds and the command;
+# or "statement", nothing and the statement. Each line of the section is an
+# item, past the blanks that indent it, one list marker of any kind (-, * or
+# +, or a number with . or )) and a task box after it ([ ], [x]); an item that is one command in one
+# pair of backticks is a command, which cs runs outside the sandbox, and
+# anything else a statement the verifier reads the repo for. Markers of any
+# kind count, as a command read as a statement is one cs never runs. A command whose program is gtimeout or timeout,
+# by name or by path, with a duration (90, 90s, 10m, 2h, 1d) past its
+# options, at its start or after a wh call's wh [host] --, sets its own
+# timeout only for a positive duration. Zero disables the inner timeout,
+# so the check runner and the round deadline use the same fallback of
+# CS_UNATTENDED_CHECK_TIMEOUT seconds, 30 minutes by default.
+cs_brief_done_items() {  # file, default timeout
+    cs_brief_section "$1" "Done when" | env LC_ALL=C awk -v dflt="$2" '
+        { sub(/^[ \t]+/, ""); sub(/^([-*+]|[0-9]+[.)])[ \t]+/, ""); sub(/^\[[ xX]\][ \t]+/, "") }
+        $0 == "" { next }
+        /^`[^`]+`$/ {
+            cmd = substr($0, 2, length($0) - 2)
+            secs = dflt
+            prog = cmd
+            sub(/^wh[ \t]+([^ \t-][^ \t]*[ \t]+)?--[ \t]+/, "", prog)
+            n = split(prog, w, /[ \t]+/)
+            p = w[1]
+            sub(/.*\//, "", p)
+            if (p == "timeout" || p == "gtimeout") {
+                i = 2
+                while (i <= n && w[i] ~ /^-/) {
+                    if (w[i] == "-k" || w[i] == "-s" || w[i] == "--kill-after" || w[i] == "--signal") i++
+                    i++
+                }
+                if (i < n && w[i] ~ /^[0-9]+[smhd]?$/ && w[i] + 0 > 0) {
+                    unit = substr(w[i], length(w[i]))
+                    secs = w[i] + 0
+                    if (unit == "m") secs *= 60
+                    else if (unit == "h") secs *= 3600
+                    else if (unit == "d") secs *= 86400
+                }
+            }
+            print "command\037" secs "\037" cmd
+            next
+        }
+        { print "statement\037\037" $0 }'
 }
 
 # The ## Delivery items on stdin, as cs_brief_items prints them, each read
@@ -14793,22 +14843,56 @@ $FEATURE_BRIEF_SECTIONS
 EOF
 }
 
-run_spawn() {
-    local name="" brief="" unattended="" job=""
-    if [ -n "${_GROUP_SUBMIT:-}" ]; then
-        local arg quoted
-        for arg in "$@"; do
-            if [ "$arg" = --unattended ]; then
-                printf -v quoted ' %q' "$@"
-                _request_error "$_GROUP_NAME" "an unattended spawn needs your approval; type: !cs -spawn$quoted"
-                return 1
-            fi
-        done
+# Keep the preview and digest together even if another writer replaces the
+# draft. The final dot preserves trailing newlines through command substitution.
+# Reject NUL because a shell variable cannot carry it.
+_spawn_approval() {  # brief, quoted arguments
+    local bytes digest records patterns kind item shown=""
+    bytes=$(perl -e '
+        while (1) {
+            my $n = read STDIN, my $chunk, 65536;
+            exit 1 unless defined $n;
+            last unless $n;
+            exit 1 if index($chunk, "\0") >= 0;
+            print $chunk or exit 1;
+        }
+        print ".";
+    ' < "$1") || error "cs -spawn: cannot read $1 as a text brief"
+    bytes=${bytes%.}
+    digest=$(printf '%s' "$bytes" | _cs_sha256_file) || error "cs -spawn: cannot compute the brief digest"
+    records=$(printf '%s' "$bytes" | cs_brief_done_items /dev/stdin 1800) || error "cs -spawn: cannot read ## Done when"
+    patterns=$(printf '%s' "$bytes" | cs_brief_items /dev/stdin "Allowed commands") || error "cs -spawn: cannot read ## Allowed commands"
+    while IFS=$'\037' read -r kind _ item; do
+        [ "$kind" = command ] || continue
+        shown="${shown}Done when: $item
+"
+    done <<< "$records"
+    while IFS= read -r item; do
+        [ -n "$item" ] && _unattended_admits_wh "$item" || continue
+        shown="${shown}Allowed commands: $item
+"
+    done <<< "$patterns"
+    if [ -n "$shown" ]; then
+        printf 'Outside the sandbox:\n%s' "$shown" | _scrub_controls >&2 || return 1
+    else
+        echo "This brief starts nothing outside the sandbox." >&2
     fi
+    _request_error "$_GROUP_NAME" "an unattended spawn needs your approval; type: !cs -spawn$2 --brief-digest $digest"
+}
+
+run_spawn() {
+    local name="" brief="" unattended="" job="" quoted="" digest=""
     local usage='Usage: cs -spawn <name> [--brief <file> [--unattended]] [--task "..."] ...'
     local tasks
     tasks=()
     while [ $# -gt 0 ]; do
+        if [ -n "${_GROUP_SUBMIT:-}" ]; then
+            case "$1" in
+                --brief-digest) ;;
+                --brief|--task|--job) printf -v quoted '%s %q %q' "$quoted" "$1" "${2:-}" ;;
+                *) printf -v quoted '%s %q' "$quoted" "$1" ;;
+            esac
+        fi
         case "$1" in
             --task)
                 [ $# -ge 2 ] || error "--task needs a value"
@@ -14829,6 +14913,12 @@ run_spawn() {
                 [ -f "$1" ] && [ -r "$1" ] || error "cs -spawn --brief: cannot read $1"
                 [ -s "$1" ] || error "cs -spawn --brief: $1 is empty"
                 brief="$1";;
+            --brief-digest)
+                [ "$#" -ge 2 ] || error "--brief-digest needs a value"
+                [ -z "$digest" ] || error "cs -spawn takes one --brief-digest"
+                shift
+                [[ "$1" =~ ^[0-9a-f]{64}$ ]] || error "--brief-digest needs 64 lowercase hexadecimal digits"
+                digest="$1";;
             --unattended) unattended=1;;
             --job)
                 [ $# -ge 2 ] || error "--job needs a job id"
@@ -14843,6 +14933,13 @@ run_spawn() {
         shift
     done
     [ -n "$name" ] || error "$usage"
+    if [ -n "$digest" ] && { [ -z "$unattended" ] || [ -z "$brief" ]; }; then
+        error "--brief-digest requires --unattended and --brief"
+    fi
+    if [ -n "${_GROUP_SUBMIT:-}" ] && [ -n "$unattended" ] && [ -z "$brief" ]; then
+        _request_error "$_GROUP_NAME" "an unattended spawn needs your approval; type: !cs -spawn$quoted"
+        return 1
+    fi
     if [ -n "${_GROUP_SUBMIT:-}" ] && [ -n "$job" ]; then
         _request_error "$_GROUP_NAME" "cs -spawn --job is job-send's own step; send the job with cs -group job-send $job"
         return 1
@@ -14869,13 +14966,16 @@ run_spawn() {
         validate_session_name "$name"
     fi
     name=$(_on_disk_session_name "$name")
-    if [ -n "${_GROUP_SUBMIT:-}" ]; then
-        _group_submit spawn "$brief" "$name" ${tasks[@]+"${tasks[@]}"}
-        return
-    fi
     if [ -n "$unattended" ]; then
         _require_unattended_brief "$brief" "$name"
+        if [ -n "${_GROUP_SUBMIT:-}" ]; then
+            _spawn_approval "$brief" "$quoted"
+            return 1
+        fi
         _unattended_spawn_precheck "$name"
+    elif [ -n "${_GROUP_SUBMIT:-}" ]; then
+        _group_submit spawn "$brief" "$name" ${tasks[@]+"${tasks[@]}"}
+        return
     fi
     # The spawner is whatever the environment says. It becomes the worker's
     # report-back address and goes into its kick prompt, so it must be a
@@ -14947,6 +15047,19 @@ $spawner${job:+$_tab$job}
 "
         { printf '%s' "$_payload" && { [ -z "$brief" ] || cat "$brief"; }; } > "$staged" \
             || { rm -f "$staged" 2>/dev/null || :; error "cs -spawn: cannot stage the seed in $sdir"; }
+        if [ -n "$digest" ]; then
+            # An unattended seed has no task lines. Its token, spawner and
+            # two markers occupy four lines. Hash the bytes ln will publish.
+            local staged_digest
+            if ! staged_digest=$(tail -n +5 "$staged" | _cs_sha256_file); then
+                rm -f "$staged" || error "cs -spawn: cannot remove $staged"
+                error "cs -spawn: cannot compute the staged brief digest"
+            fi
+            if [ "$staged_digest" != "$digest" ]; then
+                rm -f "$staged" || error "cs -spawn: cannot remove $staged"
+                error "cs -spawn: the brief changed after the approval line was printed. Run cs -spawn again in the group to print a new line."
+            fi
+        fi
         if ! ln "$staged" "$seed" 2>/dev/null; then
             rm -f "$staged" 2>/dev/null || :
             [ ! -e "$seed" ] || error "A pending spawn for $name exists: $seed"
@@ -16344,6 +16457,14 @@ _unattended_sandbox_folder_refusal() {  # item
     return 1
 }
 
+# The prefix up to the first wildcard determines whether wh can match.
+_unattended_admits_wh() {  # pattern
+    case "${1%%\**}" in
+        ''|w|wh|wh[[:space:]]*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 # Why the run may not take the ## Allowed commands pattern <pattern>,
 # printed; fails when it may. A wh call leaves the sandbox, and Claude Code
 # lets a compound command out when each of its simple commands matches an
@@ -16354,10 +16475,7 @@ _unattended_sandbox_folder_refusal() {  # item
 # lets a wh call its pattern admits pass before the excluded rule reads it.
 # shellcheck disable=SC2016  # $( and the backtick are literal text, never expanded
 _unattended_wh_pattern_refusal() {  # pattern
-    case "${1%%\**}" in
-        ''|w|wh|wh[[:space:]]*) ;;
-        *) return 1 ;;
-    esac
+    _unattended_admits_wh "$1" || return 1
     case "$1" in
         *[\;\&\|\<\>\`]*|*'$('*|*$'\n'*) ;;
         *) return 1 ;;

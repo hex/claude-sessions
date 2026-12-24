@@ -611,18 +611,22 @@ _cs_install_record() {
 # link to one, without reading it: a FIFO or a device can keep a read
 # waiting forever. Fails too when the file cannot be read or there is no
 # sha256sum or shasum to compute it.
-_cs_sha256_file() {  # file
+_cs_sha256_file() {  # file, or stdin with no arguments
     local out
-    [ -f "$1" ] || return 1
+    if [ "$#" -gt 0 ]; then
+        [ -f "$1" ] || return 1
+        _cs_sha256_file < "$1"
+        return
+    fi
     if command -v sha256sum >/dev/null 2>&1; then
-        out=$(sha256sum < "$1") || return 1
+        out=$(sha256sum) || return 1
     elif command -v shasum >/dev/null 2>&1; then
-        out=$(shasum -a 256 < "$1") || return 1
+        out=$(shasum -a 256) || return 1
     else
         return 1
     fi
     out="${out%% *}"
-    [ "${#out}" = 64 ] || return 1
+    [[ "$out" =~ ^[0-9a-f]{64}$ ]] || return 1
     printf '%s\n' "$out"
 }
 

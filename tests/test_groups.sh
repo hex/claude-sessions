@@ -5366,6 +5366,49 @@ test_group_spawn_approval() (
     assert_not_exists "$CS_SESSIONS_ROOT/.spawn" "no seed staged" || return 1
 )
 
+_group_approval_brief() {  # path, Done when lines
+    printf '%s\n' '## Goal' paint '## Done when' "$2" '## Constraints' notes '## Context' notes \
+        '## Review' notes '## Report back' notes '## Delivery' '- goal: branch' \
+        '## Allowed commands' '- `wh * -- make test`' '- `npm test`' '' > "$1"
+}
+
+test_group_spawn_approval_digest() (
+    _coordinator || return 1
+    local brief="$TEST_TMPDIR/paint brief.md" digest quoted
+    _group_approval_brief "$brief" '1. [ ] `make check`
+- The paint is dry.' || return 1
+    digest=$(shasum -a 256 < "$brief") || return 1
+    printf -v quoted ' %q' game@t --brief "$brief" --unattended
+    _group_refusal "Outside the sandbox:
+Done when: make check
+Allowed commands: wh * -- make test
+studio: an unattended spawn needs your approval; type: !cs -spawn$quoted --brief-digest ${digest%% *}" \
+        "$CS_BIN" -spawn game@t --brief "$brief" --brief-digest "$(printf '%064d' 0)" --unattended || return 1
+    assert_not_exists "$slot" "no submission" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn" "no seed staged" || return 1
+)
+
+test_group_spawn_approval_invalid_brief() (
+    _coordinator || return 1
+    local brief="$TEST_TMPDIR/brief.md"
+    _group_approval_brief "$brief" '' || return 1
+    _group_refusal "Error: cs -spawn --unattended: $brief has no item under ## Done when; an unattended run ends when its items hold, one per line" \
+        "$CS_BIN" -spawn game@t --brief "$brief" --unattended || return 1
+)
+
+test_group_spawn_approval_scrubs_escape() (
+    _coordinator || return 1
+    local brief="$TEST_TMPDIR/brief.md" digest quoted
+    _group_approval_brief "$brief" $'- `echo \033[2Jpaint`' || return 1
+    digest=$(shasum -a 256 < "$brief") || return 1
+    printf -v quoted ' %q' game@t --brief "$brief" --unattended
+    _group_refusal "Outside the sandbox:
+Done when: echo [2Jpaint
+Allowed commands: wh * -- make test
+studio: an unattended spawn needs your approval; type: !cs -spawn$quoted --brief-digest ${digest%% *}" \
+        "$CS_BIN" -spawn game@t --brief "$brief" --unattended || return 1
+)
+
 test_group_spawn_fields() (
     _coordinator || return 1
     mkdir "$slot" || return 1
@@ -5406,6 +5449,9 @@ test_group_spawn_seed() { _spawn_interrupted "begun window"; }
 test_group_spawn_window() { _spawn_interrupted "done window"; }
 run_test test_group_spawn_approval
 run_test test_group_spawn_fields
+run_test test_group_spawn_approval_digest
+run_test test_group_spawn_approval_invalid_brief
+run_test test_group_spawn_approval_scrubs_escape
 run_test test_group_spawn_submit
 run_test test_group_spawn_seed
 run_test test_group_spawn_window

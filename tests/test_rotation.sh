@@ -3924,6 +3924,28 @@ _cost_pair() {  # growth, optional sid and window
     echo "ok $((200000 + $1)) 168000 228000 328000 ${3:-400000} ${2:-$UUID_B}" > "$cost_dir/context-marks"
 }
 
+test_handoff_cost_group_skips_recording() {
+    local -x CS_GROUP_LAUNCH=group
+    local sub out rc
+    _cost_setup || return 1
+    _cost_pair 25000 || return 1
+    printf '40000\nh 23000\n' > "$cost_cache" || return 1
+    cp "$cost_dir/rotate-start" "$TEST_TMPDIR/baseline" || return 1
+    cp "$cost_cache" "$TEST_TMPDIR/estimate" || return 1
+    for sub in start arm; do
+        rc=0
+        out=$(_cost_run "$sub" 2>&1) || rc=$?
+        assert_eq 0 "$rc" "group $sub" || return 1
+        assert_eq "Handoff cost not recorded: group sandbox." "$out" "group $sub skips recording" || return 1
+        cmp "$TEST_TMPDIR/baseline" "$cost_dir/rotate-start" || return 1
+        cmp "$TEST_TMPDIR/estimate" "$cost_cache" || return 1
+    done
+    rc=0
+    out=$(_cost_run unknown 2>&1) || rc=$?
+    assert_eq 2 "$rc" "unknown group command" || return 1
+    assert_eq "Usage: handoff-cost.sh start|arm" "$out" "group usage" || return 1
+}
+
 test_handoff_cost_start() {
     local out
     _cost_setup || return 1
@@ -4008,6 +4030,7 @@ test_handoff_cost_lock() {
     assert_eq '' "$(find "$cost_dir" -name rotate-start)" "blocked baseline consumed" || return 1
 }
 
+run_test test_handoff_cost_group_skips_recording
 run_test test_handoff_cost_start
 run_test test_handoff_cost_estimate
 run_test test_handoff_cost_retention
