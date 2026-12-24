@@ -301,6 +301,17 @@ vault is locked: tell the user to mount it and stop.
    rotation. The highest-numbered row always stays in the live list, so
    Claude Code never hands an archived number to a new task.
 
+   In a group session on a Mac, `run`, `answer` and step 9's `cs -mark`
+   answer `request <id> queued`: cs does the work outside your sandbox once
+   the command has ended, and a receipt comes back. Go on only once you have
+   read it. `exit` 0 means done, and `output` is the line the command would
+   have printed. Any other `exit` did nothing, and `diagnostic` says why.
+   Then run `cs -request-ack <id>`, which frees the one slot for the next
+   request. If cs says the slot is occupied, read the receipt before yours
+   with `cs -request-status`, acknowledge it and run your command once more.
+   If cs calls an operation uncertain, relay its line to the user word for
+   word, since only they can settle it.
+
    The rotation makes no commit. The handoff, the supersedings, step 7's
    prune deletions and the task archive stay on disk, uncommitted: cs
    commits files under `.cs/` only in the commit that creates a session
@@ -310,23 +321,27 @@ vault is locked: tell the user to mount it and stop.
    With pass two appended and re-read, the handoff's CONTENT is complete:
    nothing left to lose. It is not yet armed — that is deliberate, see
    step 9.
-9. Arm it, LAST: write its basename (no path) to `.cs/local/pending-handoff`
-   (`.cs/private/pending-handoff` in an encrypted session).
-   Machine-local state — never commit it. Run this once from the session
+9. Arm it, LAST: `cs -mark handoff` writes its basename (no path) to
+   `.cs/local/pending-handoff` (`.cs/private/pending-handoff` in an encrypted
+   session). Machine-local state — never commit it. Run this once from the session
    root, with `HANDOFF` set to the basename:
 
    ```sh
-   marker=.cs/local/pending-handoff
-   if [ -L .cs/private ] || [ -e .cs/private ]; then marker=.cs/private/pending-handoff; fi
-   cs -vet-session . && printf '%s\n' "$HANDOFF" > "$marker" &&
+   cs -mark handoff "$HANDOFF" &&
        { bash ~/.claude/skills/rotate/scripts/handoff-cost.sh arm || :; }
    ```
 
    The last line is the handoff-cost script's. Relay it only when it
    names a lock another process holds; the command armed the marker
-   either way.
+   either way. In a group session on a Mac the handoff is armed only once the
+   receipt says `exit` 0 and `armed: <file>`. Say "Run /clear now" after
+   that receipt and its acknowledgement, never on `queued`. If the receipt
+   does not come or cs calls the operation uncertain, give the user the line
+   `!cs -mark handoff <file>` to type, and say that the handoff stays in the
+   store, where the next launch offers it with `r`.
 
-   The command asks cs first: while git tracks a file in `.cs/local` or
+   cs arms only an unconsumed handoff of this session's own store. It also
+   checks the session first: while git tracks a file in `.cs/local` or
    `.cs/private`, a pull can rewrite the marker, and the SessionStart hook
    refuses the rotation it names. Then the command prints why and arms
    nothing. Tell the user that line and that the handoff stays in the store:

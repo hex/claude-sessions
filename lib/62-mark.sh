@@ -45,7 +45,10 @@ _mark_said() {  # kind, value
 
 run_mark() {  # kind, value
     local file
-    [ -d "${CLAUDE_SESSION_META_DIR:-}" ] || error "cs -mark must be run from inside a cs session"
+    # A claude no cs launch started has no session in its environment; the
+    # skills run this from the session root.
+    [ -n "${CLAUDE_SESSION_META_DIR:-}" ] || local CLAUDE_SESSION_META_DIR="$PWD/.cs"
+    cmd_vet_session "${CLAUDE_SESSION_META_DIR%/.cs}"
     _mark_check "$@"
     if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit mark "$1" "$2"; return; fi
     file=$(_mark_file "$1") || exit 1

@@ -285,7 +285,6 @@ main() {
             ;;
         -mark) # hidden: driven by the rotate skill and /wrap, not typed by a user
             shift
-            _vet_current_session
             run_mark "$@"
             return 0
             ;;

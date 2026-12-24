@@ -74,7 +74,7 @@ test_mark_handoff_refuses_what_a_clear_must_not_load() {
 # While git tracks a file in .cs/local a pull can rewrite the marks.
 test_mark_refuses_while_git_tracks_a_control_file() {
     git -C "$SESSION_DIR" init -q && git -C "$SESSION_DIR" add -f .cs/local/state || return 1
-    _mark_refused "Error: .cs/local/state is tracked in git (per-actor state must stay local). Fix with: git -C $SESSION_DIR --literal-pathspecs rm -r --cached -- .cs/local/state" \
+    _mark_refused "Error: .cs/local/state is tracked in git (per-actor state must stay local). Fix with: git -C $SESSION_DIR --literal-pathspecs rm -r --cached -- .cs/local && git -C $SESSION_DIR commit -m 'stop tracking .cs/local'" \
         handoff next.md || return 1
     assert_not_exists "$META/local/pending-handoff" "nothing armed" || return 1
 }

@@ -1495,7 +1495,6 @@ _group_request_execute() (
             while IFS= read -r -d '' value; do mark_args+=("$value"); done \
                 < <(jq -j '.fields | (.kind,.value) | .,"\u0000"' "$dir/request")
             [ "${#mark_args[@]}" = 2 ] || exit 1
-            _vet_current_session
             if [ -n "$replay" ]; then _mark_replay "${mark_args[@]}"; else run_mark "${mark_args[@]}"; fi ;;
         task-archive)
             # Claude Code gives its hooks the list id and the config folder

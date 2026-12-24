@@ -33,12 +33,10 @@ The wrap makes no commit. The memory entries, `.cs/summary.md`, the narrative cu
 Run this once, from the session root, only after the four passes above completed:
 
 ```sh
-if [ -n "$CLAUDE_CODE_SESSION_ID" ] && cs -vet-session . >/dev/null; then
-    printf '%s\n' "$CLAUDE_CODE_SESSION_ID" > .cs/local/wrapped
-fi
+cs -mark wrapped "$CLAUDE_CODE_SESSION_ID"
 ```
 
-It names the conversation this wrap finished in (its own id, so a teammate's wrap never marks the lead), so the cs mod's band stops offering `wrap` until the next prompt. Skip it if any pass failed: a wrap that did not finish should stay one key away. While git tracks the session's control files, cs says so and the pass writes nothing; the wrap still finished.
+It writes the id of the conversation this wrap finished in to `.cs/local/wrapped` and refuses any id but the session's own, so a teammate's wrap never marks the lead. The cs mod's band then stops offering `wrap` until the next prompt. Skip it if any pass failed: a wrap that did not finish should stay one key away. While git tracks the session's control files, cs says so and the pass writes nothing. The wrap still finished after any refusal here. In a group session on a Mac cs answers `request <id> queued`: read the receipt and acknowledge it, as the rotate skill's step 8 says.
 
 ## Report
 
