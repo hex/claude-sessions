@@ -22270,7 +22270,8 @@ _fence_launch_args() {  # session[, ref of the take]
         [ "$(_claim_taken_field "$dir" generation)" = "$gen" ] &&
         launch=$(_claim_taken_field "$dir" launch) && [ -n "$launch" ] &&
         [ ! -L "$dir/fence.json" ] && _fence_policy "$1" "$folder" "$taken_ref" &&
-        cs_mkdir_inside "$folder/.cs/local/job/requests" &&
+        { cs_mkdir_inside "$folder/.cs/local/job/requests" ||
+            { echo "cannot make $folder/.cs/local/job/requests" >&2; false; }; } &&
         nonce=$(_claim_new_generation) && [ ! -L "$dir/fence.launch" ] &&
         cs_write_atomic "$dir/fence.launch" echo "$nonce" &&
         rm -f -- "$dir/fence.ready" &&
