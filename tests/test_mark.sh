@@ -68,6 +68,10 @@ test_mark_handoff_refuses_what_a_clear_must_not_load() {
     _mark_refused "Error: cs -mark handoff: link.md is no file in .cs/handoffs" handoff link.md || return 1
     _mark_refused "Error: cs -mark handoff: used.md is not an unconsumed handoff" handoff used.md || return 1
     _mark_refused "Error: Usage: cs -mark handoff <file name> | wrapped <conversation id>" other next.md || return 1
+    # The store itself can be a link, into another session's handoffs.
+    mkdir "$TEST_TMPDIR/other" && _handoff "$TEST_TMPDIR/other/foreign.md" unconsumed && rm -r "$META/handoffs" &&
+        ln -s "$TEST_TMPDIR/other" "$META/handoffs" || return 1
+    _mark_refused "Error: cs -mark handoff: .cs/handoffs is a link; cs arms only a handoff in the session's own folder" handoff foreign.md || return 1
     assert_eq before "$(cat "$META/local/pending-handoff")" "the earlier marker stays" || return 1
 }
 

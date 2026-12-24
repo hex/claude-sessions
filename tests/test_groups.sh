@@ -337,17 +337,17 @@ test_a_mac_group_starts_under_its_launch_settings() (
                       denyWrite: [$R+"/game/.git", $R+"/game/.cs", $R+"/.checkouts", $R+"/.groups", $R+"/.spawn",
                                   $R+"/studio/.cs/local/group", $R+"/studio/.cs/local/jobs",
                                   $R+"/studio/.cs/local/pre-open", $R+"/studio/.cs/claude-config",
-                                  $R+"/studio/.claude", $R+"/studio/.cs/session.lock", $R+"/studio/.cs/local"]}}')" \
+                                  $R+"/studio/.claude", $R+"/studio/.cs/session.lock", $R+"/studio/.cs/private", $R+"/studio/.cs/local"]}}')" \
         "$(jq -S .sandbox "$settings")" "the sandbox, its denyWrite in order, and no network key" || return 1
     assert_eq "$({
         for p in "$R/game/.git" "$R/game/.cs" "$R/.checkouts" "$R/.groups" "$R/.spawn" \
             "$R/studio/.cs/local/group" "$R/studio/.cs/local/jobs" "$R/studio/.cs/local/pre-open" \
-            "$R/studio/.cs/claude-config" "$R/studio/.claude" "$R/studio/.cs/session.lock" "$R/studio/.cs/local"; do
+            "$R/studio/.cs/claude-config" "$R/studio/.claude" "$R/studio/.cs/session.lock" "$R/studio/.cs/private" "$R/studio/.cs/local"; do
             printf 'Edit(/%s)\nEdit(/%s/**)\n' "$p" "$p"
         done
         printf 'Edit(/%s/%s/**)\n' "$R/game" .cS "$R/game" .Cs "$R/game" .CS
     } | env LC_ALL=C sort)" "$(jq -r '.permissions.deny[]' "$settings" | env LC_ALL=C sort)" \
-        "27 Edit rules, each once: two per denyWrite path and the other letter cases of game's .cs" || return 1
+        "29 Edit rules, each once: two per denyWrite path and the other letter cases of game's .cs" || return 1
     assert_eq "$(jq -cnS --arg c "'$CS_HOOKS_DIR/fence-guard.sh' group-" --arg a " '$R' 'studio' '$nonce'" '
         def hook($matcher; $mode; $timeout): [{matcher: $matcher, hooks: [{type: "command", timeout: $timeout, command: ($c+$mode+$a)}]}];
         {PreToolUse: hook("Edit|Write|NotebookEdit"; "pre"; 10), PostToolUse: hook("Bash"; "post"; 60),
@@ -5396,18 +5396,25 @@ test_group_spawn_approval_invalid_brief() (
         "$CS_BIN" -spawn game@t --brief "$brief" --unattended || return 1
 )
 
-test_group_spawn_approval_scrubs_escape() (
+# The user approves what the list shows. A control byte, a mark that turns
+# the reading order and a byte that is no text would show another command
+# than the run starts, so cs lists nothing and gives no line to type.
+test_group_spawn_approval_refuses_hidden_characters() (
     _coordinator || return 1
-    local brief="$TEST_TMPDIR/brief.md" digest quoted
-    _group_approval_brief "$brief" $'- `echo \033[2Jpaint`' || return 1
-    digest=$(shasum -a 256 < "$brief") || return 1
-    printf -v quoted ' %q' game@t --brief "$brief" --unattended
-    _group_refusal "Outside the sandbox:
-Done when: echo [2Jpaint
-Allowed commands: wh * -- make test
-studio: an unattended spawn needs your approval; type: !cs -spawn$quoted --brief-digest ${digest%% *}" \
-        "$CS_BIN" -spawn game@t --brief "$brief" --unattended || return 1
+    local brief="$TEST_TMPDIR/brief.md" case_ held
+    for case_ in $'\033[2J|U+001B' $'\r|U+000D' $'\037|U+001F' $'\302\233|U+009B' $'\342\200\256|U+202E' \
+        $'\342\200\213|U+200B' $'\377|bytes that are not UTF-8'; do
+        held=${case_#*|}
+        _group_approval_brief "$brief" "- \`echo ${case_%|*}paint\`" || return 1
+        _group_refusal "Error: cs -spawn: a command of the brief holds $held, which the list the user approves would not show; remove it" \
+            "$CS_BIN" -spawn game@t --brief "$brief" --unattended || return 1
+    done
+    _group_approval_brief "$brief" $'- `echo pânză\t1`' || return 1
+    local out
+    out=$("$CS_BIN" -spawn game@t --brief "$brief" --unattended 2>&1)
+    assert_eq $'Done when: echo pânză\t1' "$(sed -n 2p <<< "$out")" "text that shows is listed" || return 1
 )
+
 
 test_group_spawn_fields() (
     _coordinator || return 1
@@ -5451,7 +5458,7 @@ run_test test_group_spawn_approval
 run_test test_group_spawn_fields
 run_test test_group_spawn_approval_digest
 run_test test_group_spawn_approval_invalid_brief
-run_test test_group_spawn_approval_scrubs_escape
+run_test test_group_spawn_approval_refuses_hidden_characters
 run_test test_group_spawn_submit
 run_test test_group_spawn_seed
 run_test test_group_spawn_window
@@ -6348,6 +6355,15 @@ test_group_terminal_list() (
         assert_eq "$expected" "$out" "terminal list"
 )
 run_test test_group_local_forms
+
+test_group_checkpoint_saves_from_the_sandbox() (
+    _coordinator || return 1
+    local out
+    out=$("$CS_BIN" -checkpoint live 2>&1) || { echo "  FAIL: $out"; return 1; }
+    assert_eq 1 "$(ls "$CLAUDE_SESSION_META_DIR/checkpoints" | grep -c 'live')" "one checkpoint" || return 1
+    assert_not_exists "$slot" "no request" || return 1
+)
+run_test test_group_checkpoint_saves_from_the_sandbox
 run_test test_group_refuse_bare
 run_test test_group_refuse_session
 run_test test_group_refuse_session_mail
