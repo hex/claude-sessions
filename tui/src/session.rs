@@ -4292,6 +4292,35 @@ mod tests {
     }
 
     // The picker deletes a session's whole folder, so, as `cs -rm`, it keeps
+    // one that holds the folder of a live session, whatever it is granted. A
+    // link to that folder goes alone.
+    #[test]
+    fn remove_session_path_keeps_a_folder_that_holds_a_live_session() {
+        let root = std::env::temp_dir().join(format!("cs-rm-live-inside-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let game = root.join("project/game");
+        fs::create_dir_all(root.join("project/.cs/local")).unwrap();
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        std::os::unix::fs::symlink(&game, root.join("game")).unwrap();
+        std::os::unix::fs::symlink(root.join("project"), root.join("alias")).unwrap();
+        let pid = std::process::id();
+        fs::write(game.join(".cs/session.lock"), format!("{pid}\n")).unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+        let remove = |name: &str| remove_session_path(&root, name, &root.join(name), every).map(|_| ()).map_err(|e| e.to_string());
+
+        assert_eq!(
+            remove("project"),
+            Err(format!("cs -rm: session game is live (pid {pid}) and its folder lies inside project; close game, then remove project"))
+        );
+        assert!(game.join(".cs/session.lock").exists(), "the live session's folder stays");
+        assert_eq!(remove("alias"), Ok(()), "a link goes alone");
+        fs::remove_file(game.join(".cs/session.lock")).unwrap();
+        assert_eq!(remove("project"), Ok(()), "a closed session keeps nothing");
+        assert!(!root.join("project").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // The picker deletes a session's whole folder, so, as `cs -rm`, it keeps
     // one that holds the folder of a member or a group a live claim or an open
     // unattended job names, whatever it is granted. A link to that folder goes alone, and so does a session whose
     // name is only the start of the folder's. A group that holds its own

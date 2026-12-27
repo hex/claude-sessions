@@ -2241,6 +2241,35 @@ _nest_session() {  # name, outer
 }
 
 # cs -rm deletes a session's whole folder, so it keeps one that holds the
+# folder of another session while that one is live, --force and --delete-files
+# or not, and none of the names it was given goes. A link to the folder goes
+# alone, and so does the folder once the session inside is closed.
+test_remove_keeps_a_folder_that_holds_a_live_session() {
+    local root="$CS_SESSIONS_ROOT" name out flag rc live_pid
+    for name in project pro game; do create_test_session "$name" > /dev/null; done
+    _nest_session game project && ln -s "$root/project" "$root/alias" || return 1
+    sleep 300 &
+    live_pid=$!
+    echo "$live_pid" > "$root/project/game/.cs/session.lock"
+    for flag in --delete-files --force; do
+        rc=0
+        out=$("$CS_BIN" -rm pro project "$flag" --delete-files < /dev/null 2>&1) || rc=$?
+        [ "$rc $out" = "1 Error: cs -rm: session game is live (pid $live_pid) and its folder lies inside project; close game, then remove project" ] || break
+    done
+    kill "$live_pid" 2>/dev/null; wait "$live_pid" 2>/dev/null
+    assert_eq "1 Error: cs -rm: session game is live (pid $live_pid) and its folder lies inside project; close game, then remove project" \
+        "$rc $out" "the refusal with $flag names the live session" || return 1
+    assert_file_exists "$root/project/game/.cs/README.md" "the live session's folder stays" || return 1
+    assert_file_exists "$root/pro/.cs/README.md" "no other name went" || return 1
+    echo $$ > "$root/project/game/.cs/session.lock"
+    out=$("$CS_BIN" -rm alias --force < /dev/null 2>&1) || { echo "  FAIL: a link was kept: $out"; return 1; }
+    assert_eq "Removed session link: alias (project directory preserved)" "$out" "a link takes no folder with it" || return 1
+    rm "$root/project/game/.cs/session.lock" || return 1
+    out=$("$CS_BIN" -rm project --force --delete-files < /dev/null 2>&1) || { echo "  FAIL: a closed session kept the folder: $out"; return 1; }
+    assert_not_exists "$root/project" "the folder goes once the session inside is closed" || return 1
+}
+
+# cs -rm deletes a session's whole folder, so it keeps one that holds the
 # folder of a member a live claim names, --force and --delete-files or not. A
 # link to that folder goes alone, and so does a session whose name is only the
 # start of the folder's.
@@ -2311,6 +2340,7 @@ test_remove_force_takes_a_group_that_holds_its_own_member() {
     assert_not_exists "$root/studio" "the group is removed" || return 1
     assert_eq "" "$(cat "$root/.checkouts"/*/claim 2> /dev/null || true)" "no claim is left" || return 1
 }
+run_test test_remove_keeps_a_folder_that_holds_a_live_session
 run_test test_remove_keeps_a_folder_that_holds_a_claimed_member
 run_test test_remove_keeps_a_folder_that_holds_a_claims_group
 run_test test_remove_keeps_a_folder_that_holds_an_unattended_job
