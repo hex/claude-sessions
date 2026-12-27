@@ -6466,9 +6466,19 @@ session-history: no message at 2026-11-03T10:00:01.000Z in conversation conv-now
     out=$(_history search heron 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
     assert_eq "$line 1
 $hit" "$out" "one conversation behind" || return 1
+    chmod 000 "$transcripts/conv-a.jsonl"
+    out=$(_history search heron 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "$line 1
+$hit" "$out" "a transcript that cannot be read may hold newer lines" || return 1
+    chmod 600 "$transcripts/conv-a.jsonl"
     out=$(_history search --include-current nests 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
     assert_eq "$line 2
 $hit" "$out" "two with the asking one" || return 1
+    # Rewritten shorter, then empty.
+    : > "$transcripts/conv-a.jsonl"
+    _said conv-a 2026-11-02T10:00:02.000Z "gone" || return 1
+    out=$(_history search zebra 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "$line 1" "$out" "a transcript that shrank holds other lines" || return 1
     : > "$transcripts/conv-a.jsonl"
     out=$(_history search zebra 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
     assert_eq "" "$out" "an emptied transcript has no line the index lacks" || return 1
