@@ -599,18 +599,27 @@ remove_session() {
     [ -z "$age_state_left" ] && [ -z "$consent_left" ] || return 1
 }
 
-# Refuses cs -rm of session <name>, --force or not, while another session
-# whose folder lies inside the one that goes (_cs_entry_inside) is live: the
-# user named only <name>. Called directly. Twin of live_inside_refusal in
-# tui/src/session.rs.
-_refuse_live_session_inside() {  # name
+# The first live session whose folder lies inside session <name>'s
+# (_cs_entry_inside), as "<pid> <session>"; nothing when there is none. A
+# removal of <name>'s folder would take that one's along, though the user
+# named only <name>.
+_live_session_inside() {  # name
     local entry pid
     for entry in "$SESSIONS_ROOT"/*; do
         _cs_entry_inside "$entry" "$SESSIONS_ROOT/$1" || continue
         pid=$(live_lock_pid "$entry/.cs")
-        [ -z "$pid" ] \
-            || error "cs -rm: session ${entry##*/} is live (pid $pid) and its folder lies inside $1; close ${entry##*/}, then remove $1"
+        [ -z "$pid" ] || { printf '%s %s\n' "$pid" "${entry##*/}"; return 0; }
     done
+}
+
+# Refuses cs -rm of session <name>, --force or not, over a live session
+# inside it. Called directly. Twin of live_inside_refusal in
+# tui/src/session.rs.
+_refuse_live_session_inside() {  # name
+    local inside
+    inside=$(_live_session_inside "$1")
+    [ -z "$inside" ] \
+        || error "cs -rm: session ${inside#* } is live (pid ${inside%% *}) and its folder lies inside $1; close ${inside#* }, then remove $1"
 }
 
 # Refuses cs -rm of session <name>, --force or not, while a live claim names
