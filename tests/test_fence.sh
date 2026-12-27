@@ -410,7 +410,8 @@ test_fence_history_in_a_sandbox() (
     export CLAUDE_SESSION_NAME=game CLAUDE_SESSION_DIR="$member" CLAUDE_SESSION_META_DIR="$member/.cs"
     export CS_FENCE_CLAIM="$claim/claim" TMPDIR="$TEST_TMPDIR/tmp"
     unset CLAUDE_CODE_SESSION_ID CS_GROUP_LAUNCH
-    local transcripts="$CS_TRANSCRIPTS_DIR/$(_encode_cwd_for_claude_test "$member")"
+    local transcripts
+    transcripts="$CS_TRANSCRIPTS_DIR/$(_encode_cwd_for_claude_test "$member")"
     mkdir -p "$transcripts" "$index" "$TMPDIR" || return 1
     jq -cn '{type: "user", message: {role: "user", content: "the heron nests"}, timestamp: "2026-11-02T10:00:00.000Z"}' \
         > "$transcripts/conv-a.jsonl" || return 1

@@ -21961,7 +21961,7 @@ run_session_history_dirs() {
         [ "$private" = "$dir/.cs/local" ] \
             || error "this sandbox cannot write to the session's vault, where its conversation index is; search from outside the sandbox"
         [ -d "$index" ] || error "no conversation of this session is indexed yet; cs indexes them when a turn ends"
-        access=read
+        access="read"
     fi
     cs_mkdir_inside "$index" || error "could not create $index"
     printf 'transcripts: %s\nindex: %s\n' "$(_claude_project_dir "$dir")" "$index"
