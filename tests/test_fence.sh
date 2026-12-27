@@ -164,7 +164,7 @@ _check_fence_settings() {
     assert_eq '{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"0"}' "$(jq -c .env "$claim/fence.json")" "Code Mode off" || return 1
     assert_eq true "$(jq .sandbox.autoAllowBashIfSandboxed "$claim/fence.json")" "a sandboxed command asks nobody" || return 1
     assert_eq "--settings $claim/fence.json" "${_CS_CLAUDE_ARGS[*]}" "argv" || return 1
-    assert_eq 0 "$(grep -Fc group- "$claim/fence.json")" "no group hook mode" || return 1
+    assert_eq 0 "$(grep -Fc "' group-" "$claim/fence.json")" "no group hook mode" || return 1
     assert_eq "$top:game/art/" "$CS_FENCE_TOP:$CS_FENCE_WRITES" "environment" || return 1
     local trees
     trees=$(printf '%s\n' "$top"/.{g,G}{i,I}{t,T} "$member"/.{c,C}{l,L}{a,A}{u,U}{d,D}{e,E} \
@@ -396,6 +396,32 @@ test_fence_whole_member_in_a_sandbox() (
 )
 
 run_test test_fence_whole_member_in_a_sandbox
+
+# The Stop hook, outside the fence, keeps the member's conversation index; the
+# worker's search reads it from inside.
+test_fence_history_in_a_sandbox() (
+    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 77
+    require_tool rg || return $?
+    local profile out search="$SCRIPT_DIR/../skills/session-history/scripts/search.sh"
+    local index="$TEST_TMPDIR/repo/game/.cs/local/conversation-index"
+    _fixture && _prepare_fence || return 1
+    profile=$(_fence_sandbox_profile) || return 1
+    export CS_TRANSCRIPTS_DIR="$TEST_TMPDIR/projects" CS_SESSIONS_ROOT="$SESSIONS_ROOT" CS_BIN="$SCRIPT_DIR/../bin/cs"
+    export CLAUDE_SESSION_NAME=game CLAUDE_SESSION_DIR="$member" CLAUDE_SESSION_META_DIR="$member/.cs"
+    export CS_FENCE_CLAIM="$claim/claim" TMPDIR="$TEST_TMPDIR/tmp"
+    unset CLAUDE_CODE_SESSION_ID CS_GROUP_LAUNCH
+    local transcripts
+    transcripts="$CS_TRANSCRIPTS_DIR/$(_encode_cwd_for_claude_test "$member")"
+    mkdir -p "$transcripts" "$index" "$TMPDIR" || return 1
+    jq -cn '{type: "user", message: {role: "user", content: "the heron nests"}, timestamp: "2026-11-02T10:00:00.000Z"}' \
+        > "$transcripts/conv-a.jsonl" || return 1
+    "$BASH" "$search" refresh --dirs "$transcripts" "$index" || return 1
+    out=$(/usr/bin/sandbox-exec -p "$profile" "$BASH" "$search" search heron 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "conv-a 2026-11-02T10:00:00.000Z user: the heron nests" "$out" "the hit" || return 1
+    assert_eq "" "$(ls -A "$TMPDIR")" "no work folder left" || return 1
+)
+
+run_test test_fence_history_in_a_sandbox
 
 # claude runs the command its own prompt gives it, so each start with a fence
 # says it there.

@@ -81,9 +81,15 @@ run_conversations() {
 # so it sits with cs's content files (cs_private_dir): in the vault behind
 # .cs/private in an encrypted session, in .cs/local otherwise. Created here,
 # through cs_mkdir_inside, so the script writes only into a folder cs made.
+#
+# A Mac group's claude and a fenced job's run in a sandbox that denies writes
+# to .cs/local. Their Stop hook runs outside it and keeps the index, so there
+# a third line, "access: read", tells the script to leave the index as it is
+# and to work in TMPDIR. A vault's index gets no such line: its words stay out
+# of TMPDIR.
 run_session_history_dirs() {
     [ $# -eq 0 ] || error "Usage: cs -session-history-dirs"
-    local dir="${CLAUDE_SESSION_DIR:-}" private index
+    local dir="${CLAUDE_SESSION_DIR:-}" private index access=""
     [ -n "$dir" ] || dir="${CLAUDE_SESSION_META_DIR:-}"
     dir=${dir%/.cs}
     if [ -z "$dir" ] || [ ! -d "$dir/.cs" ]; then
@@ -93,6 +99,13 @@ run_session_history_dirs() {
     private=$(cs_private_dir "$dir/.cs") \
         || error "the session's vault is locked (.cs/private $(cs_private_state "$dir/.cs")); mount it, then search again"
     index="$private/conversation-index"
+    if [ -n "${CS_GROUP_LAUNCH:-}${CS_FENCE_CLAIM:-}" ] && [ -d "$private" ] && _probe_denied "$private"; then
+        [ "$private" = "$dir/.cs/local" ] \
+            || error "this sandbox cannot write to the session's vault, where its conversation index is; search from outside the sandbox"
+        [ -d "$index" ] || error "no conversation of this session is indexed yet; cs indexes them when a turn ends"
+        access="read"
+    fi
     cs_mkdir_inside "$index" || error "could not create $index"
     printf 'transcripts: %s\nindex: %s\n' "$(_claude_project_dir "$dir")" "$index"
+    [ -z "$access" ] || printf 'access: %s\n' "$access"
 }

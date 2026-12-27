@@ -6314,6 +6314,7 @@ test_group_local_forms() (
         _local_form -msg log && _local_form -msg thread &&
         _local_form -queue list && _local_form -queue log &&
         _local_form -config list && _local_form -config get CS_STATUSLINE_LAYOUT &&
+        _local_form -session-history-dirs &&
         _local_form -msg --help && _local_form -group -help && _local_form -spawn -h
 )
 
@@ -6334,7 +6335,6 @@ test_group_refuse_rm() { _sandbox_refuses -rm -rm game; }
 test_group_refuse_config() { _sandbox_refuses "-config set" -config set CS_QUEUE_MAX_CTX 55; }
 test_group_refuse_queue() { _sandbox_refuses "-queue accept" -queue accept 1; }
 test_group_refuse_who() { _sandbox_refuses -who -who; }
-test_group_refuse_history() { _sandbox_refuses -session-history-dirs -session-history-dirs; }
 test_group_refuse_paths() { _sandbox_refuses -commit-paths -commit-paths --job studio/x --accept-head; }
 test_group_refuse_paths_without_job() { _sandbox_refuses -commit-paths -commit-paths -m m --since HEAD --within art/ --snapshot s; }
 test_group_refuse_control() { _sandbox_refuses "-group a?b?" -group $'a\nb\t'; }
@@ -6368,6 +6368,132 @@ test_group_checkpoint_saves_from_the_sandbox() (
     assert_not_exists "$slot" "no request" || return 1
 )
 run_test test_group_checkpoint_saves_from_the_sandbox
+
+# The folders of a group's .cs/local as its sandbox leaves them: readable, and
+# closed to writes.
+_deny_local() {
+    trap 'chmod 755 "$launch_dir" "$CLAUDE_SESSION_META_DIR/local"; [ ! -d "$index" ] || chmod 755 "$index"' EXIT
+    [ ! -d "$index" ] || chmod 555 "$index" || return 1
+    chmod 555 "$CLAUDE_SESSION_META_DIR/local"
+}
+_said() {  # conversation timestamp text
+    jq -cn --arg ts "$2" --arg text "$3" '{type: "user", message: {role: "user", content: $text}, timestamp: $ts}' \
+        >> "$transcripts/$1.jsonl"
+}
+_history() {  # search.sh args...
+    "$BASH" "$SCRIPT_DIR/../skills/session-history/scripts/search.sh" "$@"
+}
+_history_fixture() {
+    _sandbox_fixture || return 1
+    transcripts="$CS_TRANSCRIPTS_DIR/$(_encode_cwd_for_claude_test "$CLAUDE_SESSION_DIR")"
+    index="$CLAUDE_SESSION_META_DIR/local/conversation-index"
+    export CS_BIN TMPDIR="$TEST_TMPDIR/tmp"
+    unset CLAUDE_CODE_SESSION_ID
+    mkdir -p "$transcripts" "$TMPDIR" "$CLAUDE_SESSION_META_DIR/local"
+}
+# Two conversations, indexed as a group's are: by its Stop hook, which runs
+# outside the sandbox.
+_indexed_group() {
+    _history_fixture || return 1
+    _said conv-a 2026-11-02T10:00:00.000Z "the heron nests" || return 1
+    _said conv-now 2026-11-03T10:00:00.000Z "the heron flies" || return 1
+    jq -cn --arg tp "$transcripts/conv-now.jsonl" '{hook_event_name: "Stop", session_id: "conv-now", transcript_path: $tp}' \
+        | bash "$SCRIPT_DIR/../hooks/stop-notices.sh" > /dev/null || return 1
+    _deny_local
+}
+
+# A search killed before it could clean up, its work folder made to look old.
+_killed_search() {
+    mkdir "$TEST_TMPDIR/kill-bin" || return 1
+    printf '#!/bin/sh\nkill -9 "$PPID"\n' > "$TEST_TMPDIR/kill-bin/rg" && chmod +x "$TEST_TMPDIR/kill-bin/rg" || return 1
+    { PATH="$TEST_TMPDIR/kill-bin:$PATH" _history search heron; } > /dev/null 2>&1 || true
+    left=$(ls -A "$TMPDIR") && [ -n "$left" ] || { echo "  FAIL: the killed search left no work folder"; return 1; }
+    touch -t 202001011200 "$TMPDIR/$left"
+}
+
+test_group_history_reads_the_index() (
+    require_tool rg || return $?
+    _indexed_group || return 1
+    _sandbox_snapshot > "$TEST_TMPDIR/before"
+    local out left own
+    _killed_search || return 1
+    own="$TMPDIR/${left%.*}"
+    # The folder of a search that has been running for two hours.
+    cp -R "$TMPDIR/$left" "$own.running" || return 1
+    touch -t "$(date -v-2H '+%Y%m%d%H%M' 2> /dev/null || date -d '2 hours ago' '+%Y%m%d%H%M')" "$own.running" || return 1
+    # Old entries of the person's own whose names only look like a work
+    # folder's, one with a link where a work folder has its mark.
+    mkdir "$own.backup" "$own.linked" || return 1
+    echo keep > "$own.backup/keep" && echo keep > "$own.linked/keep" && echo keep > "$own.notes" || return 1
+    ln -s "$own.notes" "$own.linked/.cs-session-history-work" || return 1
+    touch -t 202001011200 "$own.backup" "$own.linked" "$own.notes" || return 1
+    out=$(_history search heron 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "conv-now 2026-11-03T10:00:00.000Z user: the heron flies
+conv-a 2026-11-02T10:00:00.000Z user: the heron nests" "$out" "both conversations" || return 1
+    out=$(_history show conv-a 2026-11-02T10:00:00.000Z 2>&1) || { echo "  FAIL: show failed: $out"; return 1; }
+    assert_eq "> 2026-11-02T10:00:00.000Z user: the heron nests" "$out" "the message in place" || return 1
+    _group_refusal "session-history: this sandbox cannot update the index; cs does when a turn ends" _history refresh || return 1
+    assert_eq "${left%.*}.backup
+${left%.*}.linked
+${left%.*}.notes
+${left%.*}.running" "$(ls -A "$TMPDIR")" "no dead work folder left, and nothing else gone" || return 1
+    assert_file_exists "$own.backup/keep" "the person's folder is whole" || return 1
+    assert_file_exists "$own.linked/keep" "the person's folder with the link is whole" || return 1
+    _sandbox_unchanged search
+)
+
+test_group_history_names_what_the_index_lacks() (
+    require_tool rg || return $?
+    _indexed_group || return 1
+    export CLAUDE_CODE_SESSION_ID=conv-now
+    local out line="session-history: this sandbox cannot update the index; conversations whose newest lines it lacks until a turn ends:"
+    local hit="conv-a 2026-11-02T10:00:00.000Z user: the heron nests"
+    touch -t 202601011200 "$transcripts/conv-a.jsonl" || return 1
+    _said conv-now 2026-11-03T10:00:01.000Z "and the heron lands" || return 1
+    out=$(_history search heron 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "$hit" "$out" "neither the asking conversation counts nor one that only has a later time" || return 1
+    out=$(_history show conv-a 2026-11-02T10:00:00.000Z 2>&1) || { echo "  FAIL: show failed: $out"; return 1; }
+    assert_eq "> 2026-11-02T10:00:00.000Z user: the heron nests" "$out" "a conversation indexed whole" || return 1
+    _group_refusal "$line 1
+session-history: no message at 2026-11-03T10:00:01.000Z in conversation conv-now" \
+        _history show conv-now 2026-11-03T10:00:01.000Z || return 1
+    # A line Claude Code is still writing, then its end.
+    _said half 2026-11-02T10:00:01.000Z "the heron left" || return 1
+    printf '%s' "$(cat "$transcripts/half.jsonl")" >> "$transcripts/conv-a.jsonl" && rm "$transcripts/half.jsonl" || return 1
+    out=$(_history search heron 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "$hit" "$out" "a half-written line is not a line the index lacks" || return 1
+    echo >> "$transcripts/conv-a.jsonl"
+    out=$(_history search heron 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "$line 1
+$hit" "$out" "one conversation behind" || return 1
+    chmod 000 "$transcripts/conv-a.jsonl"
+    out=$(_history search heron 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "$line 1
+$hit" "$out" "a transcript that cannot be read may hold newer lines" || return 1
+    chmod 600 "$transcripts/conv-a.jsonl"
+    out=$(_history search --include-current nests 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "$line 2
+$hit" "$out" "two with the asking one" || return 1
+    # Rewritten shorter, then empty.
+    : > "$transcripts/conv-a.jsonl"
+    _said conv-a 2026-11-02T10:00:02.000Z "gone" || return 1
+    out=$(_history search zebra 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "$line 1" "$out" "a transcript that shrank holds other lines" || return 1
+    : > "$transcripts/conv-a.jsonl"
+    out=$(_history search zebra 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "" "$out" "an emptied transcript has no line the index lacks" || return 1
+)
+
+test_group_history_before_the_first_index() (
+    require_tool rg || return $?
+    _history_fixture && _deny_local || return 1
+    _sandbox_snapshot > "$TEST_TMPDIR/before"
+    _group_refusal "Error: no conversation of this session is indexed yet; cs indexes them when a turn ends" _history search heron &&
+        _sandbox_unchanged search
+)
+run_test test_group_history_reads_the_index
+run_test test_group_history_names_what_the_index_lacks
+run_test test_group_history_before_the_first_index
 run_test test_group_refuse_bare
 run_test test_group_refuse_session
 run_test test_group_refuse_session_mail
@@ -6376,7 +6502,6 @@ run_test test_group_refuse_rm
 run_test test_group_refuse_config
 run_test test_group_refuse_queue
 run_test test_group_refuse_who
-run_test test_group_refuse_history
 run_test test_group_refuse_paths
 run_test test_group_refuse_paths_without_job
 run_test test_group_refuse_control

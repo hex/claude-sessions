@@ -1789,7 +1789,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "19398d0cfcc5dd30e66f5a84c9a497cce35a8c570fb17626747e4993053420e3  bin/cs"
+    "56cd79291e4317d5aca7dfc37343930ca7e6fa201b5569986727181a32fdf17e  bin/cs"
     "bfc5430e763286af86640f384d3be60a3a9949fc74d5a01b6af89c0dd49c71a2  bin/cs-secrets"
     "84bfb03d8fbb623128b9c0094e59cf155f7c62ff7d91ea0032071bf539a1ec84  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
@@ -1828,13 +1828,13 @@ CS_PAYLOAD_SHA256=(
     "7f9abe50672ce7cb1c5f72f087b2e4b5fae6f96fde9db04d6168dce22fbaf0b7  skills/group/SKILL.md"
     "914f201c6ea2083a433fe6f816d77c94c74d2e63b941a409e5c38fcc2813054f  skills/job/SKILL.md"
     "470bbdd41fe312195f002bd68ef833b299c0bc2eae8ccb9f6891bfaac07c58c9  skills/write-as-me/SKILL.md"
-    "4f6dbff9af43bca68a8ef3db83051f2e08947b76002bd8000cbb7ab59ef1e986  skills/session-history/SKILL.md"
+    "f1f33132cceb2adc8307ae09dbb2697822d709d63fec4ffa583a1787a993dade  skills/session-history/SKILL.md"
     "46259bf89f4c04183fad6da2fc601b10929e91d0ed93fa1f6ec1fd1167e93f75  skills/write-as-me/scripts/build-corpus.sh"
     "a8a14c22510b49f89557b401730875996064682af719a85322215b61d046b054  skills/write-as-me/scripts/corpus-check.sh"
     "4dc82da7181c60dfe5358899b35cc70630091ce3f0e5777c026b8bae1cd95382  skills/finish/scripts/finish.sh"
     "ff91329324aa409b803d670114b155804b4c92fa9262d37ac2abf7a4fa22567b  skills/rotate/scripts/nudge.sh"
     "b90358007cb445d36cdf7f104e83b80e534855aaafafb7abf3019a44866401e3  skills/rotate/scripts/handoff-cost.sh"
-    "69966c4af0cbac7b5466552da6c5cae12de50f81938a5752d8635d27c7128566  skills/session-history/scripts/search.sh"
+    "96013e6e1cf49737188a79b162449002a5cee9139f51648b348e93d3a9ecc410  skills/session-history/scripts/search.sh"
     "99f5a7454138f61e1326996dd73ac1281733c8b577d61a58c0620d7d9c2ded59  skills/session-history/scripts/hook.sh"
     "66fb01c30208cd1c1f34d59ba69498a3a49f6524b2cd3356eac9b453bd96db4b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
