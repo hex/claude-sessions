@@ -393,8 +393,10 @@ says which of two answers you got:
   type: !cs -spawn ... --brief-digest <hex>`. The brief passed. Above it cs
   lists, under `Outside the sandbox:`, each command of the brief that runs
   there and each allowed pattern that can start a `wh` call, or says that the
-  brief starts nothing outside the sandbox. Copy the list and the line word
-  for word into your reply, and ask the user to type the line from `!cs` on.
+  brief starts nothing outside the sandbox. Under `The sandbox opens:` it
+  lists each folder and host of the brief's `## Sandbox`, if it has any. Copy
+  both lists and the line word for word into your reply, and ask the user to
+  type the line from `!cs` on.
 - **Any other message** is a refusal. Sort it as above.
 
 The digest ties the line to the brief as it stands, so leave the file alone
