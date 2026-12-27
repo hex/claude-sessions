@@ -54,11 +54,14 @@ queued command. When asked to relay what cs printed, use the receipt's `output`.
 An edit this group's own claude makes in a member's checkout is a job too:
 add `--self` to job-new. It holds the checkout at once, refusing if any
 session writes there now, and the group's claude does the work and
-commits with `cs -commit-paths --job <group>/<id>`. In the sandbox,
-this command queues a request, and when the receipt's `exit` is 0, its
-`head` field holds the commit it made. To commit a self job from the
-sandbox, give it `--write` paths: when its write set is the member's whole
-folder, the receipt's diagnostic ends in `committer profile unavailable`.
+commits with `cs -commit-paths`. Name the paths on stdin, relative to the
+top of the member's checkout:
+`printf '%s\0' <path>... | cs -commit-paths --job <group>/<id> -m "<message>"`
+In the sandbox, this command queues a request, and when the receipt's
+`exit` is 0, its `head` field holds the commit it made. To commit a self
+job from the sandbox, give it `--write` paths: when its write set is the
+member's whole folder, the receipt's diagnostic ends in
+`committer profile unavailable`.
 
 To let two or more members of one checkout work at the same time, add
 `--fenced` to a write job and name its paths with `--write`. It works on
@@ -76,7 +79,12 @@ this group control (`/group`), the self job shares the checkout with it, and
 cs says so on one line. Then send the member a text note (below) that names
 the write set and asks it to leave those paths alone, and not to stash,
 reset or check out, until the job closes. Commit each finished path at
-once. Pass `--accept-shared` only on the user's word, as cs says when it
+once. Read each path's diff before you commit it. The member's session can
+edit the same file, and the commit takes the whole file. Tell the user
+about lines you did not write. When your edit is gone from the disk, the
+member's session may have stashed it. Run `git -C <folder> stash list`,
+tell the user what you found, and ask before you write it again.
+Pass `--accept-shared` only on the user's word, as cs says when it
 refuses the commit. The job closes as `done-unverified`. Taking control
 back does not close a job it let in; `/job close` does.
 
