@@ -908,14 +908,16 @@ _unattended_deny_joined_hosts() {  # name, state, joined
 # ASCII character but / and each of <chars>, as ranges. Claude Code copies a
 # set into the Seatbelt regex as written, with . ^ $ + { } ( ) | and \
 # escaped (2.1.337 bundle), and a set has no negation, so the characters
-# left out are left out of its ranges. Seatbelt folds case before it
-# matches, a set's ranges included ([A-Z] matched a name in lower case, and
-# [0-np-~] matched neither o nor O), so a letter left out is left out in
-# both cases. A range never starts or ends at -, which Seatbelt reads
-# otherwise ([!--0-~] matched . and not z): a - the set keeps goes last,
-# where it stands for itself (measured with sandbox-exec, macOS 27).
+# left out are left out of its ranges. Seatbelt lower-cases the name it
+# matches and the two ends of each range, and swaps ends that are then out
+# of order: [0-np-~] matched neither o nor O, [@-Q] matched _ too, and
+# [S-`] matched ` and a to s. So <chars> holds no capital letter and no
+# range starts or ends at one; a letter left out is left out in both cases.
+# A range never starts or ends at -, which Seatbelt reads otherwise
+# ([!--0-~] matched . and not z): a - the set keeps goes last, where it
+# stands for itself (measured with sandbox-exec, macOS 27).
 _unattended_glob_set_but() {  # chars
-    local all='!"#$%&'"'"'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~'
+    local all='!"#$%&'"'"'()*+,-./0123456789:;<=>?@[\]^_`abcdefghijklmnopqrstuvwxyz{|}~'
     local i c start="" end="" set="" dash=""
     for ((i = 0; i <= ${#all}; i++)); do
         c="${all:i:1}"
@@ -950,11 +952,15 @@ _unattended_glob_set_but() {  # chars
 # a name that parts from each kept one at a printable ASCII character; one
 # that parts at a character outside ASCII stays writable, as a set reaching
 # past ASCII matched nothing in Seatbelt (measured with sandbox-exec, macOS
-# 27), and so does one that parts at a space. git reads neither.
+# 27), and so does one that parts at a space. git reads neither. The names
+# are kept in lower case, as Seatbelt matches them.
 _unattended_all_but() {  # dir, names...
-    local dir="$1"
+    local dir="$1" lower name
+    local -a names=()
     shift
-    _unattended_all_but_from "$dir" "" "$@"
+    lower=$(printf '%s\n' "$@" | env LC_ALL=C tr 'A-Z' 'a-z') || return 1
+    while IFS= read -r name; do names+=("$name"); done <<< "$lower"
+    _unattended_all_but_from "$dir" "" "${names[@]}"
 }
 
 # _unattended_all_but for the names among <names>, each starting with
