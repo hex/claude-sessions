@@ -14310,7 +14310,7 @@ rotate_narrative() {
     count=$(printf '%s\n' "$headings" | grep -c . || true)
     if [ "$count" -lt 2 ]; then
         rm -f "$snap"
-        warn "narrative.$actor.md is over budget but has fewer than two sections; nothing can be archived without touching the tail"
+        warn "narrative.$actor.md is over budget but has fewer than two sections, so nothing can be archived. Give each conversation its own '## ' heading (a '### ' heading does not count), then run cs -narrative rotate again."
         return 0
     fi
     local first
