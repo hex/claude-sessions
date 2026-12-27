@@ -126,8 +126,9 @@ fi
 # never in $TMPDIR (the index of an encrypted session is vault text), and
 # goes on any exit or signal, as does the refresh lock this run holds and the
 # child it is waiting on. Only where the index takes no write is that folder in
-# $TMPDIR: cs says access: read for no index in a vault. The token, written into each lock this run claims,
-# tells its own lock from one another run took after breaking it.
+# $TMPDIR: cs never says "access: read" of an index in a vault. The token,
+# written into each lock this run claims, tells its own lock from one another
+# run took after breaking it.
 work=""
 locked=0
 child=""
@@ -652,24 +653,22 @@ context() {  # id timestamp [lines]
         END { if (!hit) exit 1 }' "$f" "$f" || die "no message at $ts in conversation $id"
 }
 
-# What a manual search or show does before it reads the index.
-meet_the_index() {
-    if [ "$read_only" = 1 ]; then
-        say_what_the_index_lacks
-    elif [ "$refresh" = 1 ]; then
-        refresh_index
-    fi
+# Before a search or show reads the index: bring it up to date, or say what it
+# lacks where it takes no write.
+prepare_index() {
+    [ "$refresh" = 1 ] || return 0
+    if [ "$read_only" = 1 ]; then say_what_the_index_lacks; else refresh_index; fi
 }
 
 case "$mode" in
     refresh) refresh_index ;;
     search)
-        meet_the_index
+        prepare_index
         stop_when_out_of_time
         if [ "$words" = 1 ]; then search_words "$@"; else search_regex "$1"; fi
         ;;
     show)
-        meet_the_index
+        prepare_index
         context "$@"
         ;;
 esac
