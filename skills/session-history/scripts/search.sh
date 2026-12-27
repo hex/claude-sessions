@@ -158,10 +158,13 @@ trap 'exit 143' TERM
 # and the session's folder need not be. work stays empty until it can name
 # the whole path, since cleanup removes what it names.
 # In $TMPDIR a run that was killed leaves its folder to the next one, which
-# removes it once ten minutes old, as take_lock does inside the index.
+# removes it once ten minutes old, as take_lock does inside the index. Others
+# write there too, so each run marks its folder, and only a marked one goes.
 if [ "$read_only" = 1 ]; then
     work=$(mktemp -d "${TMPDIR:-/tmp}/cs-session-history.XXXXXX")
-    find "${work%/*}/" -maxdepth 1 -name 'cs-session-history.*' -user "$(id -u)" -mmin +10 -exec rm -rf {} + 2> /dev/null || true
+    : > "$work/.cs-session-history-work"
+    find "${work%/*}/" -maxdepth 1 -type d -name 'cs-session-history.*' -user "$(id -u)" -mmin +10 \
+        -exec test -f '{}/.cs-session-history-work' \; -exec rm -rf {} + 2> /dev/null || true
 else
     made=$(CDPATH='' cd -- "$index" && mktemp -d .work.XXXXXX)
     work=$index/$made
@@ -473,12 +476,15 @@ find_changed() {
 }
 
 # Where the index takes no write, how many conversations have lines it does
-# not hold, on stderr; the one left out of the hits does not count.
-say_what_the_index_lacks() {
+# not hold, on stderr: of all but the one left out of the hits, or for a show
+# of the one it shows. A transcript indexed to its last byte lacks none,
+# whatever its modification time.
+say_what_the_index_lacks() {  # [id]
     local behind
     find_changed || return 0
-    behind=$(awk -v out="$exclude" '
-        { id = $0; sub(/.*\//, "", id); sub(/\.jsonl$/, "", id); if (id != out) n++ }
+    behind=$(awk -v out="$exclude" -v only="${1:-}" '
+        { id = $0; sub(/.*\//, "", id); sub(/\.jsonl$/, "", id) }
+        $2 != $3 && (only != "" ? id == only : id != out) { n++ }
         END { print n + 0 }' "$work/changed")
     [ "$behind" = 0 ] \
         || echo "session-history: this sandbox cannot update the index; conversations whose newest lines it lacks until a turn ends: $behind" >&2
@@ -641,10 +647,12 @@ search_words() {  # word...
 # Lines lines either side of the message at <timestamp> in conversation <id>,
 # the message itself marked with "> ", every message whole.
 context() {  # id timestamp [lines]
-    local id="$1" ts="$2" n="${3:-5}" f=""
+    local id="$1" ts="$2" n="${3:-5}" f="" one
     case "$id" in ''|*[!A-Za-z0-9_-]*) die "not a conversation id: $id" ;; esac
     case "$n" in ''|*[!0-9]*) usage ;; esac
-    for f in "$index"/*~"$id".txt; do [ -f "$f" ] && break; f=""; done
+    # Of two files, which a refresh killed halfway leaves, the later one is
+    # the whole one, and sorts last.
+    for one in "$index"/*~"$id".txt; do [ ! -f "$one" ] || f=$one; done
     [ -n "$f" ] || die "no conversation $id in the index"
     awk -v ts="$ts " -v n="$n" '
         FNR == NR { if (!hit && index($0, ts) == 1) hit = FNR; next }
@@ -655,9 +663,9 @@ context() {  # id timestamp [lines]
 
 # Before a search or show reads the index: bring it up to date, or say what it
 # lacks where it takes no write.
-prepare_index() {
+prepare_index() {  # [the id a show is for]
     [ "$refresh" = 1 ] || return 0
-    if [ "$read_only" = 1 ]; then say_what_the_index_lacks; else refresh_index; fi
+    if [ "$read_only" = 1 ]; then say_what_the_index_lacks "$@"; else refresh_index; fi
 }
 
 case "$mode" in
@@ -668,7 +676,7 @@ case "$mode" in
         if [ "$words" = 1 ]; then search_words "$@"; else search_regex "$1"; fi
         ;;
     show)
-        prepare_index
+        prepare_index "$1"
         context "$@"
         ;;
 esac
