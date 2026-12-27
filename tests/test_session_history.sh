@@ -228,19 +228,37 @@ test_an_encrypted_session_keeps_the_index_in_its_vault() {
     assert_not_exists "$INDEX" "no plaintext index" || return 1
 }
 
+# The commands a script takes a file away with, each first copying TMPDIR into
+# $TEST_TMPDIR/kept, so what a run wrote there and removed again is still seen.
+_keeping_tmpdir() {
+    local tool
+    mkdir -p "$TEST_TMPDIR/keep-bin" "$TEST_TMPDIR/kept"
+    for tool in rm unlink mv; do
+        printf '#!/bin/sh\ncp -R "$TMPDIR" "%s/$$" || exit 1\nexec "%s" "$@"\n' \
+            "$TEST_TMPDIR/kept" "$(command -v "$tool")" > "$TEST_TMPDIR/keep-bin/$tool"
+        chmod +x "$TEST_TMPDIR/keep-bin/$tool"
+    done
+}
+
 # Where a sandbox denies writes to the index the search works in TMPDIR, which
-# no words from a vault may reach.
+# no words from a vault may reach, not even for as long as the search runs.
 test_a_sandbox_keeps_a_vaults_words_out_of_tmpdir() {
     require_tool rg || return $?
-    mkdir -p "$SESSION_DIR/.cs/vault-mnt/private/conversation-index" "$TEST_TMPDIR/tmp"
+    local vault="$SESSION_DIR/.cs/vault-mnt/private" tmp="$TEST_TMPDIR/tmp" out rc=0
+    mkdir -p "$vault/conversation-index" "$tmp"
     ln -s vault-mnt/private "$SESSION_DIR/.cs/private"
-    chmod 555 "$SESSION_DIR/.cs/vault-mnt/private/conversation-index" "$SESSION_DIR/.cs/vault-mnt/private"
-    local out rc=0
-    out=$(CS_FENCE_CLAIM="$TEST_TMPDIR/claim" TMPDIR="$TEST_TMPDIR/tmp" _search search anything 2>&1) || rc=$?
-    chmod 755 "$SESSION_DIR/.cs/vault-mnt/private" "$SESSION_DIR/.cs/vault-mnt/private/conversation-index"
+    echo "2026-11-02T10:00:00.000Z user: the signing key lies under the harrier-41c7 stone" \
+        > "$vault/conversation-index/20261102100000000~conv-a.txt"
+    _keeping_tmpdir
+    chmod 555 "$vault/conversation-index" "$vault"
+    out=$(CS_FENCE_CLAIM="$TEST_TMPDIR/claim" TMPDIR="$tmp" PATH="$TEST_TMPDIR/keep-bin:$PATH" \
+        _search search 'signing key' 2>&1) || rc=$?
+    chmod 755 "$vault" "$vault/conversation-index"
+    chmod -R u+w "$TEST_TMPDIR/kept"
+    assert_eq "" "$(grep -rl harrier-41c7 "$TEST_TMPDIR/kept" "$tmp")" "the vault's words never reach TMPDIR" || return 1
     assert_eq "1 Error: this sandbox cannot write to the session's vault, where its conversation index is; search from outside the sandbox" \
         "$rc $out" "refused by name" || return 1
-    assert_eq "" "$(ls -A "$TEST_TMPDIR/tmp")" "nothing in TMPDIR" || return 1
+    assert_eq "" "$(ls -A "$tmp")" "nothing left in TMPDIR" || return 1
 }
 
 test_a_locked_vault_refuses_the_search() {
