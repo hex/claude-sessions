@@ -825,7 +825,10 @@ for _nf in "$META_DIR"/memory/narrative.*.md; do
     case "$_sz" in ''|*[!0-9]*) _sz=0 ;; esac
     [ "$_sz" -gt "$NARRATIVE_MAX" ] || continue
     _nb=$(basename "$_nf")
-    if [ "$_nb" = "narrative.$ACTOR_SLUG.md" ]; then
+    if [ "$_nb" = "narrative.$ACTOR_SLUG.md" ] && [ -n "${CS_FENCE_TOP:-}" ]; then
+        # A fence refuses the rotation.
+        _whose="yours: read it in parts, its end first (the Read tool refuses a file over 256 KiB)"
+    elif [ "$_nb" = "narrative.$ACTOR_SLUG.md" ]; then
         _whose="yours: run \`cs -narrative rotate\` BEFORE reading it in full (the Read tool refuses a file over 256 KiB)"
     else
         _whose="not yours: read it only from the line the digest names, never whole"

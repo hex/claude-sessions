@@ -369,6 +369,9 @@ _mail_count_wake() {
 }
 
 MAIL_REASON_TAIL="Run cs -msg to read it. Reply only if the message needs an answer; never reply merely to acknowledge. A task it carries is queued only by its cs -queue accept command, run after the user agrees."
+# A fenced job's claude can read its mail and do nothing else with it.
+[ -z "${CS_FENCE_TOP:-}" ] ||
+    MAIL_REASON_TAIL="Read it with cs -msg log; it stays unread while this job runs. The job's fence refuses a reply, and the accept of a task the mail carries, so tell the user when one is needed."
 
 # --- Queue paths, and what the rotation deadline shares with the drain --------
 # The FileChanged branch for a rotation's deadline runs above the drain and

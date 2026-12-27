@@ -828,6 +828,10 @@ _request_cli() {
         -commit-paths) shift; _request_submit "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" commit "$@" ;;
         -msg)
             local group job
+            if [ "$#" = 1 ]; then
+                _request_error -msg "read this session's mail with cs -msg log; it stays unread while the job runs"
+                return 1
+            fi
             IFS=$'\037' read -r group job <<< "$(_claim_names "$dir/claim")"
             if [ "$#" != 5 ] || [ -z "$group" ] || [ "$2" != "$group" ] ||
                 { [ "$3" != -k ] && [ "$3" != --kind ]; } || [ "$4" != result ] ||

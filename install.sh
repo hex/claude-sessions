@@ -1789,7 +1789,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "8a2a53fa08e06696dbf9788144ecb43aa8f0b8ed4484493526bcacaf4d6e2790  bin/cs"
+    "9c74ea9742680030658adf666b3e896f72faf468000e77c2f6e2bda7b6676ad6  bin/cs"
     "bfc5430e763286af86640f384d3be60a3a9949fc74d5a01b6af89c0dd49c71a2  bin/cs-secrets"
     "84bfb03d8fbb623128b9c0094e59cf155f7c62ff7d91ea0032071bf539a1ec84  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
@@ -1807,15 +1807,15 @@ CS_PAYLOAD_SHA256=(
     "8e19bcc32f085302c67a52eb2b2efe51483562a00daba8c6fcdf4a4a47114660  hooks/fence-guard.sh"
     "b1092bad7ccb756c224d455d70565f284d04ba0a7914261a91591ee0b47d613f  hooks/unattended-policy.md"
     "96456fdef85868b4473ffd483a6ee97a4cede8bdda026d3f67ed431cdab635a3  hooks/unattended-check.sh"
-    "7669fe8aa3bb74a9c2ae657c320647664afc61785c0dd3cfca60cf3059156740  hooks/session-start.sh"
+    "5b92c57e87f38af286196d89de32cf22ece06d201296a000e84c18e4dae41c68  hooks/session-start.sh"
     "618a900db9af05434ab3461c22082cda1238fb2f10ca00e642630050d193fcba  hooks/autosave-commits.sh"
-    "e265b7219beddb6a7fd7d67f3a727043e64cd5ad6a51e6255c7ff45fa8cbfcdd  hooks/stop-blocks.sh"
-    "33ba7025ea84d6fb0349e58bd2669b4da34247f1544b626bf33c4f30dd79cd73  hooks/stop-notices.sh"
+    "391b390a23a2aef59c69c976e271150a07b534f9d7fea095008e3f64c03c7fdb  hooks/stop-blocks.sh"
+    "d1d7bc470680663d918dc7bc1c38402358de2010afcc60d856da7f07e59b540b  hooks/stop-notices.sh"
     "5ca67d285943a589aed3e928b3b4fc9c1fec261bd0fa144d336ef6714fc6dfea  hooks/session-end.sh"
     "bf1cdbf270093f926a8cae23742f24d5b02b44322529cc33f22c7e99a0103bbd  hooks/subagent-context.sh"
     "53b16016dd6d087c3cc3db7e4acf8de6629e149e3b7f326f0731b36809574156  hooks/tool-failure-logger.sh"
     "2736fd914673827102dd9e1ec60b1c385d8cfef56bac3b8579fde953d22fdbcb  hooks/session-auto-approve.sh"
-    "87deacab66f371ba7cbb0febd9a79ca11afd2affcd45e87898a7f48808ebec98  hooks/scope-prompt.sh"
+    "d6c9876b6d1f1abf0ad6e7e8418ad1d08349f595837031f13272453f6d9e53bb  hooks/scope-prompt.sh"
     "216948bb2f857258ee53ae78e60e9d7df32ab01f6207aa149688afa9cc3f3806  hooks/session-history-mirror.sh"
     "9e06eaa16960dff49881234c8a479c2f8d2dd8d672283056e1591c4528e755ab  commands/checkpoint.md"
     "5e2d95e69e5a6fe849ec7301f0f4c5844a308f14564af6089e25cb49763390cb  commands/wrap.md"
