@@ -589,6 +589,28 @@ test_fence_whole_member() (
 
 run_test test_fence_whole_member
 
+# Another session's folder can lie inside the write set. Its .cs is not the
+# worker's in any letter case; the folder's other files are, and so is what
+# the worker keeps in its own .cs.
+test_fence_nested_session() (
+    _fixture || return 1
+    local entry input
+    mkdir -p "$member/art/[inner]/.cs/local" && ln -s "$member/art/[inner]" "$SESSIONS_ROOT/inner" || return 1
+    _prepare_fence || return 1
+    cp "$claim/fence.launch" "$claim/fence.ready" || return 1
+    for entry in "art/[inner]/.cs/README.md" "art/[inner]/.CS/local/queue/task" "art/[inner]/.cs" "art/deep/er/.Cs/note"; do
+        input=$(jq -nc --arg p "$member/$entry" '{tool_name:"Write",tool_input:{file_path:$p}}') || return 1
+        assert_eq "studio/paint writes: game/art/: protected metadata" \
+            "$(_guard_event PreToolUse "$input" | jq -r 'select(.hookSpecificOutput.permissionDecision=="deny").hookSpecificOutput.permissionDecisionReason')" "deny $entry" || return 1
+    done
+    for entry in "art/[inner]/page" art/x.cs/page art/.css/page .cs/memory/note .cs/plans/note .cs/local/job/requests/one; do
+        input=$(jq -nc --arg p "$member/$entry" '{tool_name:"Write",tool_input:{file_path:$p}}') || return 1
+        assert_eq "" "$(_guard_event PreToolUse "$input")" "allow $entry" || return 1
+    done
+)
+
+run_test test_fence_nested_session
+
 test_fence_ignored_notes() (
     _hook_fixture || return 1
     echo '/game/.cs/' >> "$top/.git/info/exclude"
