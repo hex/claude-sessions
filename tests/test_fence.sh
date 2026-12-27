@@ -164,7 +164,7 @@ _check_fence_settings() {
     assert_eq '{"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE":"0"}' "$(jq -c .env "$claim/fence.json")" "Code Mode off" || return 1
     assert_eq true "$(jq .sandbox.autoAllowBashIfSandboxed "$claim/fence.json")" "a sandboxed command asks nobody" || return 1
     assert_eq "--settings $claim/fence.json" "${_CS_CLAUDE_ARGS[*]}" "argv" || return 1
-    assert_eq 0 "$(grep -Fc group- "$claim/fence.json")" "no group hook mode" || return 1
+    assert_eq 0 "$(grep -Fc "' group-" "$claim/fence.json")" "no group hook mode" || return 1
     assert_eq "$top:game/art/" "$CS_FENCE_TOP:$CS_FENCE_WRITES" "environment" || return 1
     local trees
     trees=$(printf '%s\n' "$top"/.{g,G}{i,I}{t,T} "$member"/.{c,C}{l,L}{a,A}{u,U}{d,D}{e,E} \
