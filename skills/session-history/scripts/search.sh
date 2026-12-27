@@ -481,18 +481,20 @@ find_changed() {
 # Where the index takes no write, how many conversations have lines it does
 # not hold, on stderr: of all but the one left out of the hits, or for a show
 # of the one it shows. A transcript with no whole line past the bytes indexed
-# lacks none, whatever its modification time: a torn last line counts once it
-# is whole.
+# has none of those, whatever its modification time: a torn last line counts
+# once it is whole. One that shrank was rewritten, so any whole line in it
+# counts, and so does one that cannot be read, whose lines nobody knows.
 say_what_the_index_lacks() {  # [id]
     local behind=0 size from t
     find_changed || return 0
     awk -v out="$exclude" -v only="${1:-}" '
         { id = $0; sub(/.*\//, "", id); sub(/\.jsonl$/, "", id) }
-        $2 > $3 && (only != "" ? id == only : id != out)' "$work/changed" > "$work/longer"
+        $2 != $3 && (only != "" ? id == only : id != out)' "$work/changed" > "$work/unlike"
     while read -r _ size from t; do
-        [ "$( { tail -c +"$((from + 1))" "$t" 2> /dev/null || true; } | head -n 1 | wc -l)" -eq 0 ] \
+        [ "$from" -le "$size" ] || from=0
+        [ "$( { tail -c +"$((from + 1))" "$t" || echo; } 2> /dev/null | head -n 1 | wc -l)" -eq 0 ] \
             || behind=$((behind + 1))
-    done < "$work/longer"
+    done < "$work/unlike"
     [ "$behind" = 0 ] \
         || echo "session-history: this sandbox cannot update the index; conversations whose newest lines it lacks until a turn ends: $behind" >&2
 }
