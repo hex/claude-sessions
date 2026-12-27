@@ -405,7 +405,7 @@ EOF
 # draft. The final dot preserves trailing newlines through command substitution.
 # Reject NUL because a shell variable cannot carry it.
 _spawn_approval() {  # brief, quoted arguments
-    local bytes digest records patterns grants kind item hidden shown="" opens=""
+    local bytes digest records patterns openings kind item hidden shown="" opens=""
     bytes=$(perl -e '
         while (1) {
             my $n = read STDIN, my $chunk, 65536;
@@ -420,7 +420,7 @@ _spawn_approval() {  # brief, quoted arguments
     digest=$(printf '%s' "$bytes" | _cs_sha256_file) || error "cs -spawn: cannot compute the brief digest"
     records=$(printf '%s' "$bytes" | cs_brief_done_items /dev/stdin 1800) || error "cs -spawn: cannot read ## Done when"
     patterns=$(printf '%s' "$bytes" | cs_brief_items /dev/stdin "Allowed commands") || error "cs -spawn: cannot read ## Allowed commands"
-    grants=$(printf '%s' "$bytes" | cs_brief_items /dev/stdin Sandbox) || error "cs -spawn: cannot read ## Sandbox"
+    openings=$(printf '%s' "$bytes" | cs_brief_items /dev/stdin Sandbox) || error "cs -spawn: cannot read ## Sandbox"
     while IFS=$'\037' read -r kind _ item; do
         [ "$kind" = command ] || continue
         shown="${shown}Done when: $item
@@ -436,7 +436,7 @@ _spawn_approval() {  # brief, quoted arguments
         kind=$(_unattended_sandbox_kind "$item") || error "cs -spawn: $1 changed while cs read it; run cs -spawn again"
         opens="$opens$kind: $item
 "
-    done <<< "$grants"
+    done <<< "$openings"
     if [ -n "$shown$opens" ]; then
         # The user approves what this list shows. A control character, a mark
         # that turns the reading order, one with no width or a blank that is

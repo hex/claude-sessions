@@ -956,11 +956,11 @@ _unattended_glob_set_but() {  # chars
 # are kept in lower case, as Seatbelt matches them.
 _unattended_all_but() {  # dir, names...
     local dir="$1" lower name
-    local -a names=()
+    local -a folded=()
     shift
     lower=$(printf '%s\n' "$@" | env LC_ALL=C tr 'A-Z' 'a-z') || return 1
-    while IFS= read -r name; do names+=("$name"); done <<< "$lower"
-    _unattended_all_but_from "$dir" "" "${names[@]}"
+    while IFS= read -r name; do folded+=("$name"); done <<< "$lower"
+    _unattended_all_but_from "$dir" "" "${folded[@]}"
 }
 
 # _unattended_all_but for the names among <names>, each starting with
