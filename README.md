@@ -104,7 +104,7 @@ cs -uninstall
 | Guide | Contents |
 |---|---|
 | [Commands](docs/commands.md) | Command reference, adoption, worktrees, queues, remote control, and completion. |
-| [Configuration](docs/configuration.md) | Every environment variable cs reads, the settings file that keeps them, and the values cs exports. |
+| [Configuration](docs/configuration.md) | Every environment variable you would set, the settings file that keeps them, and the values cs exports. |
 | [Session layout](docs/session-layout.md) | Shared and local records, encryption, and merge policy. |
 | [Hooks](docs/hooks.md) | Hook behavior, prompt rewriting, and Claude Code mods. |
 | [Secrets](docs/secrets.md) | Storage backends, backups, and signed sync files. |

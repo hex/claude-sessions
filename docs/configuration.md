@@ -22,7 +22,7 @@ The installer deploys these components:
 | Binaries | `cs`, `cs-secrets`, `cs-statusline`, `cs-subagent-statusline`, and `cs-tui` in `~/.local/bin/`. |
 | Hooks and wrap passes | `~/.claude/hooks/cs/`, including the memory and summary passes that `/wrap` reads. |
 | Commands | `/checkpoint` and `/wrap` in `~/.claude/commands/`. |
-| Skills | `store-secret`, `prose-hygiene`, `rotate`, `finish`, `feature`, and `write-as-me` in `~/.claude/skills/`. |
+| Skills | `store-secret`, `prose-hygiene`, `rotate`, `finish`, `feature`, `unattended`, `group`, `job`, `write-as-me`, and `session-history` in `~/.claude/skills/`. |
 | Mods | `cs`, `cs-update`, `cs-mermaid`, `cs-images`, `cs-panel` and `cs-filter-chat` in `~/.claude/skills/`. |
 | Spinner tip | `~/.claude/skills/cs/tips.json`, named in `settings.json` as `spinnerTipsOverride.tipsFile`. See [band settings](#band-settings). |
 

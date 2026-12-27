@@ -106,10 +106,18 @@ but whose proof git could not run) and `shared` (each
 session let in at the checkout gate, with when). Publishing and releasing
 a claim take turns on `.checkouts/.mutex.lock`. `cs -rm` holds it from
 its last check of the claims through the removal, making a missing
-`.checkouts` first, and so does the picker's delete. Closing the job removes each fact by name,
+`.checkouts` first, and so do the picker's delete and its rename. Closing the job removes each fact by name,
 then `claim`, then the folder. A claim whose group is no longer a
 session, or whose job folder no longer exists, is stale and holds nothing; cs
 names it with the `rm -r` that removes it and removes nothing itself.
+A fenced job's claim is a folder of its own,
+`.checkouts/<key>/fenced/<group>@<id>/`, so fenced jobs with separate
+paths can share a checkout. Its `claim` also lists the write set, and its
+`taken` also holds the job's generation and launch. Each start writes
+`fence.json`, the settings its claude gets, and `fence.launch`, the code
+of its fence check; `fence.ready` appears once the check has passed.
+`.checkouts/.takers/<member>` names the fenced job a member took, and
+`.checkouts/.operations/<key>/` holds the records of its commit requests.
 Machine-local: the key is this machine's device and inode.
 
 `.groups/consent/<group>`, `.groups/consent-unattended/<group>` and
@@ -353,6 +361,7 @@ removes anything, except the prompt hook's launch mark in `scope-prompt.trace`.
 | `unattended/notes/` | What an unattended run's model writes: `decisions.md` (one `## D<n>` entry per judgment call, with where the run made it), `parked.md`, `report.md`, and `deliver/<id>.md` (the page of an `analysis` or `options` item). `/finish` and `cs -rm` keep them in the base before they remove the worktree (`unattended/<task>/`); the picker's delete refuses the feature instead. The open that takes an unattended seed makes the folder; the run's other files sit in `.unattended/<name>/` at the sessions root, described above. |
 | `unattended/<task>/` | In a base session: what `/finish` or `cs -rm <base>@<task>` kept of an unattended run of `<base>@<task>` before removing the worktree and the run folder: `notes/` as the run left it, `facts.md` and `brief.md`. A later run of the same task gets `<task>@2/`, then `<task>@3/`, so none of them writes over a kept copy, and none copies a link. Nothing reads the folder; it goes with the base session (`cs -rm <base>`). |
 | `group/` | In a group session: `members`, the roster, one member session a line, written by `/group add` and `/group remove` under `roster.lock` beside it. Where the group's claude starts without the sandbox (off macOS, or on a Mac where `sandbox-exec` does not run), the folder also holds `deny.json`, the settings each start of the group writes whole and gives its claude with `--settings`. They are `Edit` deny rules only, as Claude Code matches no `Write` or `NotebookEdit` rule, under each attached member's `.cs` in four letter cases (`.cs`, `.cS`, `.Cs`, `.CS`), each rule rooted at `/` (`//<member folder>/.cs/**`), on the member's physical folder and, when it differs, on `<sessions root>/<member>` as the sessions root spells it. On a Mac where `sandbox-exec` runs, the group's launch settings in `.groups/launch/<group>/` at the sessions root take its place, described above. Machine-local, as a member name means a session under this machine's sessions root. See [Groups and jobs](commands.md#groups-and-jobs). |
+| `job/requests/` | In a member session, the requests of a fenced job's worker, which cs runs outside the sandbox. Each fenced start makes the folder. |
 | `jobs/<id>/` | In a group session, one folder per job: `job` (member, mode, whether the group's claude does it itself, the write set, its creation time; `job-new` creates it with `set -C`, and the job exists from then), `brief.md` (the brief, verbatim), `sent` (one line per send: when, the route, the spawn token or the mail id; appended), `outcome` (written once, by `/job close`: the outcome, its reasons, the job's commits and who shared the checkout) and `outcome.dirty` (paths that changed while the job ran and were neither committed nor left, NUL-ended). cs derives the job's state from these and the checkout's claim, and stores none. Machine-local, as the claim each job takes lives in this machine's sessions root. |
 | `queue/` | The walk-away task queue (`cs -queue`): one file per task, staged in `queue.tmp/` and renamed into place so the drain never reads a torn entry. The drain hands out the lexically first file and records its name in `queue.current`. When that task's turn ends, the drain pops the file `queue.current` names by moving it aside, so a second drain that races it loses the rename. |
 | `queue.state` | Drain state machine for the queue: `idle`, `armed`, or `draining`. [Queue states and transitions](#queue-states-and-transitions) lists what writes and reads it. |
