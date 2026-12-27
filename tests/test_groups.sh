@@ -6415,12 +6415,18 @@ test_group_history_reads_the_index() (
     require_tool rg || return $?
     _indexed_group || return 1
     _sandbox_snapshot > "$TEST_TMPDIR/before"
-    local out left
+    local out left own
     _killed_search || return 1
-    # Old entries of the person's own whose names only look like a work folder's.
-    mkdir "$TMPDIR/${left%.*}.backup" && echo keep > "$TMPDIR/${left%.*}.backup/keep" || return 1
-    echo keep > "$TMPDIR/${left%.*}.notes" || return 1
-    touch -t 202001011200 "$TMPDIR/${left%.*}.backup" "$TMPDIR/${left%.*}.notes" || return 1
+    own="$TMPDIR/${left%.*}"
+    # The folder of a search that has been running for two hours.
+    cp -R "$TMPDIR/$left" "$own.running" || return 1
+    touch -t "$(date -v-2H '+%Y%m%d%H%M' 2> /dev/null || date -d '2 hours ago' '+%Y%m%d%H%M')" "$own.running" || return 1
+    # Old entries of the person's own whose names only look like a work
+    # folder's, one with a link where a work folder has its mark.
+    mkdir "$own.backup" "$own.linked" || return 1
+    echo keep > "$own.backup/keep" && echo keep > "$own.linked/keep" && echo keep > "$own.notes" || return 1
+    ln -s "$own.notes" "$own.linked/.cs-session-history-work" || return 1
+    touch -t 202001011200 "$own.backup" "$own.linked" "$own.notes" || return 1
     out=$(_history search heron 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
     assert_eq "conv-now 2026-11-03T10:00:00.000Z user: the heron flies
 conv-a 2026-11-02T10:00:00.000Z user: the heron nests" "$out" "both conversations" || return 1
@@ -6428,8 +6434,11 @@ conv-a 2026-11-02T10:00:00.000Z user: the heron nests" "$out" "both conversation
     assert_eq "> 2026-11-02T10:00:00.000Z user: the heron nests" "$out" "the message in place" || return 1
     _group_refusal "session-history: this sandbox cannot update the index; cs does when a turn ends" _history refresh || return 1
     assert_eq "${left%.*}.backup
-${left%.*}.notes" "$(ls -A "$TMPDIR")" "no work folder left, and nothing else gone" || return 1
-    assert_file_exists "$TMPDIR/${left%.*}.backup/keep" "the person's folder is whole" || return 1
+${left%.*}.linked
+${left%.*}.notes
+${left%.*}.running" "$(ls -A "$TMPDIR")" "no dead work folder left, and nothing else gone" || return 1
+    assert_file_exists "$own.backup/keep" "the person's folder is whole" || return 1
+    assert_file_exists "$own.linked/keep" "the person's folder with the link is whole" || return 1
     _sandbox_unchanged search
 )
 
@@ -6448,13 +6457,21 @@ test_group_history_names_what_the_index_lacks() (
     _group_refusal "$line 1
 session-history: no message at 2026-11-03T10:00:01.000Z in conversation conv-now" \
         _history show conv-now 2026-11-03T10:00:01.000Z || return 1
-    _said conv-a 2026-11-02T10:00:01.000Z "the heron left" || return 1
+    # A line Claude Code is still writing, then its end.
+    _said half 2026-11-02T10:00:01.000Z "the heron left" || return 1
+    printf '%s' "$(cat "$transcripts/half.jsonl")" >> "$transcripts/conv-a.jsonl" && rm "$transcripts/half.jsonl" || return 1
+    out=$(_history search heron 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "$hit" "$out" "a half-written line is not a line the index lacks" || return 1
+    echo >> "$transcripts/conv-a.jsonl"
     out=$(_history search heron 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
     assert_eq "$line 1
 $hit" "$out" "one conversation behind" || return 1
     out=$(_history search --include-current nests 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
     assert_eq "$line 2
 $hit" "$out" "two with the asking one" || return 1
+    : > "$transcripts/conv-a.jsonl"
+    out=$(_history search zebra 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "" "$out" "an emptied transcript has no line the index lacks" || return 1
 )
 
 test_group_history_before_the_first_index() (
