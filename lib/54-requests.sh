@@ -133,7 +133,8 @@ _request_codec() {
                 "job-new"=>[qw(member mode writes self fenced brief)],
                 spawn=>[qw(name tasks brief)], "job-send"=>["id"], "job-close"=>[qw(id as)], add=>[qw(member consent)],
                 open=>["member"], rm=>["member"], list=>[], "mail-read"=>[], msg=>[qw(to kind reply body)],
-                commit=>[qw(job message paths leave dirty shared)], task=>[qw(member body)]
+                commit=>[qw(job message paths leave dirty shared)], task=>[qw(member body)],
+                mark=>[qw(kind value)], "task-archive"=>[qw(op store)]
             );
             my $bad="invalid group request\n";
             my $run=defined($verb) && $verb eq "job-new" && ref($f) eq "HASH" && exists $f->{route};
@@ -175,6 +176,8 @@ _request_codec() {
             }
             die $bad if $verb eq "msg" && !length($f->{to}) && !length($f->{reply});
             die $bad if $verb eq "commit" && !(length($f->{job}) && length($f->{message}));
+            die $bad if $verb eq "mark" && $f->{kind} !~ /\A(?:handoff|wrapped)\z/;
+            die $bad if $verb eq "task-archive" && $f->{op} !~ /\A(?:run|yes|no)\z/;
             @r{qw(verb fields)}=($verb,$f);
         }
         sub snapshot {
@@ -667,6 +670,8 @@ _request_codec() {
             elsif ($verb eq "rm" || $verb eq "open") { $f{member}=$args[0] }
             elsif ($verb eq "msg") { @f{qw(to kind reply body)}=@args }
             elsif ($verb eq "task") { @f{qw(member body)}=@args }
+            elsif ($verb eq "mark") { @f{qw(kind value)}=@args }
+            elsif ($verb eq "task-archive") { @f{qw(op store)}=@args }
             elsif ($verb eq "commit") {
                 # A self job commits from the head its claim records: no --accept-head.
                 %f=commit_options(@args);
@@ -1484,6 +1489,26 @@ _group_request_execute() (
             _group_require_current
             _vet_current_session
             _group_task_run "${task_args[@]}" ;;
+        mark)
+            local value
+            local -a mark_args=()
+            while IFS= read -r -d '' value; do mark_args+=("$value"); done \
+                < <(jq -j '.fields | (.kind,.value) | .,"\u0000"' "$dir/request")
+            [ "${#mark_args[@]}" = 2 ] || exit 1
+            if [ -n "$replay" ]; then _mark_replay "${mark_args[@]}"; else run_mark "${mark_args[@]}"; fi ;;
+        task-archive)
+            # Claude Code gives its hooks the list id and the config folder
+            # it runs with. A hook without them works out another store.
+            local archive_op store here
+            archive_op=$(jq -er .fields.op "$dir/request") && store=$(jq -er .fields.store "$dir/request") || exit 1
+            here=$(_task_store_dir) || exit 1
+            [ "$here" = "$store" ] ||
+                error "cs -archive-tasks: the task list here is $here, and the request names $store; nothing archived"
+            _vet_current_session
+            case "$archive_op" in
+                run) run_archive_tasks run ;;
+                *) run_archive_tasks answer "$archive_op" ;;
+            esac ;;
         *) exit 1 ;;
     esac
 )
@@ -1589,7 +1614,7 @@ _group_request_run() (
 
 _group_request_handles() {
     case "${1:-}" in
-        -spawn|-request-status|-request-resume|-request-ack) return 0 ;;
+        -spawn|-mark|-archive-tasks|-request-status|-request-resume|-request-ack) return 0 ;;
         -commit-paths) shift; _group_commit_form "$@"; return ;;
         -group) case "${2:-}" in job-new|job-close|job-send|open|list|add|rm|reconcile|control|task) return 0 ;; esac ;;
         -msg) case "${2:-}" in log|thread) return 1 ;; *) return 0 ;; esac ;;
@@ -1649,6 +1674,15 @@ _group_request_cli() {
         -spawn) shift; _group_require_current; run_spawn "$@" ;;
         -group) shift; run_group "$@" ;;
         -commit-paths) shift; _group_submit commit "$@" ;;
+        -mark) shift; run_mark "$@" ;;
+        -archive-tasks)
+            local store
+            store=$(_task_store_dir) || return 1
+            case "$#:$2:${3:-}" in
+                2:run:) _group_submit task-archive run "$store" ;;
+                3:answer:yes|3:answer:no) _group_submit task-archive "$3" "$store" ;;
+                *) error "Usage: cs -archive-tasks plan|run|answer yes|no" ;;
+            esac ;;
         -msg)
             shift
             local kind=text body="" reply_thread="" target="${1:-}"

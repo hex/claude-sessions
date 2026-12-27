@@ -613,29 +613,35 @@ echo ""
 # names the teammate, never the lead), and with no id to write it writes nothing
 # and still succeeds, since a wrap outside Claude Code has no band to hide.
 test_wrap_marks_the_wrapped_conversation() {
-    local block dir
+    local block dir out
     block=$(awk '/^## Pass [0-9]+ — Mark the wrap finished/{p=1; next} /^## /{p=0} p && /^```/{f=!f; next} p && f' "$COMMANDS_DIR/wrap.md")
     [ -n "$block" ] || { echo "  FAIL: wrap.md has no command block under its Mark the wrap finished pass"; return 1; }
     dir="$TEST_TMPDIR/wrapped"
     mkdir -p "$dir/.cs/local" "$TEST_TMPDIR/csbin"
     ln -sf "$SCRIPT_DIR/../bin/cs" "$TEST_TMPDIR/csbin/cs"
-    printf 'claude_session_id: 99999999-9999-4999-8999-999999999999\n' > "$dir/.cs/local/state"
-    (cd "$dir" && PATH="$TEST_TMPDIR/csbin:$PATH" CLAUDE_CODE_SESSION_ID=11111111-2222-4333-8444-555555555555 bash -c "$block") \
+    printf 'claude_session_id: 11111111-2222-4333-8444-555555555555\n' > "$dir/.cs/local/state"
+    (cd "$dir" && PATH="$TEST_TMPDIR/csbin:$PATH" CLAUDE_CODE_SESSION_ID=11111111-2222-4333-8444-555555555555 bash -c "$block" > /dev/null) \
         || { echo "  FAIL: the Pass 4 command failed"; return 1; }
     assert_eq "11111111-2222-4333-8444-555555555555" "$(cat "$dir/.cs/local/wrapped")" \
-        "the marker names the conversation the wrap ran in, not the state's lead" || return 1
+        "the marker names the session's conversation, which the wrap ran in" || return 1
     rm -f "$dir/.cs/local/wrapped"
-    (cd "$dir" && PATH="$TEST_TMPDIR/csbin:$PATH" env -u CLAUDE_CODE_SESSION_ID bash -c "$block") \
-        || { echo "  FAIL: the Pass 4 command must succeed with no conversation id"; return 1; }
-    assert_not_exists "$dir/.cs/local/wrapped" "no id, no marker" || return 1
-    # cs is asked first, and while git tracks the control files it refuses and
-    # the pass adds nothing there, still succeeding: the wrap itself finished.
+    # A teammate's wrap, and a claude that has no conversation id, mark nothing.
+    out=$(cd "$dir" && PATH="$TEST_TMPDIR/csbin:$PATH" CLAUDE_CODE_SESSION_ID=99999999-9999-4999-8999-999999999999 bash -c "$block" 2>&1) &&
+        { echo "  FAIL: the Pass 4 command marked another conversation"; return 1; }
+    assert_eq "Error: cs -mark wrapped: 99999999-9999-4999-8999-999999999999 is not this session's conversation, 11111111-2222-4333-8444-555555555555" \
+        "$out" "a teammate's wrap is told why" || return 1
+    out=$(cd "$dir" && PATH="$TEST_TMPDIR/csbin:$PATH" env -u CLAUDE_CODE_SESSION_ID bash -c "$block" 2>&1) &&
+        { echo "  FAIL: the Pass 4 command marked a wrap with no conversation id"; return 1; }
+    assert_eq "Error: cs -mark wrapped: '' is not a conversation id" "$out" "no id is told why" || return 1
+    assert_not_exists "$dir/.cs/local/wrapped" "neither left a marker" || return 1
+    # While git tracks the control files cs refuses, and the pass adds nothing
+    # there.
     git -C "$dir" init -q
     git -C "$dir" add .cs/local/state
     git -C "$dir" -c user.name=t -c user.email=t@example.com commit -q -m tracked
     (cd "$dir" && PATH="$TEST_TMPDIR/csbin:$PATH" CLAUDE_CODE_SESSION_ID=11111111-2222-4333-8444-555555555555 \
-        bash -c "$block" 2>/dev/null) \
-        || { echo "  FAIL: the Pass 4 command must succeed while git tracks the control files"; return 1; }
+        bash -c "$block" > /dev/null 2>&1) &&
+        { echo "  FAIL: the Pass 4 command marked a wrap while git tracks the control files"; return 1; }
     assert_eq "" "$(git -C "$dir" status --porcelain --ignored -- .cs/local)" \
         "nothing is added under a tracked .cs/local" || return 1
 }

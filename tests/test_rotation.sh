@@ -3853,22 +3853,29 @@ test_rotate_skill_arms_the_marker_only_when_cs_vets_the_session() {
     dir=$(mktemp -d "${TMPDIR:-/tmp}/rotate-arm.XXXXXX")
     mkdir -p "$dir/s/.cs/local" "$dir/e/.cs/local" "$dir/e/.cs/private" "$dir/bin"
     ln -s "$SCRIPT_DIR/../bin/cs" "$dir/bin/cs"
+    # The skill runs the block in the session's own claude, or in one no cs
+    # launch started, whose environment names no session.
+    _arm_block() { env -u CLAUDE_SESSION_META_DIR -u CLAUDE_SESSION_DIR -u CLAUDE_SESSION_NAME bash -c "$block"; }
+    local store
+    for store in s/.cs/handoffs e/.cs/private/handoffs; do
+        mkdir -p "$dir/$store" && printf -- '---\nstatus: unconsumed\n---\n' > "$dir/$store/2026-01-01-next.md" || return 1
+    done
     # Step 9 runs the installed handoff-cost script, as an install places it.
     mkdir -p "$HOME/.claude/skills/rotate/scripts" || return 1
     cp "$SCRIPT_DIR/../skills/rotate/scripts/handoff-cost.sh" "$HOME/.claude/skills/rotate/scripts/" || return 1
-    (cd "$dir/s" && PATH="$dir/bin:$PATH" HANDOFF=2026-01-01-next.md bash -c "$block") \
+    (cd "$dir/s" && PATH="$dir/bin:$PATH" HANDOFF=2026-01-01-next.md _arm_block) \
         || { echo "  FAIL: step 9 failed in a plain session"; rm -rf "$dir"; return 1; }
     assert_eq "2026-01-01-next.md" "$(cat "$dir/s/.cs/local/pending-handoff" 2>/dev/null)" \
         "a plain session arms .cs/local" || { rm -rf "$dir"; return 1; }
     # A cost that cannot be recorded (a held lock exits 1) leaves the arming as it is.
     rm -f "$dir/s/.cs/local/pending-handoff"
     printf '#!/bin/sh\necho "Handoff cost not recorded: held."\nexit 1\n' > "$HOME/.claude/skills/rotate/scripts/handoff-cost.sh" || return 1
-    (cd "$dir/s" && PATH="$dir/bin:$PATH" HANDOFF=2026-01-01-next.md bash -c "$block" > /dev/null) \
+    (cd "$dir/s" && PATH="$dir/bin:$PATH" HANDOFF=2026-01-01-next.md _arm_block > /dev/null) \
         || { echo "  FAIL: step 9 failed when the handoff cost could not be recorded"; rm -rf "$dir"; return 1; }
     assert_eq "2026-01-01-next.md" "$(cat "$dir/s/.cs/local/pending-handoff" 2>/dev/null)" \
         "a cost that cannot be recorded still arms" || { rm -rf "$dir"; return 1; }
     cp "$SCRIPT_DIR/../skills/rotate/scripts/handoff-cost.sh" "$HOME/.claude/skills/rotate/scripts/" || return 1
-    (cd "$dir/e" && PATH="$dir/bin:$PATH" HANDOFF=2026-01-01-next.md bash -c "$block") \
+    (cd "$dir/e" && PATH="$dir/bin:$PATH" HANDOFF=2026-01-01-next.md _arm_block) \
         || { echo "  FAIL: step 9 failed in an encrypted session"; rm -rf "$dir"; return 1; }
     assert_eq "2026-01-01-next.md" "$(cat "$dir/e/.cs/private/pending-handoff" 2>/dev/null)" \
         "an encrypted session arms .cs/private" || { rm -rf "$dir"; return 1; }
@@ -3878,7 +3885,7 @@ test_rotate_skill_arms_the_marker_only_when_cs_vets_the_session() {
     mkdir -p "$dir/l/.cs/local"
     ln -s "$dir/nowhere" "$dir/l/.cs/private"
     rc=0
-    (cd "$dir/l" && PATH="$dir/bin:$PATH" HANDOFF=2026-01-01-next.md bash -c "$block" 2>/dev/null) || rc=$?
+    (cd "$dir/l" && PATH="$dir/bin:$PATH" HANDOFF=2026-01-01-next.md _arm_block 2>/dev/null) || rc=$?
     assert_eq "1" "$rc" "step 9 fails in a locked encrypted session" || { rm -rf "$dir"; return 1; }
     assert_not_exists "$dir/l/.cs/local/pending-handoff" "and arms no .cs/local marker" || { rm -rf "$dir"; return 1; }
     rm -f "$dir/s/.cs/local/pending-handoff"
@@ -3887,7 +3894,7 @@ test_rotate_skill_arms_the_marker_only_when_cs_vets_the_session() {
     git -C "$dir/s" add -f .cs/local/state
     git -C "$dir/s" -c user.name=t -c user.email=t@example.com commit -qm tracked
     rc=0
-    (cd "$dir/s" && PATH="$dir/bin:$PATH" HANDOFF=2026-01-01-next.md bash -c "$block" 2>/dev/null) || rc=$?
+    (cd "$dir/s" && PATH="$dir/bin:$PATH" HANDOFF=2026-01-01-next.md _arm_block 2>/dev/null) || rc=$?
     assert_eq "1" "$rc" "step 9 fails while git tracks a control file" || { rm -rf "$dir"; return 1; }
     assert_not_exists "$dir/s/.cs/local/pending-handoff" "and arms nothing" || { rm -rf "$dir"; return 1; }
     rm -rf "$dir"
@@ -3915,6 +3922,28 @@ _cost_run() {
 _cost_pair() {  # growth, optional sid and window
     echo "$UUID_B 200000" > "$cost_dir/rotate-start" || return 1
     echo "ok $((200000 + $1)) 168000 228000 328000 ${3:-400000} ${2:-$UUID_B}" > "$cost_dir/context-marks"
+}
+
+test_handoff_cost_group_skips_recording() {
+    local -x CS_GROUP_LAUNCH=group
+    local sub out rc
+    _cost_setup || return 1
+    _cost_pair 25000 || return 1
+    printf '40000\nh 23000\n' > "$cost_cache" || return 1
+    cp "$cost_dir/rotate-start" "$TEST_TMPDIR/baseline" || return 1
+    cp "$cost_cache" "$TEST_TMPDIR/estimate" || return 1
+    for sub in start arm; do
+        rc=0
+        out=$(_cost_run "$sub" 2>&1) || rc=$?
+        assert_eq 0 "$rc" "group $sub" || return 1
+        assert_eq "Handoff cost not recorded: group sandbox." "$out" "group $sub skips recording" || return 1
+        cmp "$TEST_TMPDIR/baseline" "$cost_dir/rotate-start" || return 1
+        cmp "$TEST_TMPDIR/estimate" "$cost_cache" || return 1
+    done
+    rc=0
+    out=$(_cost_run unknown 2>&1) || rc=$?
+    assert_eq 2 "$rc" "unknown group command" || return 1
+    assert_eq "Usage: handoff-cost.sh start|arm" "$out" "group usage" || return 1
 }
 
 test_handoff_cost_start() {
@@ -4001,6 +4030,7 @@ test_handoff_cost_lock() {
     assert_eq '' "$(find "$cost_dir" -name rotate-start)" "blocked baseline consumed" || return 1
 }
 
+run_test test_handoff_cost_group_skips_recording
 run_test test_handoff_cost_start
 run_test test_handoff_cost_estimate
 run_test test_handoff_cost_retention

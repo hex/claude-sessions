@@ -15,6 +15,7 @@ All notable changes to cs are documented here. Release notes are also available 
 ### Changed
 - `cs -msg`, `cs -msg log` and `cs -msg thread` show the day of each message beside its time. The log and the thread start with the same warning about other sessions' instructions as `cs -msg`.
 - `cs -doctor` says `last loaded <time>` for the `cs` and `cs-update` mods, in place of `last ran`. The time is when Claude Code loaded the mod, not a sign that it still runs.
+- `/rotate` and `/wrap` write their marks with a new command, `cs -mark`. It refuses a handoff that a `/clear` has already used, and one the session does not hold. `/wrap` run by a claude that is not the session's own prints why it marked nothing. The wrap itself has finished then.
 
 ### Fixes
 - The `cs` mod keeps the lead's keys, the count on an armed handoff, its automatic `/clear` and its `Auto-clear:` lines after a shell command leaves the conversation's working directory in another folder, such as `cd dir && ...`. The mod now takes the session's folder from `CLAUDE_SESSION_DIR` when the session's state names its conversation, and `/cs-update` does the same. The filter chat key still leaves until the working directory is the session's folder again.
@@ -23,6 +24,10 @@ All notable changes to cs are documented here. Release notes are also available 
 - The picker no longer renames a group or a member while a job holds the member's checkout. It names the job to close.
 - `cs -rm` and the picker's delete no longer remove a session whose folder holds the folder of a job's member or group while the job holds the member's checkout or runs unattended, `--force` or not. They name the job to close.
 - A member adopted with `cs -adopt` can commit for its job with `cs -commit-paths --job`. cs refused each commit with `was taken by session <member>, not <member>`.
+- `/rotate`, `/wrap`, `/feature`, `/unattended` and `/checkpoint` work in a macOS group session. The group's sandbox denies writes to its `.cs/local`, so cs takes the marks, the task archive and the spawn as requests, and the group's hook runs them after the command. You start an unattended run yourself: cs lists the commands of the brief that run outside the sandbox, then prints the line to type. That line holds the brief's digest, so cs refuses it when the brief has changed. A brief whose commands hold a character the list would not show gets no line. `/session-history`, `/finish`, `/store-secret` and `cs -queue accept` still do not work there.
+- When a fenced job cannot start because cs cannot make the folder for the worker's requests, the error names that folder on every system.
+- A plain session opened in a tmux window that a group's claude started no longer inherits the group's `CS_GROUP_LAUNCH`.
+- A group's sandbox denies writes to the group's `.cs/private`. cs reads a folder of that name as an encrypted session's vault, so the group's claude could arm a handoff there without a request.
 
 ## 2026.12.3
 

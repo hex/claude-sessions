@@ -376,6 +376,47 @@ test_spawn_unattended_stages_the_brief_behind_the_flag() {
         "the spawn says what it read from the brief" || return 1
 }
 
+test_spawn_brief_digest_preserves_bytes() {
+    local brief="$TEST_TMPDIR/brief.md" digest out rc=0
+    _unattended_brief "$brief" || return 1
+    printf '\n\n' >> "$brief" || return 1
+    digest=$(shasum -a 256 < "$brief") || return 1
+    out=$(_spawn_unattended base@feat "$brief" --brief-digest "${digest%% *}" 2>&1) || rc=$?
+    assert_eq 0 "$rc" "start with the approved digest: $out" || return 1
+    assert_eq "base@feat: an unattended run with 2 base task(s), 2 allowed command pattern(s), 1 sandbox host(s) and 1 sandbox folder(s); delivery: the goal as branch, and the tasks as 1 branch, 1 analysis and 0 options
+spawned base@feat in tmux session cs (window @0). Attach: '$CS_TMUX_BIN' attach -t cs" "$out" "approved start" || return 1
+    tail -n +5 "$CS_SESSIONS_ROOT/.spawn/base@feat.seed" > "$TEST_TMPDIR/published" || return 1
+    cmp "$brief" "$TEST_TMPDIR/published" || return 1
+}
+
+test_spawn_brief_digest_changed() {
+    local brief="$TEST_TMPDIR/brief.md" digest out rc=0
+    _unattended_brief "$brief" || return 1
+    digest=$(shasum -a 256 < "$brief") || return 1
+    printf '\n' >> "$brief" || return 1
+    out=$(_spawn_unattended base@feat "$brief" --brief-digest "${digest%% *}" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "one extra byte invalidates approval" || return 1
+    assert_eq "Error: cs -spawn: the brief changed after the approval line was printed. Run cs -spawn again in the group to print a new line." "$out" "renew approval" || return 1
+    _nothing_staged || return 1
+    assert_eq "has-session -t =cs" "$(cat "$TEST_TMPDIR/tmux.log")" "only the precheck ran" || return 1
+}
+
+test_spawn_brief_digest_malformed() {
+    local brief="$TEST_TMPDIR/brief.md" out rc=0
+    _unattended_brief "$brief" || return 1
+    out=$(_spawn_unattended base@feat "$brief" --brief-digest "A$(printf '%063d' 0)" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "uppercase digest" || return 1
+    assert_eq "Error: --brief-digest needs 64 lowercase hexadecimal digits" "$out" "digest format" || return 1
+}
+
+test_spawn_brief_digest_requires_unattended() {
+    local brief="$TEST_TMPDIR/brief.md" out rc=0
+    _unattended_brief "$brief" || return 1
+    out=$("$CS_BIN" -spawn base@feat --brief "$brief" --brief-digest "$(printf '%064d' 0)" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "digest on an attended start" || return 1
+    assert_eq "Error: --brief-digest requires --unattended and --brief" "$out" "digest scope" || return 1
+}
+
 # An unattended run is a feature of a base, briefed, and takes its tasks from
 # the brief alone. A task line equal to the flag is refused like one equal to
 # the brief marker.
@@ -4318,6 +4359,10 @@ test_unattended_counts_legacy_runs_and_seeds_for_the_same_base() {
 run_test test_unattended_counts_legacy_runs_and_seeds_for_the_same_base
 
 run_test test_spawn_unattended_stages_the_brief_behind_the_flag
+run_test test_spawn_brief_digest_preserves_bytes
+run_test test_spawn_brief_digest_changed
+run_test test_spawn_brief_digest_malformed
+run_test test_spawn_brief_digest_requires_unattended
 run_test test_spawn_unattended_needs_a_feature_name_a_brief_and_no_task
 run_test test_spawn_unattended_refuses_a_brief_with_no_done_when_items
 run_test test_spawn_unattended_refuses_a_sandbox_item_that_is_no_host_or_folder

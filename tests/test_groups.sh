@@ -337,17 +337,17 @@ test_a_mac_group_starts_under_its_launch_settings() (
                       denyWrite: [$R+"/game/.git", $R+"/game/.cs", $R+"/.checkouts", $R+"/.groups", $R+"/.spawn",
                                   $R+"/studio/.cs/local/group", $R+"/studio/.cs/local/jobs",
                                   $R+"/studio/.cs/local/pre-open", $R+"/studio/.cs/claude-config",
-                                  $R+"/studio/.claude", $R+"/studio/.cs/session.lock", $R+"/studio/.cs/local"]}}')" \
+                                  $R+"/studio/.claude", $R+"/studio/.cs/session.lock", $R+"/studio/.cs/private", $R+"/studio/.cs/local"]}}')" \
         "$(jq -S .sandbox "$settings")" "the sandbox, its denyWrite in order, and no network key" || return 1
     assert_eq "$({
         for p in "$R/game/.git" "$R/game/.cs" "$R/.checkouts" "$R/.groups" "$R/.spawn" \
             "$R/studio/.cs/local/group" "$R/studio/.cs/local/jobs" "$R/studio/.cs/local/pre-open" \
-            "$R/studio/.cs/claude-config" "$R/studio/.claude" "$R/studio/.cs/session.lock" "$R/studio/.cs/local"; do
+            "$R/studio/.cs/claude-config" "$R/studio/.claude" "$R/studio/.cs/session.lock" "$R/studio/.cs/private" "$R/studio/.cs/local"; do
             printf 'Edit(/%s)\nEdit(/%s/**)\n' "$p" "$p"
         done
         printf 'Edit(/%s/%s/**)\n' "$R/game" .cS "$R/game" .Cs "$R/game" .CS
     } | env LC_ALL=C sort)" "$(jq -r '.permissions.deny[]' "$settings" | env LC_ALL=C sort)" \
-        "27 Edit rules, each once: two per denyWrite path and the other letter cases of game's .cs" || return 1
+        "29 Edit rules, each once: two per denyWrite path and the other letter cases of game's .cs" || return 1
     assert_eq "$(jq -cnS --arg c "'$CS_HOOKS_DIR/fence-guard.sh' group-" --arg a " '$R' 'studio' '$nonce'" '
         def hook($matcher; $mode; $timeout): [{matcher: $matcher, hooks: [{type: "command", timeout: $timeout, command: ($c+$mode+$a)}]}];
         {PreToolUse: hook("Edit|Write|NotebookEdit"; "pre"; 10), PostToolUse: hook("Bash"; "post"; 60),
@@ -4360,7 +4360,8 @@ Error: cannot prepare fenced settings for game" "$rc $(printf '%s\n' "$out" | ta
     rc=0
     out=$("$CS_BIN" game <<< y 2>&1) || rc=$?
     assert_eq "1 Error: cannot prepare fenced settings for game" "$rc $(printf '%s\n' "$out" | tail -1)" "no request folder, no start" || return 1
-    assert_eq 1 "$(printf '%s\n' "$out" | grep -c "^mkdir: .*$game/.cs/local/job.*: Not a directory$")" "mkdir says why: $out" || return 1
+    assert_eq 1 "$(printf '%s\n' "$out" | grep -c '^mkdir: .*Not a directory$')" "mkdir says why: $out" || return 1
+    assert_eq 1 "$(printf '%s\n' "$out" | grep -c "^cannot make .*$game/.cs/local/job/requests$")" "cs names the folder: $out" || return 1
     assert_not_exists "$TEST_TMPDIR/argv-all" "claude never started" || return 1
     rm "$game/.cs/local/job" || return 1
     rc=0
@@ -5365,6 +5366,60 @@ test_group_spawn_approval() (
     assert_not_exists "$CS_SESSIONS_ROOT/.spawn" "no seed staged" || return 1
 )
 
+_group_approval_brief() {  # path, Done when lines
+    printf '%s\n' '## Goal' paint '## Done when' "$2" '## Constraints' notes '## Context' notes \
+        '## Review' notes '## Report back' notes '## Delivery' '- goal: branch' \
+        '## Allowed commands' '- `wh * -- make test`' '- `npm test`' '' > "$1"
+}
+
+test_group_spawn_approval_digest() (
+    _coordinator || return 1
+    local brief="$TEST_TMPDIR/paint brief.md" digest quoted
+    _group_approval_brief "$brief" '1. [ ] `make check`
+- The paint is dry.' || return 1
+    digest=$(shasum -a 256 < "$brief") || return 1
+    printf -v quoted ' %q' game@t --brief "$brief" --unattended
+    _group_refusal "Outside the sandbox:
+Done when: make check
+Allowed commands: wh * -- make test
+studio: an unattended spawn needs your approval; type: !cs -spawn$quoted --brief-digest ${digest%% *}" \
+        "$CS_BIN" -spawn game@t --brief "$brief" --brief-digest "$(printf '%064d' 0)" --unattended || return 1
+    assert_not_exists "$slot" "no submission" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn" "no seed staged" || return 1
+)
+
+test_group_spawn_approval_invalid_brief() (
+    _coordinator || return 1
+    local brief="$TEST_TMPDIR/brief.md"
+    _group_approval_brief "$brief" '' || return 1
+    _group_refusal "Error: cs -spawn --unattended: $brief has no item under ## Done when; an unattended run ends when its items hold, one per line" \
+        "$CS_BIN" -spawn game@t --brief "$brief" --unattended || return 1
+)
+
+# The user approves what the list shows. A control byte, a mark that turns
+# the reading order and a byte that is no text would show another command
+# than the run starts, so cs lists nothing and gives no line to type.
+test_group_spawn_approval_refuses_hidden_characters() (
+    _coordinator || return 1
+    local brief="$TEST_TMPDIR/brief.md" case_ held
+    for case_ in $'\033[2J|U+001B' $'\r|U+000D' $'\037|U+001F' $'\302\233|U+009B' $'\342\200\256|U+202E' \
+        $'\342\200\213|U+200B' $'\342\200\250|U+2028' $'\302\240|U+00A0' $'\315\217|U+034F' \
+        $'\343\205\244|U+3164' $'\342\240\200|U+2800' $'\342\200\215|U+200D' $'\357\270\217|U+FE0F' \
+        $'\377|bytes that are not UTF-8'; do
+        held=${case_#*|}
+        _group_approval_brief "$brief" "- \`echo ${case_%|*}paint\`" || return 1
+        _group_refusal "Error: cs -spawn: a command of the brief holds $held, which the list the user approves would not show; remove it" \
+            "$CS_BIN" -spawn game@t --brief "$brief" --unattended || return 1
+    done
+    # Persian writes a non-joiner inside a word; an emoji holds joiners and
+    # variation selectors.
+    local out text=$'echo pânză\t1 می\342\200\214خواهم 👩\342\200\215💻 ❤\357\270\217'
+    _group_approval_brief "$brief" "- \`$text\`" || return 1
+    out=$(PERL_UNICODE=SDA "$CS_BIN" -spawn game@t --brief "$brief" --unattended 2>&1)
+    assert_eq "Done when: $text" "$(sed -n 2p <<< "$out")" "text that shows is listed" || return 1
+)
+
+
 test_group_spawn_fields() (
     _coordinator || return 1
     mkdir "$slot" || return 1
@@ -5405,6 +5460,9 @@ test_group_spawn_seed() { _spawn_interrupted "begun window"; }
 test_group_spawn_window() { _spawn_interrupted "done window"; }
 run_test test_group_spawn_approval
 run_test test_group_spawn_fields
+run_test test_group_spawn_approval_digest
+run_test test_group_spawn_approval_invalid_brief
+run_test test_group_spawn_approval_refuses_hidden_characters
 run_test test_group_spawn_submit
 run_test test_group_spawn_seed
 run_test test_group_spawn_window
@@ -5491,6 +5549,112 @@ run_test test_group_msg_reply
 run_test test_group_mail_read
 run_test test_group_mail_bound
 run_test test_group_msg_log
+
+_mark_fixture() {
+    _coordinator || return 1
+    mkdir -p "$CLAUDE_SESSION_META_DIR/handoffs" || return 1
+    printf -- '---\nstatus: unconsumed\n---\n' > "$CLAUDE_SESSION_META_DIR/handoffs/next.md"
+    marker="$CLAUDE_SESSION_META_DIR/local/pending-handoff"
+}
+
+_receipt() { jq -r '"\(.exit) \(.output)\(.diagnostic)"' <<< "$1"; }
+
+_group_ack() {  # sequence
+    "$CS_BIN" -request-ack "$CS_GROUP_LAUNCH.$1" > /dev/null && _drain
+}
+
+# <args> queues request <sequence> from inside the sandbox, not yet drained.
+_group_queued() {  # sequence, args...
+    local id="$CS_GROUP_LAUNCH.$1"
+    shift
+    assert_eq "request $id queued; its result comes back after this command" "$("$CS_BIN" "$@" 2>&1)" "queue $*"
+}
+
+# A group's sandbox denies .cs/local, so the runner writes the mark. A
+# receipt nobody acknowledged is handed out again after a /clear, and arms
+# nothing a second time.
+test_group_mark_request() (
+    _mark_fixture || return 1
+    local first
+    _group_queued 1 -mark handoff next.md || return 1
+    first=$(_drain) || return 1
+    assert_eq "0 armed: next.md" "$(_receipt "$first")" "the receipt" || return 1
+    assert_eq next.md "$(cat "$marker")" "armed by the runner" || return 1
+    rm "$marker" || return 1
+    assert_eq "$first" "$(_drain)" "the same receipt again" || return 1
+    assert_not_exists "$marker" "armed once" || return 1
+)
+
+# The runner died between the intent and the receipt. The mark may have been
+# written and used since, so the replay looks at it and never writes.
+test_group_mark_replay() (
+    _mark_fixture || return 1
+    _group_queued 1 -mark handoff next.md && _drain > /dev/null || return 1
+    rm "$journal/$op/receipt" "$marker" || return 1
+    assert_eq "1 Error: cs -mark handoff next.md was interrupted before the mark was written, or the mark is gone since; run it again" \
+        "$(_receipt "$(_drain)")" "a missing mark" || return 1
+    assert_not_exists "$marker" "a replay arms nothing" || return 1
+    rm "$journal/$op/receipt" && echo next.md > "$marker" || return 1
+    assert_eq "0 armed: next.md" "$(_receipt "$(_drain)")" "a mark that stands" || return 1
+)
+
+# The sandboxed claude can write any request, so the runner checks the name
+# again.
+test_group_mark_forged() (
+    _mark_fixture || return 1
+    _stage_group mark handoff ../handoffs/next.md || return 1
+    assert_eq "1 Error: cs -mark handoff: '../handoffs/next.md' is not a plain file name" \
+        "$(_receipt "$(_drain)")" "refused by the runner" || return 1
+    assert_not_exists "$marker" "nothing armed" || return 1
+    ! _stage_group mark other next.md 2>/dev/null || { echo "  FAIL: an unknown mark was queued"; return 1; }
+)
+
+# The runner works out the task store from its own environment. One that
+# differs from the claude's would archive another list.
+test_group_archive_request() (
+    _coordinator || return 1
+    export CLAUDE_CODE_TASK_LIST_ID=studio CS_ACTOR=alice
+    unset CLAUDE_CONFIG_DIR
+    local store="$HOME/.claude/tasks/studio" id status
+    mkdir -p "$store" && : > "$store/.lock" || return 1
+    for id in 1 2; do
+        status=completed
+        [ "$id" = 1 ] || status=pending
+        printf '{\n  "id": "%s",\n  "subject": "row %s",\n  "description": "d",\n  "activeForm": "a",\n  "status": "%s",\n  "blocks": [],\n  "blockedBy": []\n}' \
+            "$id" "$id" "$status" > "$store/$id.json"
+    done
+    _group_queued 1 -archive-tasks answer yes || return 1
+    assert_eq "0 " "$(_receipt "$(_drain)")" "the answer's receipt" || return 1
+    assert_eq yes "$(cat "$CLAUDE_SESSION_META_DIR/local/task-archive")" "the answer" || return 1
+    _group_ack 1 || return 1
+    _group_queued 2 -archive-tasks run || return 1
+    assert_eq "1 Error: cs -archive-tasks: the task list here is $HOME/.claude/tasks/other, and the request names $store; nothing archived" \
+        "$(_receipt "$(CLAUDE_CODE_TASK_LIST_ID=other _drain)")" "another store" || return 1
+    assert_file_exists "$store/1.json" "the row stays" || return 1
+    _group_ack 2 || return 1
+    _group_queued 3 -archive-tasks run || return 1
+    assert_eq "0 Archived 1 completed task row to .cs/task-archive/$(date +%Y-%m-%d)/alice/studio" \
+        "$(_receipt "$(_drain)")" "the run's receipt" || return 1
+    assert_not_exists "$store/1.json" "the row moved" || return 1
+    assert_file_exists "$store/2.json" "the open row stays" || return 1
+)
+
+# tmux hands a window the environment its server started with, so a plain
+# session can inherit a group's launch. Scripts read that name as "this
+# claude's shell is sandboxed".
+test_plain_launch_drops_a_groups_launch() (
+    _studio_with_game || return 1
+    printf '#!/bin/bash\nprintf "%%s\\n" "${CS_GROUP_LAUNCH-none}" > "%s"\n' "$TEST_TMPDIR/seen" > "$TEST_TMPDIR/claude-env"
+    chmod +x "$TEST_TMPDIR/claude-env"
+    CS_GROUP_LAUNCH=0123456789abcdef0123456789abcdef CLAUDE_CODE_BIN="$TEST_TMPDIR/claude-env" "$CS_BIN" game <<< "" > /dev/null 2>&1 || return 1
+    assert_eq none "$(cat "$TEST_TMPDIR/seen")" "the claude of a plain session" || return 1
+)
+
+run_test test_group_mark_request
+run_test test_group_mark_replay
+run_test test_group_mark_forged
+run_test test_group_archive_request
+run_test test_plain_launch_drops_a_groups_launch
 
 test_group_reconcile_missing_launch() (
     _coordinator || return 1
@@ -6146,6 +6310,7 @@ test_group_local_forms() (
     for flag in -h -help --help -v -version --version -whoami -conversations; do _local_form "$flag" || return 1; done
     _local_form -vet-session "$CLAUDE_SESSION_DIR" && _local_form -search hello &&
         _local_form -narrative rotate && _local_form -group jobs &&
+        _local_form -checkpoint list && _local_form -archive-tasks plan &&
         _local_form -msg log && _local_form -msg thread &&
         _local_form -queue list && _local_form -queue log &&
         _local_form -config list && _local_form -config get CS_STATUSLINE_LAYOUT &&
@@ -6172,7 +6337,6 @@ test_group_refuse_who() { _sandbox_refuses -who -who; }
 test_group_refuse_history() { _sandbox_refuses -session-history-dirs -session-history-dirs; }
 test_group_refuse_paths() { _sandbox_refuses -commit-paths -commit-paths --job studio/x --accept-head; }
 test_group_refuse_paths_without_job() { _sandbox_refuses -commit-paths -commit-paths -m m --since HEAD --within art/ --snapshot s; }
-test_group_refuse_checkpoint() { _sandbox_refuses -checkpoint -checkpoint; }
 test_group_refuse_control() { _sandbox_refuses "-group a?b?" -group $'a\nb\t'; }
 
 test_group_secrets_help() (
@@ -6195,6 +6359,15 @@ test_group_terminal_list() (
         assert_eq "$expected" "$out" "terminal list"
 )
 run_test test_group_local_forms
+
+test_group_checkpoint_saves_from_the_sandbox() (
+    _coordinator || return 1
+    local out
+    out=$("$CS_BIN" -checkpoint live 2>&1) || { echo "  FAIL: $out"; return 1; }
+    assert_eq 1 "$(find "$CLAUDE_SESSION_META_DIR/checkpoints" -mindepth 1 -maxdepth 1 -name '*live*' | grep -c .)" "one checkpoint" || return 1
+    assert_not_exists "$slot" "no request" || return 1
+)
+run_test test_group_checkpoint_saves_from_the_sandbox
 run_test test_group_refuse_bare
 run_test test_group_refuse_session
 run_test test_group_refuse_session_mail
@@ -6206,7 +6379,6 @@ run_test test_group_refuse_who
 run_test test_group_refuse_history
 run_test test_group_refuse_paths
 run_test test_group_refuse_paths_without_job
-run_test test_group_refuse_checkpoint
 run_test test_group_refuse_control
 run_test test_group_terminal_list
 

@@ -1387,6 +1387,14 @@ _unattended_sandbox_folder_refusal() {  # item
     return 1
 }
 
+# The prefix up to the first wildcard determines whether wh can match.
+_unattended_admits_wh() {  # pattern
+    case "${1%%\**}" in
+        ''|w|wh|wh[[:space:]]*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 # Why the run may not take the ## Allowed commands pattern <pattern>,
 # printed; fails when it may. A wh call leaves the sandbox, and Claude Code
 # lets a compound command out when each of its simple commands matches an
@@ -1397,10 +1405,7 @@ _unattended_sandbox_folder_refusal() {  # item
 # lets a wh call its pattern admits pass before the excluded rule reads it.
 # shellcheck disable=SC2016  # $( and the backtick are literal text, never expanded
 _unattended_wh_pattern_refusal() {  # pattern
-    case "${1%%\**}" in
-        ''|w|wh|wh[[:space:]]*) ;;
-        *) return 1 ;;
-    esac
+    _unattended_admits_wh "$1" || return 1
     case "$1" in
         *[\;\&\|\<\>\`]*|*'$('*|*$'\n'*) ;;
         *) return 1 ;;

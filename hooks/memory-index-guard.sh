@@ -11,10 +11,6 @@ BRANCH_PREFIXES="feat fix perf chore docs ci test refactor release"
 # shape, the pointers /wrap's memory pass moved out of MEMORY.md. Claude Code
 # reads it only through its pointer in MEMORY.md.
 ARCHIVE=".cs/memory/reference_memory_archive.md"
-# The snapshot copies MEMORY.md, so it sits where the session keeps its cs
-# files: .cs/private for an encrypted session, whose index lives in the vault,
-# .cs/local for any other. cs-shared.sh (build.sh's copy of lib/02-shared.sh)
-# holds that rule.
 _shared="$(dirname "$0")/cs-shared.sh"
 [ -r "$_shared" ] || { printf 'memory-index-guard: %s is missing; reinstall cs\n' "$_shared" >&2; exit 2; }
 # shellcheck source=cs-shared.sh
@@ -30,6 +26,23 @@ fi
 if _tracked=$(cs_files_tracked_notice .cs "$PWD"); then
     printf 'memory-index-guard: %s\n' "$_tracked" >&2
     exit 2
+fi
+# Both snapshots stay in the vault for encrypted sessions and in .cs/local
+# for plain sessions. A sandboxed group can write only its drafts among
+# these machine-local folders. Refuse tracked requests before reading either
+# snapshot so restore cannot replace MEMORY.md with a copy from git.
+if [ -n "${CS_GROUP_LAUNCH:-}" ]; then
+    _snapshot_dir=.cs/group-requests/drafts
+    for _dir in .cs .cs/group-requests "$_snapshot_dir"; do
+        if [ -L "$_dir" ]; then
+            printf 'memory-index-guard: %s is a symlink\n' "$_dir" >&2
+            exit 2
+        fi
+    done
+    if _tracked=$(cs_tracked_files_notice .cs/group-requests "$PWD"); then
+        printf 'memory-index-guard: %s\n' "$_tracked" >&2
+        exit 2
+    fi
 fi
 SNAPSHOT="$_snapshot_dir/memory-index.snapshot"
 ARCHIVE_SNAPSHOT="$_snapshot_dir/memory-archive.snapshot"
@@ -308,6 +321,9 @@ case "${1:-}" in
         ;;
     snapshot)
         [ -d .cs/memory ] || _die "no .cs/memory here; run from the session root"
+        if [ -n "${CS_GROUP_LAUNCH:-}" ]; then
+            umask 077
+        fi
         cs_mkdir_inside "$_snapshot_dir" || _die "cannot create $_snapshot_dir"
         # Claude Code writes MEMORY.md with the first entry, so a fresh
         # session's first sweep starts from an empty index.

@@ -515,6 +515,60 @@ test_every_subcommand_refuses_while_git_tracks_a_control_file() {
     done
 }
 
+test_group_snapshots_restore_with_read_only_local() {
+    _guard_session || return 1
+    (
+        export CS_GROUP_LAUNCH=group
+        local requests=.cs/group-requests drafts=.cs/group-requests/drafts
+        local out rc=0 dir mode
+        cp "$INDEX" "$TEST_TMPDIR/original" || return 1
+        trap 'chmod 755 "$SESSION/.cs/local"' EXIT
+        chmod 555 "$SESSION/.cs/local" || return 1
+        umask 022
+        out=$(_guard snapshot 2>&1) || rc=$?
+        assert_eq 0 "$rc" "group snapshot: $out" || return 1
+        assert_eq "snapshot: $drafts/memory-index.snapshot" "$out" "group snapshot path" || return 1
+        for dir in "$SESSION/$requests" "$SESSION/$drafts"; do
+            mode=$(stat -c %a "$dir" 2>/dev/null) || mode=$(stat -f %Lp "$dir") || return 1
+            assert_eq 700 "$mode" "$dir mode" || return 1
+        done
+        cmp "$TEST_TMPDIR/original" "$SESSION/$drafts/memory-index.snapshot" || return 1
+        cmp /dev/null "$SESSION/$drafts/memory-archive.snapshot" || return 1
+        head -n 1 "$TEST_TMPDIR/original" > "$INDEX" || return 1
+        out=$(_guard check 2>&1) || rc=$?
+        assert_eq 1 "$rc" "check the dropped pointer" || return 1
+        assert_eq "removed: project_beta.md
+unindexed: project_beta.md
+MEMORY.md: 56/24400 bytes
+MEMORY.md: 1/196 lines" "$out" "group check" || return 1
+        rc=0
+        out=$(_guard restore 2>&1) || rc=$?
+        assert_eq 0 "$rc" "group restore" || return 1
+        assert_eq "restored: .cs/memory/MEMORY.md from $drafts/memory-index.snapshot" "$out" "group restore path" || return 1
+        cmp "$TEST_TMPDIR/original" "$INDEX" || return 1
+        out=$(find "$SESSION/.cs/local" ! -path "$SESSION/.cs/local" -print) || return 1
+        assert_eq "" "$out" "local stays empty" || return 1
+    ) || return 1
+}
+
+test_group_refuses_tracked_snapshot() {
+    _guard_session || return 1
+    local -x CS_GROUP_LAUNCH=group
+    local requests=.cs/group-requests snap=.cs/group-requests/drafts/memory-index.snapshot
+    local sub rc out
+    mkdir -p "$SESSION/$requests/drafts" || return 1
+    printf 'tracked\n' > "$SESSION/$snap" || return 1
+    git -C "$SESSION" init -q || return 1
+    git -C "$SESSION" add -f -- "$snap" || return 1
+    for sub in snapshot check restore refs; do
+        rc=0
+        out=$(_guard "$sub" 2>&1) || rc=$?
+        assert_eq 2 "$rc" "$sub refuses a tracked group snapshot" || return 1
+        assert_eq "memory-index-guard: $snap is tracked in git (per-actor state must stay local). Fix with: git -C $SESSION --literal-pathspecs rm -r --cached -- $requests && git -C $SESSION commit -m 'stop tracking $requests'" \
+            "$out" "$sub names the tracked group snapshot" || return 1
+    done
+}
+
 # The pointers and the entries are compared with comm, which needs them sorted
 # the way it reads them: both sorts and comm get the C locale through env, so
 # the lists come out in byte order (uppercase, then "_", then lowercase) in any
@@ -1230,6 +1284,8 @@ run_test test_check_with_an_unreadable_snapshot_is_an_error
 run_test test_snapshot_goes_into_the_private_dir
 run_test test_snapshot_refuses_a_locked_private_dir
 run_test test_every_subcommand_refuses_while_git_tracks_a_control_file
+run_test test_group_snapshots_restore_with_read_only_local
+run_test test_group_refuses_tracked_snapshot
 run_test test_check_lists_in_byte_order_without_the_shell_assigning_its_own_locale
 
 report_results

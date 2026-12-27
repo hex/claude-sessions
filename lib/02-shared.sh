@@ -1562,6 +1562,52 @@ cs_brief_items() {  # file, title
         }'
 }
 
+# The run's ## Done when items, one per line, the fields split by the unit
+# separator, which unlike a tab is not IFS whitespace, so an empty field
+# survives a read: "command", the item's timeout in seconds and the command;
+# or "statement", nothing and the statement. Each line of the section is an
+# item, past the blanks that indent it, one list marker of any kind (-, * or
+# +, or a number with . or )) and a task box after it ([ ], [x]); an item that is one command in one
+# pair of backticks is a command, which cs runs outside the sandbox, and
+# anything else a statement the verifier reads the repo for. Markers of any
+# kind count, as a command read as a statement is one cs never runs. A command whose program is gtimeout or timeout,
+# by name or by path, with a duration (90, 90s, 10m, 2h, 1d) past its
+# options, at its start or after a wh call's wh [host] --, sets its own
+# timeout only for a positive duration. Zero disables the inner timeout,
+# so the check runner and the round deadline use the same fallback of
+# CS_UNATTENDED_CHECK_TIMEOUT seconds, 30 minutes by default.
+cs_brief_done_items() {  # file, default timeout
+    cs_brief_section "$1" "Done when" | env LC_ALL=C awk -v dflt="$2" '
+        { sub(/^[ \t]+/, ""); sub(/^([-*+]|[0-9]+[.)])[ \t]+/, ""); sub(/^\[[ xX]\][ \t]+/, "") }
+        $0 == "" { next }
+        /^`[^`]+`$/ {
+            cmd = substr($0, 2, length($0) - 2)
+            secs = dflt
+            prog = cmd
+            sub(/^wh[ \t]+([^ \t-][^ \t]*[ \t]+)?--[ \t]+/, "", prog)
+            n = split(prog, w, /[ \t]+/)
+            p = w[1]
+            sub(/.*\//, "", p)
+            if (p == "timeout" || p == "gtimeout") {
+                i = 2
+                while (i <= n && w[i] ~ /^-/) {
+                    if (w[i] == "-k" || w[i] == "-s" || w[i] == "--kill-after" || w[i] == "--signal") i++
+                    i++
+                }
+                if (i < n && w[i] ~ /^[0-9]+[smhd]?$/ && w[i] + 0 > 0) {
+                    unit = substr(w[i], length(w[i]))
+                    secs = w[i] + 0
+                    if (unit == "m") secs *= 60
+                    else if (unit == "h") secs *= 3600
+                    else if (unit == "d") secs *= 86400
+                }
+            }
+            print "command\037" secs "\037" cmd
+            next
+        }
+        { print "statement\037\037" $0 }'
+}
+
 # The ## Delivery items on stdin, as cs_brief_items prints them, each read
 # as <id>: <mode> with the blanks of any kind around the id and the mode
 # dropped, and an item with no colon trimmed as it stands: one line out for

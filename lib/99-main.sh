@@ -36,7 +36,7 @@ cmd_vet_session() {  # session directory
 
 _group_local_command() {
     case "${1:-}" in
-        -h|-help|--help|-v|-version|--version|-whoami|-vet-session|-search|-conversations|-narrative) return 0 ;;
+        -h|-help|--help|-v|-version|--version|-whoami|-vet-session|-search|-conversations|-narrative|-checkpoint) return 0 ;;
         -secrets) return 1 ;;
         -*) if _is_help_flag "${2:-}"; then return 0; fi ;;
     esac
@@ -45,6 +45,8 @@ _group_local_command() {
         -msg) [ "${2:-}" = log ] || [ "${2:-}" = thread ] ;;
         -queue) [ "${2:-}" = list ] || [ "${2:-}" = log ] ;;
         -config) [ "${2:-}" = list ] || [ "${2:-}" = get ] ;;
+        # A plan only reads; a run and the answer write what the sandbox denies.
+        -archive-tasks) [ "${2:-}" != run ] && [ "${2:-}" != answer ] ;;
         *) return 1 ;;
     esac
 }
@@ -279,6 +281,11 @@ main() {
             shift
             _vet_current_session
             run_archive_tasks "$@"
+            return 0
+            ;;
+        -mark) # hidden: driven by the rotate skill and /wrap, not typed by a user
+            shift
+            run_mark "$@"
             return 0
             ;;
         -session-history-dirs) # hidden: asked by the session-history skill's search script, not typed by a user

@@ -79,11 +79,34 @@ test_feature_skill_brief_is_a_temporary_file() {
     assert_file_contains "$SKILL" "rm -f" "the temp file is removed afterwards" || return 1
 }
 
+# A sandboxed group's Bash cannot write .cs/local, so /feature and /unattended
+# each give a second command for a group, which makes the file in the drafts
+# folder its sandbox lets it write. The command runs here as the skill prints
+# it: the file it names exists, and no other account can read the folders.
+test_brief_command_of_a_group_makes_a_private_draft() {
+    local skill cmd out dir mode="" session="$TEST_TMPDIR/a group"
+    for skill in feature unattended; do
+        cmd=$(grep "group-requests/drafts &&.*mktemp $skill-brief\.XXXXXX" "$REPO/skills/$skill/SKILL.md" | sed 's/^[^`]*`//; s/`[^`]*$//')
+        [ -n "$cmd" ] || { echo "  FAIL: skills/$skill/SKILL.md has no brief command for a group"; return 1; }
+        rm -rf "$session"
+        mkdir -p "$session/.cs/local" || return 1
+        out=$(umask 022; CLAUDE_SESSION_DIR="$session" bash -c "$cmd") || { echo "  FAIL: the command of $skill failed: $out"; return 1; }
+        assert_eq "$session/.cs/group-requests/drafts/$skill-brief" "${out%.*}" "$skill prints the draft's full path" || return 1
+        assert_file_exists "$out" "$skill made the draft" || return 1
+        for dir in "$session/.cs/group-requests" "$session/.cs/group-requests/drafts"; do
+            mode=$(ls -ld "$dir" | cut -c1-10)
+            assert_eq "drwx------" "$mode" "$dir is private" || return 1
+        done
+        assert_eq "" "$(ls -A "$session/.cs/local")" "$skill leaves .cs/local alone in a group" || return 1
+    done
+}
+
 run_test test_feature_skill_exists_with_frontmatter
 run_test test_feature_skill_is_model_invocable_and_keeps_the_prompt
 run_test test_feature_registered_in_all_manifests
 run_test test_feature_skill_teaches_the_spawn_with_a_brief
 run_test test_feature_skill_brief_shape_carries_context_and_review
 run_test test_feature_skill_brief_is_a_temporary_file
+run_test test_brief_command_of_a_group_makes_a_private_draft
 
 report_results

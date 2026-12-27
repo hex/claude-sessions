@@ -5,14 +5,20 @@ set -euo pipefail
 
 skip() { echo "Handoff cost not recorded: $1."; exit 0; }
 
+case ${1:-} in
+    start|arm) ;;
+    *) echo "Usage: handoff-cost.sh start|arm" >&2; exit 2 ;;
+esac
+[ -z "${CS_GROUP_LAUNCH:-}" ] || skip "group sandbox"
+
 [ -n "${CLAUDE_SESSION_META_DIR:-${CLAUDE_SESSION_DIR:-}}" ] || skip "no context reading"
 dir=${CLAUDE_SESSION_META_DIR:-$CLAUDE_SESSION_DIR/.cs}/local
 start=$dir/rotate-start
-case ${1:-} in
-    start) rm -f "$start" ;;
-    arm) trap 'rm -f "$start"' EXIT ;;
-    *) echo "Usage: handoff-cost.sh start|arm" >&2; exit 2 ;;
-esac
+if [ "$1" = start ]; then
+    rm -f "$start"
+else
+    trap 'rm -f "$start"' EXIT
+fi
 
 [ -f "$dir/context-marks" ] && read -r _ current _ _ _ window sid < "$dir/context-marks" || skip "no context reading"
 case $sid in ''|*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-]*) skip "no context reading" ;; esac

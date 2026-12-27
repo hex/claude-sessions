@@ -33,12 +33,10 @@ The wrap makes no commit. The memory entries, `.cs/summary.md`, the narrative cu
 Run this once, from the session root, only after the four passes above completed:
 
 ```sh
-if [ -n "$CLAUDE_CODE_SESSION_ID" ] && cs -vet-session . >/dev/null; then
-    printf '%s\n' "$CLAUDE_CODE_SESSION_ID" > .cs/local/wrapped
-fi
+cs -mark wrapped "$CLAUDE_CODE_SESSION_ID"
 ```
 
-It names the conversation this wrap finished in (its own id, so a teammate's wrap never marks the lead), so the cs mod's band stops offering `wrap` until the next prompt. Skip it if any pass failed: a wrap that did not finish should stay one key away. While git tracks the session's control files, cs says so and the pass writes nothing; the wrap still finished.
+It writes the id of the conversation this wrap finished in to `.cs/local/wrapped` and refuses any id but the session's own, so a teammate's wrap never marks the lead. The cs mod's band then stops offering `wrap` until the next prompt. Skip it if any pass failed: a wrap that did not finish should stay one key away. While git tracks the session's control files, cs says so and the pass writes nothing. The wrap still finished after any refusal here. In a group session on a Mac cs answers `request <id> queued`: read the receipt and acknowledge it, as the rotate skill's step 8 says.
 
 ## Report
 
@@ -48,6 +46,6 @@ Output a brief report with the five labeled items below. No long prose; the summ
 2. **Snags:** one line per task the sweep's snags pass filed, its fix and the moment behind it, or `nothing to fix` when the session listed no struggle.
 3. **Summary:** confirm `.cs/summary.md` was created.
 4. **Narrative:** the line `cs -narrative rotate` printed.
-5. **Tasks:** the line `cs -archive-tasks run` printed, or why the archive was skipped (the session answered no, nothing to archive, or the `Error:` line).
+5. **Tasks:** the line `cs -archive-tasks run` printed (in a group session on a Mac, its receipt's `output`), or why the archive was skipped (the session answered no, nothing to archive, or the `Error:` line).
 
 That's it. Don't recap the conversation; the summary file does that already.

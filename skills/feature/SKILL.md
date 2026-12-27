@@ -83,6 +83,9 @@ Write the brief to a file of its own in this session's `.cs/local/`, the
 machine-local folder git ignores, inside this conversation's working
 folder. This command makes the file and prints its path:
 `(cd -- "$CLAUDE_SESSION_DIR/.cs/local" && f=$(mktemp feature-brief.XXXXXX) && printf '%s\n' "$CLAUDE_SESSION_DIR/.cs/local/$f")`.
+In a group session on a Mac, where `$CS_GROUP_LAUNCH` has a value, the
+sandbox denies `.cs/local`. Run this one there instead:
+`(cd -- "$CLAUDE_SESSION_DIR" && umask 077 && mkdir -p .cs/group-requests/drafts && cd ./.cs/group-requests/drafts && f=$(mktemp feature-brief.XXXXXX) && printf '%s\n' "$CLAUDE_SESSION_DIR/.cs/group-requests/drafts/$f")`.
 mktemp runs from inside that folder and gets only the file's name: uutils
 mktemp refuses a template that is not UTF-8, and the session's path need
 not be. A subshell runs it, so the working folder stays put. Each run
@@ -110,6 +113,27 @@ branch and a window are about to exist. Never work around it. When the user
 denies it, the skill stops: remove the brief file (`rm -f` and its path) and
 say no feature session started.
 
+In a group session on a Mac (`$CS_GROUP_LAUNCH` has a value) do it in this
+order:
+
+1. When the feature is your own idea, ask the user first with
+   AskUserQuestion, and stop on a no: the sandbox can run the command with
+   no permission prompt. When the user asked for the feature, that is their
+   yes. A prompt that does show stands as above.
+2. Run the `cs -spawn` line alone. It answers `request <id> queued`: cs
+   opens the window outside your sandbox once the command has ended, and a
+   receipt comes back.
+3. Read the receipt. `exit` 0 means the window is open, and `output` is
+   what the spawner printed. Any other `exit` opened no window, and
+   `diagnostic` holds the refusal, which you handle as below.
+4. Run `cs -request-ack <id>`, which frees the one slot for the next request.
+5. Remove the brief file only now, after `exit` 0 or when you stop.
+
+If cs says `slot occupied`, read the receipt before yours with
+`cs -request-status`, acknowledge it and run your command once more. If cs
+calls an operation uncertain, relay its line to the user word for word and
+keep the brief file.
+
 cs refuses when the name is invalid, the brief lacks one of its sections,
 tmux is missing, the session is already live, or a pending spawn for the
 name exists (cs keeps the earlier brief and refuses the new one). A missing
@@ -119,7 +143,7 @@ brief file too (`rm -f` and its path).
 
 ## Report
 
-Print the spawner's output: the tmux window and the attach hint (`tmux
+Print the spawner's output (in a group, the receipt's `output`): the tmux window and the attach hint (`tmux
 attach -t cs`, or `tmux switch-client -t cs` from inside tmux). Then tell the
 user, in one or two lines, that the feature session reads its brief at
 `.cs/brief.md` and begins, that its result arrives here as mail from
