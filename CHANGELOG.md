@@ -37,7 +37,41 @@ All notable changes to cs are documented here. Release notes are also available 
 - A fenced job takes a write path with capital letters, such as `Art/` or `README.md`: the worker's shell can write that path and no name beside it. Before, some capital letters closed the path to the shell, and others left names such as `_x` beside it open.
 - A fenced job's file tools cannot write the `.cs` of another session whose folder lies inside the job's paths, also when that folder's path holds `[` or `]`.
 - The notices a fenced job's claude gets about unread mail name `cs -msg log`, which its fence allows. None asks it to run `cs -msg`, `cs -queue accept` or `cs -narrative rotate`, or to rotate the conversation: the fence refuses each. Its mail stays unread until you open the session without the fence.
-- `cs -rm` and the picker's delete keep a session whose folder holds another session's folder while that session is live, `--force` or not, and name the session to close. Before, they deleted the live session's folder with the one you named.
+- `cs -rm` and the picker's delete keep a session whose folder holds another session's folder while that session is live, `--force` or not, and name the session to close. Before, they deleted the live session's folder with the one you named. `/finish` keeps a feature's worktree in the same case.
+
+### Known issues
+- Unattended runs need git 2.31 or later, for `git rev-parse --path-format`.
+- cs exits 127 under a bash built without readline. That bash has no `compgen`, and `build.sh` puts a `compgen -e` into `bin/cs`.
+- Two feature creates that run at the same time can roll back each other's feature.
+- After a link refusal, a feature create's rollback can print a false warning: `cs could not give itself write access to the directories it copied into the half-made feature`.
+- The picker's exclude-rules popup clips the rules past 18 rows.
+- When a single delete in the picker has another line to report, such as a line it left behind or took out, it reports only that line. It drops the age-state outcome, even an age-state error.
+- On a Mac whose `sandbox-exec` probe fails, a group's claude starts under `deny.json`, without the sandbox, and the start does not say so.
+- The settings tier reader of fenced jobs and macOS group starts accepts `allowUnixSockets`, `allowLocalBinding` and `allowMachLookup`.
+- An unattended run's start refuses `CLAUDE_CODE_SIMPLE` in the environment it starts claude in, and `--bare` in `CLAUDE_CODE_BIN`. A macOS group start refuses neither.
+- cs refuses a macOS group start when `~/.claude/settings.json` holds a bare `Edit` allow rule.
+- A macOS group start accepts a `sandbox.excludedCommands` entry that is only whitespace.
+- `cs -checkouts` prints two rows, `recovering` and `unsettled`, for one interrupted recovery.
+- `cs -checkouts` and `cs -doctor` show an operation as `completing`, with no next step, as soon as it has a completion record. They do not check that record as the next take or commit does, and that take or commit can still stop with `cannot repair fenced operation <id>`.
+- A `pending` request whose take no longer exists stays in `cs -checkouts` and never clears. Its advice names the member's `cs -request-resume`, which needs a live take, so nobody can run it.
+- `cs -group control <member> yes` works for a roster name whose session no longer exists. A session made later with that name gets that control.
+- A file in `.groups/requests` that is not a folder, such as `.DS_Store`, shows as a `broken` row in `cs -checkouts` and a warning in `cs -doctor`.
+- The picker shows only the `cs -checkouts` rows that name a session. It never shows a `broken` or `recovering` row, or a `pending` row whose take no longer exists.
+- When a group's claude writes a `/job` brief to `.cs/group-requests/drafts/` before the group's first request, `.cs/group-requests` keeps the mode its first `mkdir` gave it, 755 under the usual umask, instead of the 700 cs gives it, so other accounts on the Mac can read it.
+- `cs -group job-new --unattended` shows no list of what the brief runs outside the sandbox or what its `## Sandbox` opens. Only a spawn asked for in a macOS group's sandbox shows that list, so read the brief before you start the job.
+- A brief's `## Sandbox` can name `~/.local/bin`, where cs itself lives. A run with that folder can replace cs.
+- The list of what an unattended brief runs and opens lets a character with no width through when it follows any character that is not ASCII. It shows a tab as blank space.
+- On a Mac, an unattended run on `feature/x` cannot commit when the base has a packed branch `Feature/y`.
+- cs does not open a group again while a fenced job holds the group's own folder as its checkout. Close the job first.
+- When two write paths of a fenced job spell one folder in two letter cases, such as `Art/a` and `art/b`, the worker's shell can write neither.
+- A file cs did not write under `~/.claude-sessions/.checkouts/<key>/fenced/`, such as `.DS_Store`, stops every `cs -rm`.
+- A job's claim that is not valid UTF-8 stops every delete and rename in the picker.
+- The picker renames a member that an open unattended job names, or one with an unresolved commit of a fenced job. `cs -rm` and the picker also delete a folder that holds the folder of a member with such a commit.
+- When a turn ends as the count for the automatic `/clear` reaches zero, the `cs` mod starts a second count. It then writes a row that says the `/clear` did not run, though it did.
+- With filter chat on, the `cs` mod draws its keys in the wrong place while Claude's working directory is a subfolder of the session.
+- The line that says how many conversations the history index lacks can count one too many right after a `/clear`.
+- `cs -mark wrapped`, the last step of `/wrap`, refuses in a claude that cs did not start when the session's state names no conversation or another one.
+- Mail bodies keep C1 control characters and Unicode line separators.
 
 ## 2026.12.3
 
