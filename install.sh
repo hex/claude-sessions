@@ -1834,7 +1834,7 @@ CS_PAYLOAD_SHA256=(
     "4dc82da7181c60dfe5358899b35cc70630091ce3f0e5777c026b8bae1cd95382  skills/finish/scripts/finish.sh"
     "ff91329324aa409b803d670114b155804b4c92fa9262d37ac2abf7a4fa22567b  skills/rotate/scripts/nudge.sh"
     "b90358007cb445d36cdf7f104e83b80e534855aaafafb7abf3019a44866401e3  skills/rotate/scripts/handoff-cost.sh"
-    "6ff66468f7c2d6305e29819c9eb0861ce5fd069455dc4af6f1e1384769b45801  skills/session-history/scripts/search.sh"
+    "fc26a0f549f6c3b921399695128abbad8ec6626ad8c0eb0d64adfcc8dafa746d  skills/session-history/scripts/search.sh"
     "99f5a7454138f61e1326996dd73ac1281733c8b577d61a58c0620d7d9c2ded59  skills/session-history/scripts/hook.sh"
     "66fb01c30208cd1c1f34d59ba69498a3a49f6524b2cd3356eac9b453bd96db4b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"

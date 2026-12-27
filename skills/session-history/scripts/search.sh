@@ -157,14 +157,17 @@ trap 'exit 143' TERM
 # cs_mktemp_in runs it: uutils mktemp refuses a template that is not UTF-8,
 # and the session's folder need not be. work stays empty until it can name
 # the whole path, since cleanup removes what it names.
-# In $TMPDIR a run that was killed leaves its folder to the next one, which
-# removes it once ten minutes old, as take_lock does inside the index. Others
-# write there too, so each run marks its folder, and only a marked one goes.
+# In $TMPDIR a run that was killed leaves its folder to a later one, which
+# removes it once a day old: only its age tells it from the folder of a search
+# still running, and no search takes that long. Others write there too, so
+# each run marks its folder with a file, and only a folder with that file goes,
+# not one with a link in its place.
 if [ "$read_only" = 1 ]; then
     work=$(mktemp -d "${TMPDIR:-/tmp}/cs-session-history.XXXXXX")
     : > "$work/.cs-session-history-work"
-    find "${work%/*}/" -maxdepth 1 -type d -name 'cs-session-history.*' -user "$(id -u)" -mmin +10 \
-        -exec test -f '{}/.cs-session-history-work' \; -exec rm -rf {} + 2> /dev/null || true
+    find "${work%/*}/" -maxdepth 1 -type d -name 'cs-session-history.*' -user "$(id -u)" -mmin +1440 \
+        -exec test -f '{}/.cs-session-history-work' \; -exec test ! -L '{}/.cs-session-history-work' \; \
+        -exec rm -rf {} + 2> /dev/null || true
 else
     made=$(CDPATH='' cd -- "$index" && mktemp -d .work.XXXXXX)
     work=$index/$made
@@ -477,15 +480,19 @@ find_changed() {
 
 # Where the index takes no write, how many conversations have lines it does
 # not hold, on stderr: of all but the one left out of the hits, or for a show
-# of the one it shows. A transcript indexed to its last byte lacks none,
-# whatever its modification time.
+# of the one it shows. A transcript with no whole line past the bytes indexed
+# lacks none, whatever its modification time: a torn last line counts once it
+# is whole.
 say_what_the_index_lacks() {  # [id]
-    local behind
+    local behind=0 size from t
     find_changed || return 0
-    behind=$(awk -v out="$exclude" -v only="${1:-}" '
+    awk -v out="$exclude" -v only="${1:-}" '
         { id = $0; sub(/.*\//, "", id); sub(/\.jsonl$/, "", id) }
-        $2 != $3 && (only != "" ? id == only : id != out) { n++ }
-        END { print n + 0 }' "$work/changed")
+        $2 > $3 && (only != "" ? id == only : id != out)' "$work/changed" > "$work/longer"
+    while read -r _ size from t; do
+        [ "$( { tail -c +"$((from + 1))" "$t" 2> /dev/null || true; } | head -n 1 | wc -l)" -eq 0 ] \
+            || behind=$((behind + 1))
+    done < "$work/longer"
     [ "$behind" = 0 ] \
         || echo "session-history: this sandbox cannot update the index; conversations whose newest lines it lacks until a turn ends: $behind" >&2
 }
