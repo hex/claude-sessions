@@ -31571,6 +31571,7 @@ remove_session() {
         _remote_refuse_live "$_name" "$SESSIONS_ROOT/$_name/.cs" ""
         _refuse_claimed_member "$_name"
         _refuse_unresolved_operation "$_name"
+        _refuse_live_session_inside "$_name"
         if [ -z "$force" ]; then
             _refuse_group_with_open_jobs "$_name"
             _settle_group_held_jobs "$_name" refuse
@@ -31582,6 +31583,20 @@ remove_session() {
         _remove_one_session "$_name" "$force" "$delete_files"
     done
     [ -z "$age_state_left" ] && [ -z "$consent_left" ] || return 1
+}
+
+# Refuses cs -rm of session <name>, --force or not, while another session
+# whose folder lies inside the one that goes (_cs_entry_inside) is live: the
+# user named only <name>. Called directly. Twin of live_inside_refusal in
+# tui/src/session.rs.
+_refuse_live_session_inside() {  # name
+    local entry pid
+    for entry in "$SESSIONS_ROOT"/*; do
+        _cs_entry_inside "$entry" "$SESSIONS_ROOT/$1" || continue
+        pid=$(live_lock_pid "$entry/.cs")
+        [ -z "$pid" ] \
+            || error "cs -rm: session ${entry##*/} is live (pid $pid) and its folder lies inside $1; close ${entry##*/}, then remove $1"
+    done
 }
 
 # Refuses cs -rm of session <name>, --force or not, while a live claim names

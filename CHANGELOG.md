@@ -37,6 +37,7 @@ All notable changes to cs are documented here. Release notes are also available 
 - A fenced job takes a write path with capital letters, such as `Art/` or `README.md`: the worker's shell can write that path and no name beside it. Before, some capital letters closed the path to the shell, and others left names such as `_x` beside it open.
 - A fenced job's file tools cannot write the `.cs` of another session whose folder lies inside the job's paths, also when that folder's path holds `[` or `]`.
 - The notices a fenced job's claude gets about unread mail name `cs -msg log`, which its fence allows. None asks it to run `cs -msg`, `cs -queue accept` or `cs -narrative rotate`, or to rotate the conversation: the fence refuses each. Its mail stays unread until you open the session without the fence.
+- `cs -rm` and the picker's delete keep a session whose folder holds another session's folder while that session is live, `--force` or not, and name the session to close. Before, they deleted the live session's folder with the one you named.
 
 ## 2026.12.3
 

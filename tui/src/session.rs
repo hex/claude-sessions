@@ -1645,6 +1645,9 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
     if let Some(refusal) = unreleased_jobs_refusal(root, name, path)? {
         return Err(std::io::Error::other(refusal));
     }
+    if let Some(refusal) = live_inside_refusal(root, name, path)? {
+        return Err(std::io::Error::other(refusal));
+    }
     // Read the lock now, as `cs -rm`'s session_is_live does: the picker's row
     // was scanned earlier and the session may have opened since.
     if !grants.past_live_lock {
@@ -2194,6 +2197,28 @@ fn entry_inside(entry: &Path, path: &Path) -> bool {
     !same_file(entry, path)
         && !path.symlink_metadata().is_ok_and(|m| m.is_symlink())
         && fs::canonicalize(entry).is_ok_and(|real| real.ancestors().any(|dir| same_file(dir, path)))
+}
+
+/// Why `cs -rm` refuses, whatever it is granted, to remove session `name` at
+/// `path`: another session whose folder lies inside the folder that goes
+/// ([`entry_inside`]) is live, and the user named only `name`. Errors when the
+/// sessions root cannot be listed. Twin of `_refuse_live_session_inside` in
+/// lib/65-sessions.sh; the message is its.
+fn live_inside_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Option<String>> {
+    let mut entries = fs::read_dir(root)?.map(|e| e.map(|e| e.path())).collect::<std::io::Result<Vec<_>>>()?;
+    entries.sort();
+    for entry in entries {
+        let Some(inside) = entry.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue };
+        if inside.starts_with('.') || !entry_inside(&entry, path) {
+            continue;
+        }
+        if let Some(pid) = read_lock_pid(&entry.join(".cs")) {
+            return Ok(Some(format!(
+                "cs -rm: session {inside} is live (pid {pid}) and its folder lies inside {name}; close {inside}, then remove {name}"
+            )));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether renaming the sessions-root entry at `path` changes where the
