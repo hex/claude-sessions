@@ -304,11 +304,14 @@ test_rotate_keeps_an_oversized_final_section_whole() {
 
 test_rotate_with_a_single_section_is_a_warned_noop() {
     _make_narrative "$LIVE" 1 6000
+    # A conversation under a '### ' heading is no section of its own.
+    printf '\n### 2026-08-03 — next conversation\nnotes\n' >> "$LIVE"
     local before output
     before=$(_bytes "$LIVE")
     output=$("$CS_BIN" -narrative rotate 2>&1) || return 1
     assert_eq "$before" "$(_bytes "$LIVE")" "a single-section file is left alone" || return 1
     assert_output_contains "$output" "fewer than two sections" "explains why nothing moved" || return 1
+    assert_output_contains "$output" "its own '## ' heading (a '### ' heading does not count)" "says how to give rotate something to move" || return 1
     assert_not_exists "$SESSION_DIR/.cs/narrative-archive" "no chunk is written" || return 1
 }
 
