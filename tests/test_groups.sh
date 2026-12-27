@@ -6402,18 +6402,34 @@ _indexed_group() {
     _deny_local
 }
 
+# A search killed before it could clean up, its work folder made to look old.
+_killed_search() {
+    mkdir "$TEST_TMPDIR/kill-bin" || return 1
+    printf '#!/bin/sh\nkill -9 "$PPID"\n' > "$TEST_TMPDIR/kill-bin/rg" && chmod +x "$TEST_TMPDIR/kill-bin/rg" || return 1
+    { PATH="$TEST_TMPDIR/kill-bin:$PATH" _history search heron; } > /dev/null 2>&1 || true
+    left=$(ls -A "$TMPDIR") && [ -n "$left" ] || { echo "  FAIL: the killed search left no work folder"; return 1; }
+    touch -t 202001011200 "$TMPDIR/$left"
+}
+
 test_group_history_reads_the_index() (
     require_tool rg || return $?
     _indexed_group || return 1
     _sandbox_snapshot > "$TEST_TMPDIR/before"
-    local out
+    local out left
+    _killed_search || return 1
+    # Old entries of the person's own whose names only look like a work folder's.
+    mkdir "$TMPDIR/${left%.*}.backup" && echo keep > "$TMPDIR/${left%.*}.backup/keep" || return 1
+    echo keep > "$TMPDIR/${left%.*}.notes" || return 1
+    touch -t 202001011200 "$TMPDIR/${left%.*}.backup" "$TMPDIR/${left%.*}.notes" || return 1
     out=$(_history search heron 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
     assert_eq "conv-now 2026-11-03T10:00:00.000Z user: the heron flies
 conv-a 2026-11-02T10:00:00.000Z user: the heron nests" "$out" "both conversations" || return 1
     out=$(_history show conv-a 2026-11-02T10:00:00.000Z 2>&1) || { echo "  FAIL: show failed: $out"; return 1; }
     assert_eq "> 2026-11-02T10:00:00.000Z user: the heron nests" "$out" "the message in place" || return 1
     _group_refusal "session-history: this sandbox cannot update the index; cs does when a turn ends" _history refresh || return 1
-    assert_eq "" "$(ls -A "$TMPDIR")" "no work folder left" || return 1
+    assert_eq "${left%.*}.backup
+${left%.*}.notes" "$(ls -A "$TMPDIR")" "no work folder left, and nothing else gone" || return 1
+    assert_file_exists "$TMPDIR/${left%.*}.backup/keep" "the person's folder is whole" || return 1
     _sandbox_unchanged search
 )
 
@@ -6423,9 +6439,15 @@ test_group_history_names_what_the_index_lacks() (
     export CLAUDE_CODE_SESSION_ID=conv-now
     local out line="session-history: this sandbox cannot update the index; conversations whose newest lines it lacks until a turn ends:"
     local hit="conv-a 2026-11-02T10:00:00.000Z user: the heron nests"
+    touch -t 202601011200 "$transcripts/conv-a.jsonl" || return 1
     _said conv-now 2026-11-03T10:00:01.000Z "and the heron lands" || return 1
     out=$(_history search heron 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
-    assert_eq "$hit" "$out" "the asking conversation is left out of the count too" || return 1
+    assert_eq "$hit" "$out" "neither the asking conversation counts nor one that only has a later time" || return 1
+    out=$(_history show conv-a 2026-11-02T10:00:00.000Z 2>&1) || { echo "  FAIL: show failed: $out"; return 1; }
+    assert_eq "> 2026-11-02T10:00:00.000Z user: the heron nests" "$out" "a conversation indexed whole" || return 1
+    _group_refusal "$line 1
+session-history: no message at 2026-11-03T10:00:01.000Z in conversation conv-now" \
+        _history show conv-now 2026-11-03T10:00:01.000Z || return 1
     _said conv-a 2026-11-02T10:00:01.000Z "the heron left" || return 1
     out=$(_history search heron 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
     assert_eq "$line 1

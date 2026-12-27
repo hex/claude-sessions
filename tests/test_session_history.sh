@@ -1153,6 +1153,9 @@ test_a_half_done_refresh_is_repaired() {
     assert_eq "1|$want" "$(_index_count)|$(cat "$(_index_of conv-a)")" "the file in place, the manifest not" || return 1
     cp "$TEST_TMPDIR/conv-a.before" "$INDEX/20261102100000000~conv-a.txt"
     cp "$TEST_TMPDIR/manifest.before" "$INDEX/manifest"
+    assert_eq "  2026-11-02T10:00:00.000Z user: first: the lantern
+> 2026-11-03T10:00:00.000Z user: second: the lantern" \
+        "$(_search show --no-refresh conv-a 2026-11-03T10:00:00.000Z 2>&1)" "show reads the newer of two files" || return 1
     _refresh || return 1
     assert_eq "1|$want" "$(_index_count)|$(cat "$(_index_of conv-a)")" "the old file left beside the new" || return 1
 }
