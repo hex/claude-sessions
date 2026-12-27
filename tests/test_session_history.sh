@@ -228,6 +228,21 @@ test_an_encrypted_session_keeps_the_index_in_its_vault() {
     assert_not_exists "$INDEX" "no plaintext index" || return 1
 }
 
+# Where a sandbox denies writes to the index the search works in TMPDIR, which
+# no words from a vault may reach.
+test_a_sandbox_keeps_a_vaults_words_out_of_tmpdir() {
+    require_tool rg || return $?
+    mkdir -p "$SESSION_DIR/.cs/vault-mnt/private/conversation-index" "$TEST_TMPDIR/tmp"
+    ln -s vault-mnt/private "$SESSION_DIR/.cs/private"
+    chmod 555 "$SESSION_DIR/.cs/vault-mnt/private/conversation-index" "$SESSION_DIR/.cs/vault-mnt/private"
+    local out rc=0
+    out=$(CS_FENCE_CLAIM="$TEST_TMPDIR/claim" TMPDIR="$TEST_TMPDIR/tmp" _search search anything 2>&1) || rc=$?
+    chmod 755 "$SESSION_DIR/.cs/vault-mnt/private" "$SESSION_DIR/.cs/vault-mnt/private/conversation-index"
+    assert_eq "1 Error: this sandbox cannot write to the session's vault, where its conversation index is; search from outside the sandbox" \
+        "$rc $out" "refused by name" || return 1
+    assert_eq "" "$(ls -A "$TEST_TMPDIR/tmp")" "nothing in TMPDIR" || return 1
+}
+
 test_a_locked_vault_refuses_the_search() {
     require_tool rg || return $?
     ln -s vault-mnt/private "$SESSION_DIR/.cs/private"
@@ -1321,6 +1336,7 @@ run_test test_only_a_changed_transcript_is_reindexed
 run_test test_an_index_outlives_its_transcript
 run_test test_claude_config_dir_moves_the_transcripts
 run_test test_an_encrypted_session_keeps_the_index_in_its_vault
+run_test test_a_sandbox_keeps_a_vaults_words_out_of_tmpdir
 run_test test_a_locked_vault_refuses_the_search
 run_test test_outside_a_session_the_search_refuses
 run_test test_hits_are_capped_at_40
