@@ -37,6 +37,8 @@ cmd_vet_session() {  # session directory
 _group_local_command() {
     case "${1:-}" in
         -h|-help|--help|-v|-version|--version|-whoami|-vet-session|-search|-conversations|-narrative|-checkpoint) return 0 ;;
+        # In the sandbox it names an index that is there, and makes none.
+        -session-history-dirs) return 0 ;;
         -secrets) return 1 ;;
         -*) if _is_help_flag "${2:-}"; then return 0; fi ;;
     esac

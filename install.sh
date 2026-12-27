@@ -1789,7 +1789,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "19398d0cfcc5dd30e66f5a84c9a497cce35a8c570fb17626747e4993053420e3  bin/cs"
+    "ed5b76855e6b6b82d57592d6da35e95a0dafb3dbb51b3ef7f4adf82d842b82c4  bin/cs"
     "bfc5430e763286af86640f384d3be60a3a9949fc74d5a01b6af89c0dd49c71a2  bin/cs-secrets"
     "84bfb03d8fbb623128b9c0094e59cf155f7c62ff7d91ea0032071bf539a1ec84  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
@@ -1834,7 +1834,7 @@ CS_PAYLOAD_SHA256=(
     "4dc82da7181c60dfe5358899b35cc70630091ce3f0e5777c026b8bae1cd95382  skills/finish/scripts/finish.sh"
     "ff91329324aa409b803d670114b155804b4c92fa9262d37ac2abf7a4fa22567b  skills/rotate/scripts/nudge.sh"
     "b90358007cb445d36cdf7f104e83b80e534855aaafafb7abf3019a44866401e3  skills/rotate/scripts/handoff-cost.sh"
-    "69966c4af0cbac7b5466552da6c5cae12de50f81938a5752d8635d27c7128566  skills/session-history/scripts/search.sh"
+    "c0b3f142d49977f95b05a1cc4898772d71915f6a3ccc341d02c3b7c51153411b  skills/session-history/scripts/search.sh"
     "99f5a7454138f61e1326996dd73ac1281733c8b577d61a58c0620d7d9c2ded59  skills/session-history/scripts/hook.sh"
     "66fb01c30208cd1c1f34d59ba69498a3a49f6524b2cd3356eac9b453bd96db4b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"

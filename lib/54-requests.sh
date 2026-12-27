@@ -1645,8 +1645,14 @@ _group_request_sandboxed() {
 }
 
 _group_probe_denied() {
-    local probe="$SESSIONS_ROOT/.groups/launch/$1/.probe.$$"
-    [ -d "${probe%/*}" ] || return 1
+    local dir="$SESSIONS_ROOT/.groups/launch/$1"
+    [ -d "$dir" ] && _probe_denied "$dir"
+}
+
+# Whether this process cannot make a file in <dir>, as one whose sandbox
+# denies writes there.
+_probe_denied() {  # dir
+    local probe="$1/.probe.$$"
     if ( set -C; : > "$probe" ) 2>/dev/null; then
         unlink "$probe" || exit 1
         return 1

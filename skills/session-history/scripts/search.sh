@@ -98,7 +98,10 @@ fi
 # cs knows where the session's transcripts are and where its index belongs
 # (an encrypted session keeps it in the vault): the one that launched this
 # conversation (CS_BIN), else the one on PATH, else where install.sh puts it.
-# A hook that already knows both folders passes them with --dirs.
+# A hook that already knows both folders passes them with --dirs. cs adds the
+# line "access: read" where the sandbox this runs in denies writes to the
+# index, which the Stop hook, outside that sandbox, keeps up to date.
+read_only=0
 if [ -z "$index" ]; then
     cs="${CS_BIN:-}"
     [ -n "$cs" ] || cs=$(command -v cs 2> /dev/null || true)
@@ -109,7 +112,10 @@ if [ -z "$index" ]; then
     index=$(printf '%s\n' "$dirs" | sed -n 's/^index: //p')
     index=${index%/}
     [ -n "$transcripts" ] && [ -n "$index" ] || die "cs -session-history-dirs printed no usable folders: $dirs"
+    [ "$(printf '%s\n' "$dirs" | sed -n 's/^access: //p')" != read ] || read_only=1
 fi
+[ "$read_only" = 0 ] || [ "$mode" != refresh ] \
+    || die "this sandbox cannot update the index; cs does when a turn ends"
 # A hook searches only an index that exists; it never makes one.
 if [ ! -d "$index" ]; then
     [ "$refresh" = 0 ] && [ "$mode" = search ] && exit 0
@@ -119,7 +125,8 @@ fi
 # Everything this run writes on its way lives in one folder inside the index,
 # never in $TMPDIR (the index of an encrypted session is vault text), and
 # goes on any exit or signal, as does the refresh lock this run holds and the
-# child it is waiting on. The token, written into each lock this run claims,
+# child it is waiting on. Only where the index takes no write is that folder in
+# $TMPDIR: cs says access: read for no index in a vault. The token, written into each lock this run claims,
 # tells its own lock from one another run took after breaking it.
 work=""
 locked=0
@@ -149,8 +156,15 @@ trap 'exit 143' TERM
 # cs_mktemp_in runs it: uutils mktemp refuses a template that is not UTF-8,
 # and the session's folder need not be. work stays empty until it can name
 # the whole path, since cleanup removes what it names.
-made=$(CDPATH='' cd -- "$index" && mktemp -d .work.XXXXXX)
-work=$index/$made
+# In $TMPDIR a run that was killed leaves its folder to the next one, which
+# removes it once ten minutes old, as take_lock does inside the index.
+if [ "$read_only" = 1 ]; then
+    work=$(mktemp -d "${TMPDIR:-/tmp}/cs-session-history.XXXXXX")
+    find "${work%/*}/" -maxdepth 1 -name 'cs-session-history.*' -user "$(id -u)" -mmin +10 -exec rm -rf {} + 2> /dev/null || true
+else
+    made=$(CDPATH='' cd -- "$index" && mktemp -d .work.XXXXXX)
+    work=$index/$made
+fi
 
 # The budget is one deadline for the whole run, the same on both shells
 # (bash 3.2 has no clock finer than a second to measure what each step
@@ -424,28 +438,16 @@ index_one() {  # transcript bytes epoch from
     done
 }
 
-# Bring the index up to date with the transcript folder: one stat over the
-# transcripts and one over the index files, one pass against the manifest
-# (the last line for an id counts), and an update of each conversation whose
-# transcript changed, the most recently written first; a conversation with
-# two index files, or one the manifest does not describe, is indexed again
-# from the start. An index whose transcript is gone stays:
-# Claude Code deletes old transcripts, and the index is what keeps their
-# words. Each conversation is recorded as it is done, so a run the budget or
-# a signal stops keeps what it finished; the next run goes on from there.
-# A manual search or show that leaves the index to another run, finding the
-# lock held or losing it to a run that broke it, says so once on stderr; a
-# refresh and a run with a budget (the hooks') say nothing.
-say_another_run() {
-    [ -n "$budget" ] || [ "$mode" = refresh ] \
-        || echo "session-history: another run is refreshing the index, so what follows may miss its newest lines" >&2
-}
-refresh_index() {
-    local changed="$work/changed" size epoch from t
-    [ -d "$transcripts" ] || return 0
-    take_lock || { say_another_run; return 0; }
+# The conversations whose transcript the index does not match, the most
+# recently written first, one "<epoch> <bytes> <from> <path>" line each in
+# $work/changed: one stat over the transcripts and one over the index files,
+# and one pass against the manifest (the last line for an id counts). A
+# conversation with two index files, or one the manifest does not describe, is
+# to be indexed again from the start (<from> 0). Status 1 when no transcript is
+# there.
+find_changed() {
     set -- "$transcripts"/*.jsonl
-    [ -f "$1" ] || return 0
+    [ -f "$1" ] || return 1
     file_stamps "$@" > "$work/stamps"
     file_stamps "$index"/*~*.txt > "$work/indexed"
     awk -v manifest="$index/manifest" -v indexed="$work/indexed" '
@@ -466,7 +468,38 @@ refresh_index() {
             if (id !~ /^[A-Za-z0-9_-]+$/) next
             if (files[id] > 1 || (files[id] == 1 && size[id] != bytes[id]) || (files[id] == 0 && (id in done))) print $2 " " $1 " 0 " path
             else if (known[id] != $1 " " $2) print $2 " " $1 " " (done[id] + 0) " " path
-        }' "$work/stamps" | sort -k1,1nr > "$changed"
+        }' "$work/stamps" | sort -k1,1nr > "$work/changed"
+}
+
+# Where the index takes no write, how many conversations have lines it does
+# not hold, on stderr; the one left out of the hits does not count.
+say_what_the_index_lacks() {
+    local behind
+    find_changed || return 0
+    behind=$(awk -v out="$exclude" '
+        { id = $0; sub(/.*\//, "", id); sub(/\.jsonl$/, "", id); if (id != out) n++ }
+        END { print n + 0 }' "$work/changed")
+    [ "$behind" = 0 ] \
+        || echo "session-history: this sandbox cannot update the index; conversations whose newest lines it lacks until a turn ends: $behind" >&2
+}
+
+# Bring the index up to date with the transcript folder: an update of each
+# conversation find_changed names. An index whose transcript is gone stays:
+# Claude Code deletes old transcripts, and the index is what keeps their
+# words. Each conversation is recorded as it is done, so a run the budget or
+# a signal stops keeps what it finished; the next run goes on from there.
+# A manual search or show that leaves the index to another run, finding the
+# lock held or losing it to a run that broke it, says so once on stderr; a
+# refresh and a run with a budget (the hooks') say nothing.
+say_another_run() {
+    [ -n "$budget" ] || [ "$mode" = refresh ] \
+        || echo "session-history: another run is refreshing the index, so what follows may miss its newest lines" >&2
+}
+refresh_index() {
+    local changed="$work/changed" size epoch from t
+    [ -d "$transcripts" ] || return 0
+    take_lock || { say_another_run; return 0; }
+    find_changed || return 0
     [ -s "$changed" ] || return 0
     while read -r epoch size from t; do
         stop_when_out_of_time
@@ -619,15 +652,24 @@ context() {  # id timestamp [lines]
         END { if (!hit) exit 1 }' "$f" "$f" || die "no message at $ts in conversation $id"
 }
 
+# What a manual search or show does before it reads the index.
+meet_the_index() {
+    if [ "$read_only" = 1 ]; then
+        say_what_the_index_lacks
+    elif [ "$refresh" = 1 ]; then
+        refresh_index
+    fi
+}
+
 case "$mode" in
     refresh) refresh_index ;;
     search)
-        [ "$refresh" = 0 ] || refresh_index
+        meet_the_index
         stop_when_out_of_time
         if [ "$words" = 1 ]; then search_words "$@"; else search_regex "$1"; fi
         ;;
     show)
-        [ "$refresh" = 0 ] || refresh_index
+        meet_the_index
         context "$@"
         ;;
 esac
