@@ -233,6 +233,7 @@ test_request_report_invalid() (
     _worker_fixture || return 1
     local reason='-msg: use cs -msg studio -k result "<text>" (1 to 2048 bytes)' long
     long=$(printf '%02047d' 0)é
+    _expect_request_error 1 "-msg: read this session's mail with cs -msg log; it stays unread while the job runs" _report_cli || return 1
     _expect_request_error 1 "$reason" _report_cli game hi || return 1
     _expect_request_error 1 "$reason" _report_cli studio hi || return 1
     _expect_request_error 1 "$reason" _report_cli game -k result hi || return 1

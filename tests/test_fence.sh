@@ -166,6 +166,7 @@ _check_fence_settings() {
     assert_eq "--settings $claim/fence.json" "${_CS_CLAUDE_ARGS[*]}" "argv" || return 1
     assert_eq 0 "$(grep -Fc "' group-" "$claim/fence.json")" "no group hook mode" || return 1
     assert_eq "$top:game/art/" "$CS_FENCE_TOP:$CS_FENCE_WRITES" "environment" || return 1
+    assert_eq 1 "${CS_ROTATE_DISABLE:-}" "no rotation, whose handoff the fence refuses" || return 1
     local trees
     trees=$(printf '%s\n' "$top"/.{g,G}{i,I}{t,T} "$member"/.{c,C}{l,L}{a,A}{u,U}{d,D}{e,E} \
         "$member/.cs/local/pre-open" "$member/.cs/claude-config" "$member/.cs/session.lock" "$member/.cs/private" \
