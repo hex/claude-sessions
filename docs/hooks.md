@@ -481,7 +481,7 @@ Each approval and denial goes to `notifications.jsonl` as `unattended_approved` 
 
 cs does not register it in `~/.claude/settings.json`: a fenced job's `fence.json` and a group's launch `settings.json` do.
 
-- In a [fenced job](commands.md#groups-and-jobs), `PreToolUse` refuses every tool until `cs -fence-check <code>` has passed. It then allows `Bash` in the sandbox, `Read`, `Glob` and `Grep`, holds `Write`, `Edit` and `NotebookEdit` to the job's paths, the session's memory and plans and its request folder, and refuses any other tool.
+- In a [fenced job](commands.md#groups-and-jobs), `PreToolUse` refuses every tool until `cs -fence-check <code>` has passed. It then allows `Bash` in the sandbox, `Read`, `Glob` and `Grep`, holds `Write`, `Edit` and `NotebookEdit` to the job's paths, the session's memory and plans and its request folder, and refuses any other tool. A folder named `.cs` inside the job's paths belongs to another session, so it refuses those three there, in any letter case.
 - In a group session, `PreToolUse` refuses `Write`, `Edit` and `NotebookEdit` on any path the sandbox denies, in any letter case.
 - After each Bash call and at each stop it runs the waiting request outside the sandbox. Claude gets the receipt with the `cs -request-ack <operation>` that lets the next request in.
 

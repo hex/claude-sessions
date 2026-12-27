@@ -387,9 +387,11 @@ case "$mode" in
         esac
         path=$(jq -er --arg field "$field" '.tool_input[$field] | strings | select(length>0 and (test("[[:cntrl:]]")|not))' <<< "$input") || deny "missing or invalid path"
         case "$path" in /*) ;; *) deny "absolute path required" ;; esac
+        # No grant leads into a .cs but the member's own, so any other in the
+        # checkout, in any letter case, is another session's.
         case "$path/" in
             "$folder/.cs/"*) grants=("$folder/.cs/memory" "$folder/.cs/plans" "$requests") ;;
-            "$folder/."[cC][sS]/*|"$folder/."[cC][lL][aA][uU][dD][eE]/*|"$root/."[gG][iI][tT]/*)
+            "$root/."[cC][sS]/*|"$root/"*/.[cC][sS]/*|"$folder/."[cC][lL][aA][uU][dD][eE]/*|"$root/."[gG][iI][tT]/*)
                 deny "protected metadata" ;;
         esac
         within_grant "$path" "${grants[@]}" || deny "outside write set"

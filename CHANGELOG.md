@@ -35,6 +35,7 @@ All notable changes to cs are documented here. Release notes are also available 
 - A plain session opened in a tmux window that a group's claude started no longer inherits the group's `CS_GROUP_LAUNCH`.
 - A group's sandbox denies writes to the group's `.cs/private`. cs reads a folder of that name as an encrypted session's vault, so the group's claude could arm a handoff there without a request.
 - A fenced job takes a write path with capital letters, such as `Art/` or `README.md`: the worker's shell can write that path and no name beside it. Before, some capital letters closed the path to the shell, and others left names such as `_x` beside it open.
+- A fenced job's file tools cannot write the `.cs` of another session whose folder lies inside the job's paths, also when that folder's path holds `[` or `]`.
 
 ## 2026.12.3
 
