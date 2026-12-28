@@ -4,7 +4,7 @@ All notable changes to cs are documented here. Release notes are also available 
 
 <!-- New entries group changes under Keep-a-Changelog headings (Added / Changed / Removed / Fixes / Docs), or Features / Performance where those fit the release. -->
 
-## Unreleased
+## 2026.12.4
 
 ### Features
 - When a session learns a fact that another listed session needs, such as a measurement or a decision, Claude sends it there with `cs -msg` without asking, and says so in one line. It asks first before it sends a personal fact to a work session, or a work fact to a personal one. The session that gets the mail notes the fact in its narrative as that sender's unverified claim. `/wrap` looks once for a fact that Claude did not send, and a claim it moves to a memory entry keeps its label. An encrypted session sends no facts by itself. `CS_OTHER_SESSIONS_DISABLE=1` turns off the list and the sending.
