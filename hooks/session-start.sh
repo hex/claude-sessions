@@ -555,6 +555,10 @@ if [[ "$CLAUDE_SESSION_NAME" == *@* ]] && [ -z "${CS_FENCE_TOP:-}" ]; then
     NAME_NOTE="
 Claude Code's own tools (ListAgents, SendMessage) know this session as ${CLAUDE_SESSION_NAME//@/+}; cs (cs -msg, cs -rm, the directory) takes $CLAUDE_SESSION_NAME."
 fi
+# CLAUDE.local.md asks every session to fill in its README, which a fenced
+# worker's file tools refuse.
+README_NOTE="Update objective and outcome"
+[ -z "${CS_FENCE_TOP:-}" ] || README_NOTE="read only in this fenced job; leave its objective and outcome as they are"
 CONTEXT=$(cat << EOF
 You are working in a managed Claude Code session: $CLAUDE_SESSION_NAME$NAME_NOTE
 Context loaded: $CONTEXT_LOADED ($(date -u +%Y-%m-%dT%H:%M:%SZ))
@@ -567,7 +571,7 @@ Current actor: $ACTOR_SLUG ($ACTOR_RAW). Your narrative is .cs/memory/narrative.
 .cs/memory/ is shared by multiple actors, but only narratives are partitioned: a durable memory entry naming someone else as the user was written by or for another actor and does not describe who you are talking to. Identity comes from this line and the live environment, never from a memory entry.
 
 Key files to maintain:
-- .cs/README.md: Update objective and outcome
+- .cs/README.md: $README_NOTE
 - .cs/memory/narrative.$ACTOR_SLUG.md: append findings as you go; on resume read it in full; of a teammate narrative only the lines the resume digest names (older sections: .cs/narrative-archive/<actor>/, grep on demand)
 - Earlier conversations: for a fact only one of them holds, search them with the session-history skill
 

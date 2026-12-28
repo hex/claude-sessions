@@ -1797,6 +1797,9 @@ force: $force_word" ] || error "No stage at $stage records retiring $task at $sh
         || error "The feature is landed, but its worktree has a volume mounted inside it at $mounted, and removing the worktree would delete what the volume holds. Unmount it, then run /finish $task here again."
     local inside
     inside=$(_live_session_inside "$wt_name")
+    case "$inside" in
+        'unread '*) error "The feature is landed, but cs cannot read $SESSIONS_ROOT/${inside#* }/.cs/session.lock, so it cannot tell whether session ${inside#* } is live, and its folder lies inside the worktree, which would go with it. Close ${inside#* } or, if it is closed, delete that file, then run /finish $task here again." ;;
+    esac
     [ -z "$inside" ] \
         || error "The feature is landed, but session ${inside#* } is live (PID ${inside%% *}) and its folder lies inside the worktree, which would go with it. Close ${inside#* }, then run /finish $task here again."
 

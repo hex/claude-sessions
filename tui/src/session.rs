@@ -1599,7 +1599,8 @@ fn exclude_removal_note(path: &Path, name: &str) -> std::io::Result<Option<Remov
 /// directories are removed outright. Inside a session, what `cs -rm` refuses
 /// from there is refused whatever `grants` allows ([`caller_refusal`]), and
 /// so, anywhere, is a session a `cs <name> --remote` server serves
-/// ([`served_refusal`]). A live session and one holding files beyond cs's
+/// ([`served_refusal`]) and one whose lock cs cannot read
+/// ([`unreadable_lock_refusal`]). A live session and one holding files beyond cs's
 /// own are refused unless `grants` allows them; a mounted vault or volume is
 /// refused always, and so is a feature that holds an unattended run's files
 /// ([`unattended_run_refusal`]), and a session an unresolved fenced operation
@@ -1617,6 +1618,9 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
         return Err(std::io::Error::other(refusal));
     }
     if let Some(refusal) = served_refusal(name, path) {
+        return Err(std::io::Error::other(refusal));
+    }
+    if let Some(refusal) = unreadable_lock_refusal(name, path) {
         return Err(std::io::Error::other(refusal));
     }
     if let Some(refusal) = unattended_run_refusal(root, name, path) {
@@ -2201,7 +2205,8 @@ fn entry_inside(entry: &Path, path: &Path) -> bool {
 
 /// Why `cs -rm` refuses, whatever it is granted, to remove session `name` at
 /// `path`: another session whose folder lies inside the folder that goes
-/// ([`entry_inside`]) is live, and the user named only `name`. Errors when the
+/// ([`entry_inside`]) is live, by its lock or its remote-control server, or
+/// has a lock cs cannot read, and the user named only `name`. Errors when the
 /// sessions root cannot be listed. Twin of `_refuse_live_session_inside` in
 /// lib/65-sessions.sh; the message is its.
 fn live_inside_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Option<String>> {
@@ -2212,9 +2217,16 @@ fn live_inside_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<
         if inside.starts_with('.') || !entry_inside(&entry, path) {
             continue;
         }
-        if let Some(pid) = read_lock_pid(&entry.join(".cs")) {
+        let meta_dir = entry.join(".cs");
+        if let Some(pid) = read_lock_pid(&meta_dir).or_else(|| read_remote_pid(&meta_dir, &inside)) {
             return Ok(Some(format!(
                 "cs -rm: session {inside} is live (pid {pid}) and its folder lies inside {name}; close {inside}, then remove {name}"
+            )));
+        }
+        if lock_unreadable(&meta_dir) {
+            return Ok(Some(format!(
+                "cs -rm: cs cannot read {}, so it cannot tell whether session {inside} is live, and its folder lies inside {name}; close {inside} or, if it is closed, delete that file, then remove {name}",
+                meta_dir.join("session.lock").display()
             )));
         }
     }
@@ -2810,9 +2822,31 @@ pub fn read_lock_pid(meta_dir: &Path) -> Option<u32> {
     if is_pid_alive(pid) { Some(pid) } else { None }
 }
 
+/// Whether this user cannot read the session lock in `meta_dir`, or cannot look
+/// into `meta_dir` to see whether there is one. [`read_lock_pid`] gives no pid
+/// for such a session, though it may be live. Twin of
+/// `_session_lock_unreadable` in lib/15-lock.sh.
+fn lock_unreadable(meta_dir: &Path) -> bool {
+    fs::File::open(meta_dir.join("session.lock")).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+}
+
+/// Why `cs -rm` refuses to remove session `name` at `path`, whatever it is
+/// granted, while cs cannot read its lock; read now. Twin of
+/// `_refuse_unreadable_lock` in lib/65-sessions.sh; the message is its.
+pub fn unreadable_lock_refusal(name: &str, path: &Path) -> Option<String> {
+    let meta_dir = path.join(".cs");
+    lock_unreadable(&meta_dir).then(|| {
+        format!(
+            "cs -rm: cs cannot read {}, so it cannot tell whether session {name} is live; nothing was removed. Close {name} or, if it is closed, delete that file, then remove {name}",
+            meta_dir.join("session.lock").display()
+        )
+    })
+}
+
 /// The pid in `.cs/local/remote.pid`, which `cs <name> --remote` writes for
 /// the `claude remote-control` server it runs, while that pid runs
-/// `remote-control --name <name>`. A file a server's release never removed
+/// `remote-control --name <name>`, with a '+' for the '@' of a feature
+/// session or, for a server started before cs mapped the name, the '@'. A file a server's release never removed
 /// can name a pid another program has taken since, so a live pid alone is not
 /// enough. The twin of `_remote_server_pid` in lib/02-shared.sh.
 fn read_remote_pid(meta_dir: &Path, name: &str) -> Option<u32> {
@@ -2831,7 +2865,10 @@ fn read_remote_pid(meta_dir: &Path, name: &str) -> Option<u32> {
     }
     // Padded on both sides, so demo does not match demo-2.
     let args = format!(" {} ", String::from_utf8_lossy(&o.stdout).trim_end());
-    args.contains(&format!(" remote-control --name {name} ")).then_some(pid)
+    [name.replace('@', "+").as_str(), name]
+        .iter()
+        .any(|spelling| args.contains(&format!(" remote-control --name {spelling} ")))
+        .then_some(pid)
 }
 
 /// Why `cs -rm` refuses to remove session `name` at `path`, with or without

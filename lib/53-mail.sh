@@ -290,9 +290,9 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
 # to cur/, so the mailbox could never clear.
 # The thread id is rendered because an agent cannot reply into a thread whose id
 # it was never shown; a received task carries its accept command for the same
-# reason.
+# reason, except in a fenced job, whose fence refuses it.
 _mail_print_files() {  # file...
-    cat "$@" | jq -rn --rawfile docs /dev/stdin --arg me "${CLAUDE_SESSION_NAME:-}" '
+    cat "$@" | jq -rn --rawfile docs /dev/stdin --arg me "${CLAUDE_SESSION_NAME:-}" --arg fence "${CS_FENCE_CLAIM:-}" '
         $docs | split("\n")[] | fromjson? // empty | select(type == "object") |
         (if $me != "" and (.from // "") == $me then "->" else "<-" end) as $dir |
         # The peer, the kind and the thread are whatever the sending process
@@ -312,7 +312,7 @@ _mail_print_files() {  # file...
         # Only an id cs -queue accept takes whole: 1 to 40 of A-Z a-z 0-9 . _ -.
         # Judged by what is left once those are deleted, since a regex "$"
         # also matches before a final newline.
-        (if $dir == "<-" and .kind == "task" and (.id | type) == "string"
+        (if $fence == "" and $dir == "<-" and .kind == "task" and (.id | type) == "string"
             and (.id | length) >= 1 and (.id | length) <= 40
             and (.id | gsub("[A-Za-z0-9._-]"; "")) == ""
          then "  (accept into the queue: cs -queue accept " + .id + ")" else "" end)

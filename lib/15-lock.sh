@@ -290,6 +290,18 @@ session_is_live() {  # meta_dir
     [ -n "$(live_lock_pid "$1")" ]
 }
 
+# Whether this user cannot read the session lock in <meta_dir>, or cannot look
+# into <meta_dir> to see whether there is one. live_lock_pid prints no pid for
+# such a session, though it may be live, so what deletes a session's folder
+# asks this too. Twin of lock_unreadable in tui/src/session.rs.
+_session_lock_unreadable() {  # meta_dir
+    if [ -f "$1/session.lock" ]; then
+        [ ! -r "$1/session.lock" ]
+    else
+        [ -d "$1" ] && [ ! -x "$1" ]
+    fi
+}
+
 # True when ps shows a claude started for session <name>: --name in either
 # spelling (cs_claude_name), or <uuid> after --session-id, --resume, -r or
 # --parent-session-id, with a space or =. The launch's duplicate guard;
