@@ -3984,6 +3984,33 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// cs hands claude a feature session's name with a '+' for the '@', and a
+    /// server started before it did runs under the '@' form.
+    #[test]
+    fn a_served_feature_session_is_refused_under_either_spelling() {
+        let root = std::env::temp_dir().join(format!("cs-served-feature-{}", std::process::id()));
+        let dir = root.join("proj@art");
+        fs::create_dir_all(dir.join(".cs/local")).unwrap();
+        for spelling in ["proj+art", "proj@art"] {
+            let mut server = fake_server_process(spelling);
+            fs::write(dir.join(".cs/local/remote.pid"), format!("{}\n", server.id())).unwrap();
+
+            let refusal = served_refusal("proj@art", &dir);
+
+            let _ = server.kill();
+            let _ = server.wait();
+            assert_eq!(
+                refusal,
+                Some(format!(
+                    "Session proj@art is served by cs proj@art --remote (remote-control PID {}); stop it first with Ctrl-C in its window, or close the window.",
+                    server.id()
+                )),
+                "served as {spelling}"
+            );
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
     /// A server whose release never ran leaves remote.pid naming its pid; once
     /// another program has that pid, the session is not served.
     #[test]
@@ -4339,7 +4366,36 @@ mod tests {
         );
         assert!(game.join(".cs/session.lock").exists(), "the live session's folder stays");
         assert_eq!(remove("alias"), Ok(()), "a link goes alone");
+        let lock = root.join("game/.cs/session.lock");
+        fs::set_permissions(&lock, std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
+        assert_eq!(
+            remove("project"),
+            Err(format!(
+                "cs -rm: cs cannot read {}, so it cannot tell whether session game is live, and its folder lies inside project; close game or, if it is closed, delete that file, then remove project",
+                lock.display()
+            ))
+        );
+        assert_eq!(
+            remove("game"),
+            Err(format!(
+                "cs -rm: cs cannot read {}, so it cannot tell whether session game is live; nothing was removed. Close game or, if it is closed, delete that file, then remove game",
+                lock.display()
+            ))
+        );
         fs::remove_file(game.join(".cs/session.lock")).unwrap();
+        let mut server = fake_server_process("game");
+        fs::write(game.join(".cs/local/remote.pid"), format!("{}\n", server.id())).unwrap();
+        let served = remove("project");
+        let _ = server.kill();
+        let _ = server.wait();
+        assert_eq!(
+            served,
+            Err(format!(
+                "cs -rm: session game is live (pid {}) and its folder lies inside project; close game, then remove project",
+                server.id()
+            )),
+            "a server is live with no session lock"
+        );
         assert_eq!(remove("project"), Ok(()), "a closed session keeps nothing");
         assert!(!root.join("project").exists());
         let _ = fs::remove_dir_all(&root);

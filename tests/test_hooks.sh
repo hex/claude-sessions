@@ -6806,6 +6806,8 @@ test_fenced_hooks_name_no_refused_command() (
 
     start=$(_routing_context resume) || return 1
     assert_output_contains "$start" "narrative.alice.md is 2 KB, over the 2 KB budget; yours: read it in parts, its end first (the Read tool refuses a file over 256 KiB)" "the start names the narrative" || return 1
+    assert_eq "- .cs/README.md: read only in this fenced job; leave its objective and outcome as they are" \
+        "$(grep -F '.cs/README.md' <<< "$start")" "the start asks for no edit the fence refuses" || return 1
 
     prompt=$(bash "$HOOKS_DIR/scope-prompt.sh" <<< '{"hook_event_name":"UserPromptSubmit","session_id":"test","prompt":"Review the art"}' | jq -r '.hookSpecificOutput.additionalContext') || return 1
     assert_eq "Unread mail (6) - still unread, read it with cs -msg log:" "$(grep '^Unread mail' <<< "$prompt")" "the digest's first line" || return 1

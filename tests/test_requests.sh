@@ -279,6 +279,11 @@ test_request_worker_reads_its_mail() (
     assert_eq 0 "$rc" "the worker reads a thread ($out)" || return 1
     assert_eq "$listed" "$out" "the thread lists the mail under the same note" || return 1
     assert_eq "0000000000-1-1-1.json" "$(ls -A "$top/.cs/local/mail/new")$(ls -A "$top/.cs/local/mail/cur")" "reading moves no mail" || return 1
+    printf '%s\n' '{"id":"1-1-2","ts":0,"thread":"t2","in_reply_to":null,"to":"game","from":"studio","actor":"a","kind":"task","body":"paint the sea"}' \
+        > "$top/.cs/local/mail/new/0000000000-1-1-2.json" || return 1
+    out=$(TZ=UTC CLAUDE_SESSION_META_DIR="$top/.cs" "$BASH" "$CS_BIN" -msg log 2>&1) || rc=$?
+    assert_eq "0 $listed
+1970-01-01 00:00  <- studio  [task]  (t2)  paint the sea" "$rc $out" "a task names no accept, which the fence refuses" || return 1
 )
 
 run_test test_request_report
