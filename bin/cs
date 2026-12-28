@@ -159,79 +159,79 @@ _CS_LOCAL_NAMES='
  now now_kb nowref nsum number nver o occupied
  off offers_worktree offset oid old old_age old_c old_enc
  old_head old_ifs old_memory_dir old_sid old_tools old_tree old_uuid old_verdict
- old_window one op open opened opt opts order
- org origin origin_file original original_backend orphan orphans os
- other other_top others ours out out5 out_l out_sum
- outcome output outside over overwrites own own_key own_part
- own_rest owned_dir owner owns_base p pad pad_len padding
- page pair pane panes_flag panes_in_window parent parent_proj parents
- parsed part party password past_frontmatter path paths paths_check
- pattern patterns payload pb pct peer peer_writes peers
- pending pending_handoff pending_ver perms_count person phys pid pidlist
- pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders plain plan
- platform pointer porcelain pos pq pre prefix prefix_real
- prefs present preserved prev prev_org previous prior prior_binding
- prior_color private probe probe_rc probe_status profile prog program
- proj proj_dir project prompt prompted prune ps_out pubfile
- public_handoff publication_lock published purge_err purge_rc qdir qualified query
- question queued quoted r r4 ra ran ranges
- raw rc rc_file read_kc readable reader reading readme
- reads real real_dir real_path real_pwd real_root real_target reason
- reasons rec receipt recipient_args recipient_digest recipients_dir record record_path
- recorded recorded_head records redact_keys redact_values ref references refs
- refusal refuse refused regenerable registered rel relative releases_url
- relpath rem remaining remedy remote remote_flag remote_in_window remote_mode
- remote_version remove remove_err removed repair replay reply reply_parent
- reply_thread repo repo_name request requests rerun reserve reset
- reset_epoch resolved response rest restore result results resume
- resume_flag resume_id retired review_id reviewer revocation_args rewrite rewritten
- rg rgb rgbs ro role root root_known root_p
- root_seen roots roster rot_id rotate rotations rounds route
- row rows rpath rule rules run run_file runner
- runs s said salt salt_tmp same sample samples
- saved sb scope script script_dir scrub sdir sealed
- search_files search_globs sec second secret_count secret_counts secret_indicator secret_word
- secrets secrets_json secrets_script secs section sections seed seen
- seen_names seen_vars seg segments segs selected self self_bin
- self_id sender sent sentence sep seq service service_word
- session session_color session_dir session_link session_name session_real session_reals sessions
- sessions_root set sets settings settings_file settings_lock settled sha
- sha7 shadow shadow_sha shared shell shell_config shift should_store
- shown sid sig_tmp since size sizes skill skills_dir
- skip skipped slabel slot slrc slug snap snapshot
- snapshot_dir sorted source source_backend sources space span spare
- spawn spawn_args spawn_dir spawn_kick spawner spec spelled spid
- split split_line sq src src_dev src_space src_version srclog
- srv stage staged staged_digest staging stale stale_record stalls
- stamp stamped start start5 started startgone startref startw
- state state_file statements states status status_icon status_text statuses
- stayed staying stem step steps stop stops store
- store_real stored stored_names stores strip_name stripped stuck sub
- subbin subfolder submodules subrc suffix sum sums switched
- system sz t tab table tag tag_filter tags
- tail taken taken_ref taker tampered tarball target target_backend
- target_dir target_files targets task task_args task_branch task_count tasks
- text tgroup them theme thread through tid tier
- timeline timeline_branch timeline_file timeout timer tip tips_rc title
- tjob tkey tlaunch tmember tmp tmpdir to todo
- tok token token_id tokens toks tool tools top
- total tracked tracked_tree_is_ours trailers transcript transcripts transport trash_cmd
- trash_err trash_paths trashed tree tries trimmed trip trusted
- try ts tty tui_bin tui_flags tui_output typed unattended
- unchanged uncopied unpinned unpinned_files unread unreadable unresolved unruled
- unsigned untargeted until untracked untracked_count untracked_listing untrusted unusable_age
- up update_arg update_cache_dir updated upper upto url usage
- use_age used user users_copies utf8_rc uuid v v1
- v2 val value value_max valued var var_name vault
- vault_locked ver verb verdict version via via_tmux w
- w1 w2 w3 w5 wait waited wakes want
- warn was weight what when where wholesale why
- wid width win window with_sig within witness witness_file
- wk woke word words wrap_w wrapper wrc writer
- writes written wt wt_base wt_base_dir wt_base_name wt_branch wt_common
- wt_count wt_dir wt_dirty wt_json wt_listing wt_name wt_real wt_root
- wt_shown wt_task wt_them wt_top wt_untracked x xy y
- y1 y2 yes zsh_completion_dirs zsh_dir
+ old_window one op open opened openings opens opt
+ opts order org origin origin_file original original_backend orphan
+ orphans os other other_top others ours out out5
+ out_l out_sum outcome output outside over overwrites own
+ own_key own_part own_rest owned_dir owner owns_base p pad
+ pad_len padding page pair pane panes_flag panes_in_window parent
+ parent_proj parents parsed part party password past_frontmatter path
+ paths paths_check pattern patterns payload pb pct peer
+ peer_writes peers pending pending_handoff pending_ver perms_count person phys
+ pid pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders
+ plain plan platform pointer porcelain pos pq pre
+ prefix prefix_real prefs present preserved prev prev_org previous
+ prior prior_binding prior_color private probe probe_rc probe_status profile
+ prog program proj proj_dir project prompt prompted prune
+ ps_out pubfile public_handoff publication_lock published purge_err purge_rc qdir
+ qualified query question queued quoted r r4 ra
+ ran ranges raw rc rc_file read_kc readable reader
+ reading readme reads real real_dir real_path real_pwd real_root
+ real_target reason reasons rec receipt recipient_args recipient_digest recipients_dir
+ record record_path recorded recorded_head records redact_keys redact_values ref
+ references refs refusal refuse refused regenerable registered rel
+ relative releases_url relpath rem remaining remedy remote remote_flag
+ remote_in_window remote_mode remote_version remove remove_err removed repair replay
+ reply reply_parent reply_thread repo repo_name request requests rerun
+ reserve reset reset_epoch resolved response rest restore result
+ results resume resume_flag resume_id retired review_id reviewer revocation_args
+ rewrite rewritten rg rgb rgbs ro role root
+ root_known root_p root_seen roots roster rot_id rotate rotations
+ rounds route row rows rpath rule rules run
+ run_file runner runs s said salt salt_tmp same
+ sample samples saved sb scope script script_dir scrub
+ sdir sealed search_files search_globs sec second secret_count secret_counts
+ secret_indicator secret_word secrets secrets_json secrets_script secs section sections
+ seed seen seen_names seen_vars seg segments segs selected
+ self self_bin self_id sender sent sentence sep seq
+ service service_word session session_color session_dir session_link session_name session_real
+ session_reals sessions sessions_root set sets settings settings_file settings_lock
+ settled sha sha7 shadow shadow_sha shared shell shell_config
+ shift should_store shown sid sig_tmp since size sizes
+ skill skills_dir skip skipped slabel slot slrc slug
+ snap snapshot snapshot_dir sorted source source_backend sources space
+ span spare spawn spawn_args spawn_dir spawn_kick spawner spec
+ spelled spid split split_line sq src src_dev src_space
+ src_version srclog srv stage staged staged_digest staging stale
+ stale_record stalls stamp stamped start start5 started startgone
+ startref startw state state_file statements states status status_icon
+ status_text statuses stayed staying stem step steps stop
+ stops store store_real stored stored_names stores strip_name stripped
+ stuck sub subbin subfolder submodules subrc suffix sum
+ sums switched system sz t tab table tag
+ tag_filter tags tail taken taken_ref taker tampered tarball
+ target target_backend target_dir target_files targets task task_args task_branch
+ task_count tasks text tgroup them theme thread through
+ tid tier timeline timeline_branch timeline_file timeout timer tip
+ tips_rc title tjob tkey tlaunch tmember tmp tmpdir
+ to todo tok token token_id tokens toks tool
+ tools top total tracked tracked_tree_is_ours trailers transcript transcripts
+ transport trash_cmd trash_err trash_paths trashed tree tries trimmed
+ trip trusted try ts tty tui_bin tui_flags tui_output
+ typed unattended unchanged uncopied unpinned unpinned_files unread unreadable
+ unresolved unruled unsigned untargeted until untracked untracked_count untracked_listing
+ untrusted unusable_age up update_arg update_cache_dir updated upper upto
+ url usage use_age used user users_copies utf8_rc uuid
+ v v1 v2 val value value_max valued var
+ var_name vault vault_locked ver verb verdict version via
+ via_tmux w w1 w2 w3 w5 wait waited
+ wakes want warn was weight what when where
+ wholesale why wid width win window with_sig within
+ witness witness_file wk woke word words wrap_w wrapper
+ wrc writer writes written wt wt_base wt_base_dir wt_base_name
+ wt_branch wt_common wt_count wt_dir wt_dirty wt_json wt_listing wt_name
+ wt_real wt_root wt_shown wt_task wt_them wt_top wt_untracked x
+ xy y y1 y2 yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -5039,6 +5039,20 @@ session_is_live() {  # meta_dir
     [ -n "$(live_lock_pid "$1")" ]
 }
 
+# Whether this user cannot read the session lock in <meta_dir>, or cannot look
+# into <meta_dir> to see whether there is one. A link that leads to nothing,
+# or into a folder this user cannot look into, is such a lock. live_lock_pid
+# prints no pid for the session, though it may be live, so what deletes a
+# session's folder asks this too. Twin of lock_unreadable in
+# tui/src/session.rs.
+_session_lock_unreadable() {  # meta_dir
+    if [ -e "$1/session.lock" ] || [ -L "$1/session.lock" ]; then
+        [ ! -r "$1/session.lock" ]
+    else
+        [ -d "$1" ] && [ ! -x "$1" ]
+    fi
+}
+
 # True when ps shows a claude started for session <name>: --name in either
 # spelling (cs_claude_name), or <uuid> after --session-id, --resume, -r or
 # --parent-session-id, with a space or =. The launch's duplicate guard;
@@ -7713,6 +7727,13 @@ force: $force_word" ] || error "No stage at $stage records retiring $task at $sh
         || error "cs could not read the mount table, so it cannot tell whether a volume is mounted inside $wt_dir; refusing to remove the worktree."
     [ -z "$mounted" ] \
         || error "The feature is landed, but its worktree has a volume mounted inside it at $mounted, and removing the worktree would delete what the volume holds. Unmount it, then run /finish $task here again."
+    local inside
+    inside=$(_live_session_inside "$wt_name")
+    case "$inside" in
+        'unread '*) error "The feature is landed, but cs cannot read $SESSIONS_ROOT/${inside#* }/.cs/session.lock, so it cannot tell whether session ${inside#* } is live, and its folder lies inside the worktree, which would go with it. Make that file readable, or delete it if ${inside#* } is closed, then run /finish $task here again." ;;
+    esac
+    [ -z "$inside" ] \
+        || error "The feature is landed, but session ${inside#* } is live (PID ${inside%% *}) and its folder lies inside the worktree, which would go with it. Close ${inside#* }, then run /finish $task here again."
 
     if _project_tree_is_dirty "$wt_dir"; then
         error "Worktree has uncommitted changes; commit them in $wt_dir first (cs never commits for you)"
@@ -14847,7 +14868,7 @@ EOF
 # draft. The final dot preserves trailing newlines through command substitution.
 # Reject NUL because a shell variable cannot carry it.
 _spawn_approval() {  # brief, quoted arguments
-    local bytes digest records patterns kind item hidden shown=""
+    local bytes digest records patterns openings kind item hidden shown="" opens=""
     bytes=$(perl -e '
         while (1) {
             my $n = read STDIN, my $chunk, 65536;
@@ -14862,6 +14883,7 @@ _spawn_approval() {  # brief, quoted arguments
     digest=$(printf '%s' "$bytes" | _cs_sha256_file) || error "cs -spawn: cannot compute the brief digest"
     records=$(printf '%s' "$bytes" | cs_brief_done_items /dev/stdin 1800) || error "cs -spawn: cannot read ## Done when"
     patterns=$(printf '%s' "$bytes" | cs_brief_items /dev/stdin "Allowed commands") || error "cs -spawn: cannot read ## Allowed commands"
+    openings=$(printf '%s' "$bytes" | cs_brief_items /dev/stdin Sandbox) || error "cs -spawn: cannot read ## Sandbox"
     while IFS=$'\037' read -r kind _ item; do
         [ "$kind" = command ] || continue
         shown="${shown}Done when: $item
@@ -14872,26 +14894,35 @@ _spawn_approval() {  # brief, quoted arguments
         shown="${shown}Allowed commands: $item
 "
     done <<< "$patterns"
-    if [ -n "$shown" ]; then
+    while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        kind=$(_unattended_sandbox_kind "$item") || error "cs -spawn: $1 changed while cs read it; run cs -spawn again"
+        opens="$opens$kind: $item
+"
+    done <<< "$openings"
+    if [ -n "$shown$opens" ]; then
         # The user approves what this list shows. A control character, a mark
         # that turns the reading order, one with no width or a blank that is
-        # no space would show another command than the run starts. A joiner or
+        # no space would show another item than the run gets. A joiner or
         # a variation selector stands only behind a character that is not
         # ASCII, as Persian and emoji write it. -C0: PERL_UNICODE would hand
         # this characters where it reads bytes.
-        hidden=$(printf '%s' "$shown" | perl -C0 -MEncode -0777 -ne '
+        hidden=$(printf '%s' "$shown$opens" | perl -C0 -MEncode -0777 -ne '
             my $text = eval { decode("UTF-8", $_, Encode::FB_CROAK) };
             print "bytes that are not UTF-8" unless defined $text;
             printf "U+%04X", ord $1 if defined $text && $text =~ /
                 (?! [\n\t\x20] | (?<=[^\x00-\x7F]) [\x{200C}\x{200D}\x{FE00}-\x{FE0F}] )
                 ( [\p{Cc}\p{Cf}\p{Zs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\x{2800}] )/x;
-        ') || error "cs -spawn: cannot check the commands of the brief"
+        ') || error "cs -spawn: cannot check the items of the brief"
         [ -z "$hidden" ] ||
-            error "cs -spawn: a command of the brief holds $hidden, which the list the user approves would not show; remove it"
+            error "cs -spawn: an item of the brief holds $hidden, which the list the user approves would not show; remove it"
+    fi
+    if [ -n "$shown" ]; then
         printf 'Outside the sandbox:\n%s' "$shown" >&2
     else
         echo "This brief starts nothing outside the sandbox." >&2
     fi
+    [ -z "$opens" ] || printf 'The sandbox opens:\n%s' "$opens" >&2
     _request_error "$_GROUP_NAME" "an unattended spawn needs your approval; type: !cs -spawn$2 --brief-digest $digest"
 }
 
@@ -15993,14 +16024,16 @@ _unattended_deny_joined_hosts() {  # name, state, joined
 # ASCII character but / and each of <chars>, as ranges. Claude Code copies a
 # set into the Seatbelt regex as written, with . ^ $ + { } ( ) | and \
 # escaped (2.1.337 bundle), and a set has no negation, so the characters
-# left out are left out of its ranges. Seatbelt folds case before it
-# matches, a set's ranges included ([A-Z] matched a name in lower case, and
-# [0-np-~] matched neither o nor O), so a letter left out is left out in
-# both cases. A range never starts or ends at -, which Seatbelt reads
-# otherwise ([!--0-~] matched . and not z): a - the set keeps goes last,
-# where it stands for itself (measured with sandbox-exec, macOS 27).
+# left out are left out of its ranges. Seatbelt lower-cases the name it
+# matches and the two ends of each range, and swaps ends that are then out
+# of order: [0-np-~] matched neither o nor O, [@-Q] matched _ too, and
+# [S-`] matched ` and a to s. So <chars> holds no capital letter and no
+# range starts or ends at one; a letter left out is left out in both cases.
+# A range never starts or ends at -, which Seatbelt reads otherwise
+# ([!--0-~] matched . and not z): a - the set keeps goes last, where it
+# stands for itself (measured with sandbox-exec, macOS 27).
 _unattended_glob_set_but() {  # chars
-    local all='!"#$%&'"'"'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~'
+    local all='!"#$%&'"'"'()*+,-./0123456789:;<=>?@[\]^_`abcdefghijklmnopqrstuvwxyz{|}~'
     local i c start="" end="" set="" dash=""
     for ((i = 0; i <= ${#all}; i++)); do
         c="${all:i:1}"
@@ -16035,11 +16068,15 @@ _unattended_glob_set_but() {  # chars
 # a name that parts from each kept one at a printable ASCII character; one
 # that parts at a character outside ASCII stays writable, as a set reaching
 # past ASCII matched nothing in Seatbelt (measured with sandbox-exec, macOS
-# 27), and so does one that parts at a space. git reads neither.
+# 27), and so does one that parts at a space. git reads neither. The names
+# are kept in lower case, as Seatbelt matches them.
 _unattended_all_but() {  # dir, names...
-    local dir="$1"
+    local dir="$1" lower name
+    local -a folded=()
     shift
-    _unattended_all_but_from "$dir" "" "$@"
+    lower=$(printf '%s\n' "$@" | env LC_ALL=C tr 'A-Z' 'a-z') || return 1
+    while IFS= read -r name; do folded+=("$name"); done <<< "$lower"
+    _unattended_all_but_from "$dir" "" "${folded[@]}"
 }
 
 # _unattended_all_but for the names among <names>, each starting with
@@ -17387,9 +17424,9 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
 # to cur/, so the mailbox could never clear.
 # The thread id is rendered because an agent cannot reply into a thread whose id
 # it was never shown; a received task carries its accept command for the same
-# reason.
+# reason, except in a fenced job, whose fence refuses it.
 _mail_print_files() {  # file...
-    cat "$@" | jq -rn --rawfile docs /dev/stdin --arg me "${CLAUDE_SESSION_NAME:-}" '
+    cat "$@" | jq -rn --rawfile docs /dev/stdin --arg me "${CLAUDE_SESSION_NAME:-}" --arg fence "${CS_FENCE_CLAIM:-}" '
         $docs | split("\n")[] | fromjson? // empty | select(type == "object") |
         (if $me != "" and (.from // "") == $me then "->" else "<-" end) as $dir |
         # The peer, the kind and the thread are whatever the sending process
@@ -17409,7 +17446,7 @@ _mail_print_files() {  # file...
         # Only an id cs -queue accept takes whole: 1 to 40 of A-Z a-z 0-9 . _ -.
         # Judged by what is left once those are deleted, since a regex "$"
         # also matches before a final newline.
-        (if $dir == "<-" and .kind == "task" and (.id | type) == "string"
+        (if $fence == "" and $dir == "<-" and .kind == "task" and (.id | type) == "string"
             and (.id | length) >= 1 and (.id | length) <= 40
             and (.id | gsub("[A-Za-z0-9._-]"; "")) == ""
          then "  (accept into the queue: cs -queue accept " + .id + ")" else "" end)
@@ -22222,8 +22259,9 @@ _fence_unity_member() {  # physical member, checkout, writes
     return 1
 }
 
-# Seatbelt folds case. A name escapes _unattended_all_but only if its
-# first byte outside ! through ~ follows a prefix of a kept name.
+# Seatbelt matches names in lower case, as _unattended_all_but writes them.
+# A name escapes those only if its first byte outside ! through ~ follows a
+# prefix of a kept name.
 # Such names created after launch stay writable to Bash. The commit helper refuses them.
 _fence_check_names() {
     perl -e '
@@ -22432,6 +22470,9 @@ _fence_launch_args() {  # session[, ref of the take]
     _CS_CLAUDE_ARGS+=(--settings "$dir/fence.json")
     _CS_FENCE_CHECK="cs -fence-check $nonce"
     export CS_FENCE_TOP="$root" CS_FENCE_WRITES="$writes" CS_FENCE_CLAIM="$dir/claim" CS_FENCE_GENERATION="$gen"
+    # A rotation writes its handoff to the member's .cs/handoffs, which the
+    # fence refuses, so nothing asks this claude for one.
+    export CS_ROTATE_DISABLE=1
 }
 
 # The launch prompt of a claude with a fence: <prompt>, with the fence check
@@ -22717,8 +22758,8 @@ _group_pane_prefix() {  # marker (NAME=value)
 # so the open asks nothing (no update offer, no new-session question, a
 # checkout a job holds refused rather than asked about) and resumes the
 # member's conversation, or starts one when it has none. A pane carries no
-# spawn token, so it never takes a fenced job: that work runs only in the
-# job's own spawn window.
+# spawn token, so it never starts a fenced job: only the job's own spawn
+# window does. A member that took one opens here with the same fence.
 _group_member_pane_command() {  # member
     printf '%s %s --resume' "$(_group_pane_prefix CS_UNATTENDED=1)" "$(_sq "$1")"
 }
@@ -25720,6 +25761,10 @@ _request_cli() {
         -commit-paths) shift; _request_submit "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" commit "$@" ;;
         -msg)
             local group job
+            if [ "$#" = 1 ]; then
+                _request_error -msg "read this session's mail with cs -msg log; it stays unread while the job runs"
+                return 1
+            fi
             IFS=$'\037' read -r group job <<< "$(_claim_names "$dir/claim")"
             if [ "$#" != 5 ] || [ -z "$group" ] || [ "$2" != "$group" ] ||
                 { [ "$3" != -k ] && [ "$3" != --kind ]; } || [ "$4" != result ] ||
@@ -31545,8 +31590,10 @@ remove_session() {
         _refuse_live_other_session "$_name" "$SESSIONS_ROOT/$_name/.cs" remove
         _refuse_base_with_live_feature "$_name" remove
         _remote_refuse_live "$_name" "$SESSIONS_ROOT/$_name/.cs" ""
+        _refuse_unreadable_lock "$_name"
         _refuse_claimed_member "$_name"
         _refuse_unresolved_operation "$_name"
+        _refuse_live_session_inside "$_name"
         if [ -z "$force" ]; then
             _refuse_group_with_open_jobs "$_name"
             _settle_group_held_jobs "$_name" refuse
@@ -31558,6 +31605,43 @@ remove_session() {
         _remove_one_session "$_name" "$force" "$delete_files"
     done
     [ -z "$age_state_left" ] && [ -z "$consent_left" ] || return 1
+}
+
+# Refuses cs -rm of session <name>, --force or not, while cs cannot read its
+# lock: --force takes a session cs says is live, not one cs knows nothing of.
+# Called directly. Twin of unreadable_lock_refusal in tui/src/session.rs.
+_refuse_unreadable_lock() {  # name
+    ! _session_lock_unreadable "$SESSIONS_ROOT/$1/.cs" \
+        || error "cs -rm: cs cannot read $SESSIONS_ROOT/$1/.cs/session.lock, so it cannot tell whether session $1 is live; nothing was removed. Make that file readable, or delete it if $1 is closed, then remove $1"
+}
+
+# The first session whose folder lies inside session <name>'s
+# (_cs_entry_inside) and that is live, by its lock or its remote-control
+# server, as "<pid> <session>", or whose lock cs cannot read, as
+# "unread <session>"; nothing when there is none. A removal of <name>'s folder
+# would take that one's along, though the user named only <name>.
+_live_session_inside() {  # name
+    local entry pid
+    for entry in "$SESSIONS_ROOT"/*; do
+        _cs_entry_inside "$entry" "$SESSIONS_ROOT/$1" || continue
+        pid=$(live_lock_pid "$entry/.cs")
+        [ -n "$pid" ] || pid=$(_remote_server_pid "$entry/.cs" "${entry##*/}") || pid=""
+        [ -n "$pid" ] || ! _session_lock_unreadable "$entry/.cs" || pid=unread
+        [ -z "$pid" ] || { printf '%s %s\n' "$pid" "${entry##*/}"; return 0; }
+    done
+}
+
+# Refuses cs -rm of session <name>, --force or not, over a session inside it
+# that is live, or whose lock cs cannot read. Called directly. Twin of
+# live_inside_refusal in tui/src/session.rs.
+_refuse_live_session_inside() {  # name
+    local inside
+    inside=$(_live_session_inside "$1")
+    case "$inside" in
+        '') return 0 ;;
+        'unread '*) error "cs -rm: cs cannot read $SESSIONS_ROOT/${inside#* }/.cs/session.lock, so it cannot tell whether session ${inside#* } is live, and its folder lies inside $1; make that file readable, or delete it if ${inside#* } is closed, then remove $1" ;;
+    esac
+    error "cs -rm: session ${inside#* } is live (pid ${inside%% *}) and its folder lies inside $1; close ${inside#* }, then remove $1"
 }
 
 # Refuses cs -rm of session <name>, --force or not, while a live claim names

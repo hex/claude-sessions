@@ -2241,6 +2241,87 @@ _nest_session() {  # name, outer
 }
 
 # cs -rm deletes a session's whole folder, so it keeps one that holds the
+# folder of another session while that one is live, --force and --delete-files
+# or not, and none of the names it was given goes. A link to the folder goes
+# alone, and so does the folder once the session inside is closed.
+test_remove_keeps_a_folder_that_holds_a_live_session() {
+    local root="$CS_SESSIONS_ROOT" name out flag rc live_pid
+    for name in project pro game; do create_test_session "$name" > /dev/null; done
+    _nest_session game project && ln -s "$root/project" "$root/alias" || return 1
+    sleep 300 &
+    live_pid=$!
+    echo "$live_pid" > "$root/project/game/.cs/session.lock"
+    for flag in --delete-files --force; do
+        rc=0
+        out=$("$CS_BIN" -rm pro project "$flag" --delete-files < /dev/null 2>&1) || rc=$?
+        [ "$rc $out" = "1 Error: cs -rm: session game is live (pid $live_pid) and its folder lies inside project; close game, then remove project" ] || break
+    done
+    kill "$live_pid" 2>/dev/null; wait "$live_pid" 2>/dev/null
+    assert_eq "1 Error: cs -rm: session game is live (pid $live_pid) and its folder lies inside project; close game, then remove project" \
+        "$rc $out" "the refusal with $flag names the live session" || return 1
+    assert_file_exists "$root/project/game/.cs/README.md" "the live session's folder stays" || return 1
+    assert_file_exists "$root/pro/.cs/README.md" "no other name went" || return 1
+    echo $$ > "$root/project/game/.cs/session.lock"
+    out=$("$CS_BIN" -rm alias --force < /dev/null 2>&1) || { echo "  FAIL: a link was kept: $out"; return 1; }
+    assert_eq "Removed session link: alias (project directory preserved)" "$out" "a link takes no folder with it" || return 1
+    rm "$root/project/game/.cs/session.lock" || return 1
+    out=$("$CS_BIN" -rm project --force --delete-files < /dev/null 2>&1) || { echo "  FAIL: a closed session kept the folder: $out"; return 1; }
+    assert_not_exists "$root/project" "the folder goes once the session inside is closed" || return 1
+}
+
+# A session a `cs <name> --remote` server serves is live by its remote.pid too,
+# with no session lock: the folder that holds it stays, --force or not.
+test_remove_keeps_a_folder_that_holds_a_served_session_with_no_lock() {
+    local root="$CS_SESSIONS_ROOT" name out rc=0 spid
+    for name in project game; do create_test_session "$name" > /dev/null; done
+    _nest_session game project || return 1
+    perl -e 'sleep 60' remote-control --name game --permission-mode default > /dev/null 2>&1 &
+    spid=$!
+    printf '%s\n' "$spid" > "$root/project/game/.cs/local/remote.pid"
+    out=$("$CS_BIN" -rm project --force --delete-files < /dev/null 2>&1) || rc=$?
+    { kill "$spid"; wait "$spid"; } 2>/dev/null
+    assert_not_exists "$root/project/game/.cs/session.lock" "the served session holds no lock" || return 1
+    assert_eq "1 Error: cs -rm: session game is live (pid $spid) and its folder lies inside project; close game, then remove project" \
+        "$rc $out" "the refusal names the served session" || return 1
+    assert_file_exists "$root/project/game/.cs/README.md" "the served session's folder stays" || return 1
+}
+
+# A session lock cs cannot read says neither live nor closed, so cs -rm keeps
+# the session, and a folder that holds it, --force or not, and names the file.
+# The file itself can be shut, the folder a link in its place leads to, or the
+# .cs it lies in. Once no lock is left, both go.
+test_remove_keeps_a_session_whose_lock_it_cannot_read() {
+    local root="$CS_SESSIONS_ROOT" name out rc lock shape shut
+    for name in project pro game; do create_test_session "$name" > /dev/null; done
+    _nest_session game project || return 1
+    lock="$root/game/.cs/session.lock"
+    for shape in file link folder; do
+        rm -f "$lock"
+        case "$shape" in
+            file) shut="$lock"; echo $$ > "$lock" ;;
+            link) shut="$TEST_TMPDIR/shut"; mkdir "$shut" && echo $$ > "$shut/lock" && ln -s "$shut/lock" "$lock" ;;
+            folder) shut="$root/game/.cs"; echo $$ > "$lock" ;;
+        esac || return 1
+        chmod 000 "$shut" || return 1
+        [ ! -r "$lock" ] || { echo "  FAIL: this user reads a mode 000 $shape"; return 1; }
+        rc=0
+        out=$("$CS_BIN" -rm pro project --force --delete-files < /dev/null 2>&1) || rc=$?
+        assert_eq "1 Error: cs -rm: cs cannot read $lock, so it cannot tell whether session game is live, and its folder lies inside project; make that file readable, or delete it if game is closed, then remove project" \
+            "$rc $out" "a folder that holds the session is kept ($shape)" || { chmod 700 "$shut"; return 1; }
+        rc=0
+        out=$("$CS_BIN" -rm game --force < /dev/null 2>&1) || rc=$?
+        chmod 700 "$shut" || return 1
+        assert_eq "1 Error: cs -rm: cs cannot read $lock, so it cannot tell whether session game is live; nothing was removed. Make that file readable, or delete it if game is closed, then remove game" \
+            "$rc $out" "and so is the session itself ($shape)" || return 1
+    done
+    assert_file_exists "$root/pro/.cs/README.md" "no other name went" || return 1
+    assert_exists "$lock" "the session's folder stays" || return 1
+    rm -f "$lock"
+    out=$("$CS_BIN" -rm project --force --delete-files < /dev/null 2>&1) || { echo "  FAIL: no lock kept the folder: $out"; return 1; }
+    assert_not_exists "$root/project" "the folder goes once the file is gone" || return 1
+}
+
+# cs -rm deletes a session's whole folder, so it keeps one that holds the
 # folder of a member a live claim names, --force and --delete-files or not. A
 # link to that folder goes alone, and so does a session whose name is only the
 # start of the folder's.
@@ -2311,6 +2392,9 @@ test_remove_force_takes_a_group_that_holds_its_own_member() {
     assert_not_exists "$root/studio" "the group is removed" || return 1
     assert_eq "" "$(cat "$root/.checkouts"/*/claim 2> /dev/null || true)" "no claim is left" || return 1
 }
+run_test test_remove_keeps_a_folder_that_holds_a_live_session
+run_test test_remove_keeps_a_folder_that_holds_a_served_session_with_no_lock
+run_test test_remove_keeps_a_session_whose_lock_it_cannot_read
 run_test test_remove_keeps_a_folder_that_holds_a_claimed_member
 run_test test_remove_keeps_a_folder_that_holds_a_claims_group
 run_test test_remove_keeps_a_folder_that_holds_an_unattended_job

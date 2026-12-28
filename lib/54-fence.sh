@@ -256,8 +256,9 @@ _fence_unity_member() {  # physical member, checkout, writes
     return 1
 }
 
-# Seatbelt folds case. A name escapes _unattended_all_but only if its
-# first byte outside ! through ~ follows a prefix of a kept name.
+# Seatbelt matches names in lower case, as _unattended_all_but writes them.
+# A name escapes those only if its first byte outside ! through ~ follows a
+# prefix of a kept name.
 # Such names created after launch stay writable to Bash. The commit helper refuses them.
 _fence_check_names() {
     perl -e '
@@ -466,6 +467,9 @@ _fence_launch_args() {  # session[, ref of the take]
     _CS_CLAUDE_ARGS+=(--settings "$dir/fence.json")
     _CS_FENCE_CHECK="cs -fence-check $nonce"
     export CS_FENCE_TOP="$root" CS_FENCE_WRITES="$writes" CS_FENCE_CLAIM="$dir/claim" CS_FENCE_GENERATION="$gen"
+    # A rotation writes its handoff to the member's .cs/handoffs, which the
+    # fence refuses, so nothing asks this claude for one.
+    export CS_ROTATE_DISABLE=1
 }
 
 # The launch prompt of a claude with a fence: <prompt>, with the fence check

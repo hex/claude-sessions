@@ -1599,7 +1599,8 @@ fn exclude_removal_note(path: &Path, name: &str) -> std::io::Result<Option<Remov
 /// directories are removed outright. Inside a session, what `cs -rm` refuses
 /// from there is refused whatever `grants` allows ([`caller_refusal`]), and
 /// so, anywhere, is a session a `cs <name> --remote` server serves
-/// ([`served_refusal`]). A live session and one holding files beyond cs's
+/// ([`served_refusal`]) and one whose lock cs cannot read
+/// ([`unreadable_lock_refusal`]). A live session and one holding files beyond cs's
 /// own are refused unless `grants` allows them; a mounted vault or volume is
 /// refused always, and so is a feature that holds an unattended run's files
 /// ([`unattended_run_refusal`]), and a session an unresolved fenced operation
@@ -1617,6 +1618,9 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
         return Err(std::io::Error::other(refusal));
     }
     if let Some(refusal) = served_refusal(name, path) {
+        return Err(std::io::Error::other(refusal));
+    }
+    if let Some(refusal) = unreadable_lock_refusal(name, path) {
         return Err(std::io::Error::other(refusal));
     }
     if let Some(refusal) = unattended_run_refusal(root, name, path) {
@@ -1643,6 +1647,9 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
         return Err(std::io::Error::other(refusal));
     }
     if let Some(refusal) = unreleased_jobs_refusal(root, name, path)? {
+        return Err(std::io::Error::other(refusal));
+    }
+    if let Some(refusal) = live_inside_refusal(root, name, path)? {
         return Err(std::io::Error::other(refusal));
     }
     // Read the lock now, as `cs -rm`'s session_is_live does: the picker's row
@@ -2194,6 +2201,36 @@ fn entry_inside(entry: &Path, path: &Path) -> bool {
     !same_file(entry, path)
         && !path.symlink_metadata().is_ok_and(|m| m.is_symlink())
         && fs::canonicalize(entry).is_ok_and(|real| real.ancestors().any(|dir| same_file(dir, path)))
+}
+
+/// Why `cs -rm` refuses, whatever it is granted, to remove session `name` at
+/// `path`: another session whose folder lies inside the folder that goes
+/// ([`entry_inside`]) is live, by its lock or its remote-control server, or
+/// has a lock cs cannot read, and the user named only `name`. Errors when the
+/// sessions root cannot be listed. Twin of `_refuse_live_session_inside` in
+/// lib/65-sessions.sh; the message is its.
+fn live_inside_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Option<String>> {
+    let mut entries = fs::read_dir(root)?.map(|e| e.map(|e| e.path())).collect::<std::io::Result<Vec<_>>>()?;
+    entries.sort();
+    for entry in entries {
+        let Some(inside) = entry.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue };
+        if inside.starts_with('.') || !entry_inside(&entry, path) {
+            continue;
+        }
+        let meta_dir = entry.join(".cs");
+        if let Some(pid) = read_lock_pid(&meta_dir).or_else(|| read_remote_pid(&meta_dir, &inside)) {
+            return Ok(Some(format!(
+                "cs -rm: session {inside} is live (pid {pid}) and its folder lies inside {name}; close {inside}, then remove {name}"
+            )));
+        }
+        if lock_unreadable(&meta_dir) {
+            return Ok(Some(format!(
+                "cs -rm: cs cannot read {}, so it cannot tell whether session {inside} is live, and its folder lies inside {name}; make that file readable, or delete it if {inside} is closed, then remove {name}",
+                meta_dir.join("session.lock").display()
+            )));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether renaming the sessions-root entry at `path` changes where the
@@ -2785,9 +2822,35 @@ pub fn read_lock_pid(meta_dir: &Path) -> Option<u32> {
     if is_pid_alive(pid) { Some(pid) } else { None }
 }
 
+/// Whether this user cannot read the session lock in `meta_dir`, or cannot look
+/// into `meta_dir` to see whether there is one. A link that leads to nothing
+/// is such a lock. [`read_lock_pid`] gives no pid for the session, though it
+/// may be live. Twin of `_session_lock_unreadable` in lib/15-lock.sh.
+fn lock_unreadable(meta_dir: &Path) -> bool {
+    let lock = meta_dir.join("session.lock");
+    match fs::File::open(&lock) {
+        Ok(_) => false,
+        Err(e) => e.kind() == std::io::ErrorKind::PermissionDenied || lock.symlink_metadata().is_ok(),
+    }
+}
+
+/// Why `cs -rm` refuses to remove session `name` at `path`, whatever it is
+/// granted, while cs cannot read its lock; read now. Twin of
+/// `_refuse_unreadable_lock` in lib/65-sessions.sh; the message is its.
+pub fn unreadable_lock_refusal(name: &str, path: &Path) -> Option<String> {
+    let meta_dir = path.join(".cs");
+    lock_unreadable(&meta_dir).then(|| {
+        format!(
+            "cs -rm: cs cannot read {}, so it cannot tell whether session {name} is live; nothing was removed. Make that file readable, or delete it if {name} is closed, then remove {name}",
+            meta_dir.join("session.lock").display()
+        )
+    })
+}
+
 /// The pid in `.cs/local/remote.pid`, which `cs <name> --remote` writes for
 /// the `claude remote-control` server it runs, while that pid runs
-/// `remote-control --name <name>`. A file a server's release never removed
+/// `remote-control --name <name>`, with a '+' for the '@' of a feature
+/// session or, for a server started before cs mapped the name, the '@'. A file a server's release never removed
 /// can name a pid another program has taken since, so a live pid alone is not
 /// enough. The twin of `_remote_server_pid` in lib/02-shared.sh.
 fn read_remote_pid(meta_dir: &Path, name: &str) -> Option<u32> {
@@ -2806,7 +2869,10 @@ fn read_remote_pid(meta_dir: &Path, name: &str) -> Option<u32> {
     }
     // Padded on both sides, so demo does not match demo-2.
     let args = format!(" {} ", String::from_utf8_lossy(&o.stdout).trim_end());
-    args.contains(&format!(" remote-control --name {name} ")).then_some(pid)
+    [name.replace('@', "+").as_str(), name]
+        .iter()
+        .any(|spelling| args.contains(&format!(" remote-control --name {spelling} ")))
+        .then_some(pid)
 }
 
 /// Why `cs -rm` refuses to remove session `name` at `path`, with or without
@@ -3959,6 +4025,33 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// cs hands claude a feature session's name with a '+' for the '@', and a
+    /// server started before it did runs under the '@' form.
+    #[test]
+    fn a_served_feature_session_is_refused_under_either_spelling() {
+        let root = std::env::temp_dir().join(format!("cs-served-feature-{}", std::process::id()));
+        let dir = root.join("proj@art");
+        fs::create_dir_all(dir.join(".cs/local")).unwrap();
+        for spelling in ["proj+art", "proj@art"] {
+            let mut server = fake_server_process(spelling);
+            fs::write(dir.join(".cs/local/remote.pid"), format!("{}\n", server.id())).unwrap();
+
+            let refusal = served_refusal("proj@art", &dir);
+
+            let _ = server.kill();
+            let _ = server.wait();
+            assert_eq!(
+                refusal,
+                Some(format!(
+                    "Session proj@art is served by cs proj@art --remote (remote-control PID {}); stop it first with Ctrl-C in its window, or close the window.",
+                    server.id()
+                )),
+                "served as {spelling}"
+            );
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
     /// A server whose release never ran leaves remote.pid naming its pid; once
     /// another program has that pid, the session is not served.
     #[test]
@@ -4288,6 +4381,72 @@ mod tests {
         fs::remove_dir_all(&job).unwrap();
         remove_session_path(&root, "game", &game, every).unwrap();
         assert!(!game.exists(), "a stale claim holds nothing, and the member goes");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // The picker deletes a session's whole folder, so, as `cs -rm`, it keeps
+    // one that holds the folder of a live session, whatever it is granted. A
+    // link to that folder goes alone.
+    #[test]
+    fn remove_session_path_keeps_a_folder_that_holds_a_live_session() {
+        let root = std::env::temp_dir().join(format!("cs-rm-live-inside-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let game = root.join("project/game");
+        fs::create_dir_all(root.join("project/.cs/local")).unwrap();
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        std::os::unix::fs::symlink(&game, root.join("game")).unwrap();
+        std::os::unix::fs::symlink(root.join("project"), root.join("alias")).unwrap();
+        let pid = std::process::id();
+        fs::write(game.join(".cs/session.lock"), format!("{pid}\n")).unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+        let remove = |name: &str| remove_session_path(&root, name, &root.join(name), every).map(|_| ()).map_err(|e| e.to_string());
+
+        assert_eq!(
+            remove("project"),
+            Err(format!("cs -rm: session game is live (pid {pid}) and its folder lies inside project; close game, then remove project"))
+        );
+        assert!(game.join(".cs/session.lock").exists(), "the live session's folder stays");
+        assert_eq!(remove("alias"), Ok(()), "a link goes alone");
+        let lock = root.join("game/.cs/session.lock");
+        let kept = |what: &str| {
+            assert_eq!(
+                remove("project"),
+                Err(format!(
+                    "cs -rm: cs cannot read {}, so it cannot tell whether session game is live, and its folder lies inside project; make that file readable, or delete it if game is closed, then remove project",
+                    lock.display()
+                )),
+                "{what}"
+            );
+            assert_eq!(
+                remove("game"),
+                Err(format!(
+                    "cs -rm: cs cannot read {}, so it cannot tell whether session game is live; nothing was removed. Make that file readable, or delete it if game is closed, then remove game",
+                    lock.display()
+                )),
+                "{what}"
+            );
+        };
+        fs::set_permissions(&lock, std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
+        kept("a lock this user cannot read");
+        fs::remove_file(&lock).unwrap();
+        std::os::unix::fs::symlink(root.join("nowhere"), &lock).unwrap();
+        kept("a lock that is a link to nothing");
+        fs::remove_file(&lock).unwrap();
+        let mut server = fake_server_process("game");
+        fs::write(game.join(".cs/local/remote.pid"), format!("{}\n", server.id())).unwrap();
+        let served = remove("project");
+        let _ = server.kill();
+        let _ = server.wait();
+        assert_eq!(
+            served,
+            Err(format!(
+                "cs -rm: session game is live (pid {}) and its folder lies inside project; close game, then remove project",
+                server.id()
+            )),
+            "a server is live with no session lock"
+        );
+        assert_eq!(remove("project"), Ok(()), "a closed session keeps nothing");
+        assert!(!root.join("project").exists());
         let _ = fs::remove_dir_all(&root);
     }
 

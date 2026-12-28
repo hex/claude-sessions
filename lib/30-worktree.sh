@@ -1795,6 +1795,13 @@ force: $force_word" ] || error "No stage at $stage records retiring $task at $sh
         || error "cs could not read the mount table, so it cannot tell whether a volume is mounted inside $wt_dir; refusing to remove the worktree."
     [ -z "$mounted" ] \
         || error "The feature is landed, but its worktree has a volume mounted inside it at $mounted, and removing the worktree would delete what the volume holds. Unmount it, then run /finish $task here again."
+    local inside
+    inside=$(_live_session_inside "$wt_name")
+    case "$inside" in
+        'unread '*) error "The feature is landed, but cs cannot read $SESSIONS_ROOT/${inside#* }/.cs/session.lock, so it cannot tell whether session ${inside#* } is live, and its folder lies inside the worktree, which would go with it. Make that file readable, or delete it if ${inside#* } is closed, then run /finish $task here again." ;;
+    esac
+    [ -z "$inside" ] \
+        || error "The feature is landed, but session ${inside#* } is live (PID ${inside%% *}) and its folder lies inside the worktree, which would go with it. Close ${inside#* }, then run /finish $task here again."
 
     if _project_tree_is_dirty "$wt_dir"; then
         error "Worktree has uncommitted changes; commit them in $wt_dir first (cs never commits for you)"

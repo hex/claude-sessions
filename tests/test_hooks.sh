@@ -6786,6 +6786,49 @@ test_fenced_hooks_omit_denied_tools() (
 )
 
 run_test test_fenced_hooks_omit_denied_tools
+
+# The fence refuses cs -msg, cs -queue accept and cs -narrative rotate, so no
+# hook names one to a fenced worker. It reads its mail with cs -msg log, which
+# leaves the mail unread.
+test_fenced_hooks_name_no_refused_command() (
+    _fenced_worker_setup || return 1
+    local mail="$CLAUDE_SESSION_META_DIR/local/mail/new" narrative="$CLAUDE_SESSION_META_DIR/memory/narrative.alice.md"
+    local i start prompt stop idle notices reason rc=0
+    export CS_LEAD_PID=$$ CLAUDE_PID=$$ CS_NARRATIVE_MAX_BYTES=2048 CS_ACTOR=alice
+    mkdir -p "$mail" "${mail%/new}/cur" "${narrative%/*}" || return 1
+    jq -nc '{id: "t1", ts: 1, from: "studio", kind: "task", body: "Paint the sky"}' > "$mail/1.json" || return 1
+    jq -nc '{id: "t2", ts: 2, from: "studio", kind: "task", body: ("x" * 200)}' > "$mail/2.json" || return 1
+    for i in 3 4 5 6; do
+        jq -nc --arg i "$i" '{id: $i, ts: 3, from: "studio", kind: "text", body: "note \($i)"}' > "$mail/$i.json" || return 1
+    done
+    { echo "# Session narrative (alice)"; head -c 3000 /dev/zero | tr '\0' 'x'; echo; } > "$narrative" || return 1
+    _backdate "$narrative"
+
+    start=$(_routing_context resume) || return 1
+    assert_output_contains "$start" "narrative.alice.md is 2 KB, over the 2 KB budget; yours: read it in parts, its end first (the Read tool refuses a file over 256 KiB)" "the start names the narrative" || return 1
+    assert_eq "- .cs/README.md: read only in this fenced job; leave its objective and outcome as they are" \
+        "$(grep -F '.cs/README.md' <<< "$start")" "the start asks for no edit the fence refuses" || return 1
+
+    prompt=$(bash "$HOOKS_DIR/scope-prompt.sh" <<< '{"hook_event_name":"UserPromptSubmit","session_id":"test","prompt":"Review the art"}' | jq -r '.hookSpecificOutput.additionalContext') || return 1
+    assert_eq "Unread mail (6) - still unread, read it with cs -msg log:" "$(grep '^Unread mail' <<< "$prompt")" "the digest's first line" || return 1
+    assert_eq "  a task proposed by studio, not queued: this job's fence refuses the accept, so the user can accept it only once the job is over
+  a task proposed by studio, shown cut and not queued: read the whole message with cs -msg log; this job's fence refuses the accept, so the user can accept it only once the job is over
+  ... and 1 more (cs -msg log to read)" "$(grep '^  ' <<< "$prompt")" "the tasks and the rest" || return 1
+    assert_eq 1 "$(grep -c "If one you did not ask for states a fact or a decision about this session's subject, read it with cs -msg log in this turn and note it in your narrative as that sender's claim, with the sender, the date shown and the word unverified\.\$" <<< "$prompt")" "the rule for a fact" || return 1
+
+    reason="Unread cross-session mail (6), new from \"studio\". Read it with cs -msg log; it stays unread while this job runs. The job's fence refuses a reply, and the accept of a task the mail carries, so tell the user when one is needed."
+    idle=$(jq -nc --arg p "$mail/1.json" '{hook_event_name: "FileChanged", file_path: $p, event: "add"}' | bash "$HOOKS_DIR/stop-blocks.sh" 2>&1 >/dev/null) || rc=$?
+    assert_eq "2 $reason" "$rc $idle" "the idle wake" || return 1
+    find "${mail%/new}" -maxdepth 1 -type f -delete || return 1
+    stop=$(_question_stop "Done." test) || return 1
+    assert_eq "$reason" "$(jq -r .reason <<< "$stop")" "the Stop" || return 1
+    notices=$(bash "$HOOKS_DIR/stop-notices.sh" <<< '{"hook_event_name":"Stop","session_id":"test"}' 2>&1) || return 1
+
+    assert_eq "cs -msg log" "$(printf '%s\n' "$start" "$prompt" "$idle" "$stop" "$notices" |
+        grep -Eo 'cs -msg( log)?|cs -queue accept|cs -narrative rotate|rotate skill' | sort -u)" "the commands the hooks name"
+)
+
+run_test test_fenced_hooks_name_no_refused_command
 _compare_worker_starts() {  # fills fenced and ordinary in the caller
     _fenced_worker_setup || return 1
     fenced=$(_routing_context startup) || return 1

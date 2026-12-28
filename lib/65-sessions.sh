@@ -583,8 +583,10 @@ remove_session() {
         _refuse_live_other_session "$_name" "$SESSIONS_ROOT/$_name/.cs" remove
         _refuse_base_with_live_feature "$_name" remove
         _remote_refuse_live "$_name" "$SESSIONS_ROOT/$_name/.cs" ""
+        _refuse_unreadable_lock "$_name"
         _refuse_claimed_member "$_name"
         _refuse_unresolved_operation "$_name"
+        _refuse_live_session_inside "$_name"
         if [ -z "$force" ]; then
             _refuse_group_with_open_jobs "$_name"
             _settle_group_held_jobs "$_name" refuse
@@ -596,6 +598,43 @@ remove_session() {
         _remove_one_session "$_name" "$force" "$delete_files"
     done
     [ -z "$age_state_left" ] && [ -z "$consent_left" ] || return 1
+}
+
+# Refuses cs -rm of session <name>, --force or not, while cs cannot read its
+# lock: --force takes a session cs says is live, not one cs knows nothing of.
+# Called directly. Twin of unreadable_lock_refusal in tui/src/session.rs.
+_refuse_unreadable_lock() {  # name
+    ! _session_lock_unreadable "$SESSIONS_ROOT/$1/.cs" \
+        || error "cs -rm: cs cannot read $SESSIONS_ROOT/$1/.cs/session.lock, so it cannot tell whether session $1 is live; nothing was removed. Make that file readable, or delete it if $1 is closed, then remove $1"
+}
+
+# The first session whose folder lies inside session <name>'s
+# (_cs_entry_inside) and that is live, by its lock or its remote-control
+# server, as "<pid> <session>", or whose lock cs cannot read, as
+# "unread <session>"; nothing when there is none. A removal of <name>'s folder
+# would take that one's along, though the user named only <name>.
+_live_session_inside() {  # name
+    local entry pid
+    for entry in "$SESSIONS_ROOT"/*; do
+        _cs_entry_inside "$entry" "$SESSIONS_ROOT/$1" || continue
+        pid=$(live_lock_pid "$entry/.cs")
+        [ -n "$pid" ] || pid=$(_remote_server_pid "$entry/.cs" "${entry##*/}") || pid=""
+        [ -n "$pid" ] || ! _session_lock_unreadable "$entry/.cs" || pid=unread
+        [ -z "$pid" ] || { printf '%s %s\n' "$pid" "${entry##*/}"; return 0; }
+    done
+}
+
+# Refuses cs -rm of session <name>, --force or not, over a session inside it
+# that is live, or whose lock cs cannot read. Called directly. Twin of
+# live_inside_refusal in tui/src/session.rs.
+_refuse_live_session_inside() {  # name
+    local inside
+    inside=$(_live_session_inside "$1")
+    case "$inside" in
+        '') return 0 ;;
+        'unread '*) error "cs -rm: cs cannot read $SESSIONS_ROOT/${inside#* }/.cs/session.lock, so it cannot tell whether session ${inside#* } is live, and its folder lies inside $1; make that file readable, or delete it if ${inside#* } is closed, then remove $1" ;;
+    esac
+    error "cs -rm: session ${inside#* } is live (pid ${inside%% *}) and its folder lies inside $1; close ${inside#* }, then remove $1"
 }
 
 # Refuses cs -rm of session <name>, --force or not, while a live claim names

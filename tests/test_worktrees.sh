@@ -892,6 +892,32 @@ retired task1 $sha" "$output" "nothing is moved to the trash" || return 1
     assert_not_exists "$wt" "the worktree is retired" || return 1
 }
 
+# A session adopted inside the worktree, in a folder git ignores, is no part of
+# the feature: while it is live, the retire removes nothing and names it.
+test_retire_keeps_a_worktree_that_holds_a_live_session() {
+    local wt="$CS_SESSIONS_ROOT/proj@task1" game sha bin output status=0
+    sha=$(_landed_feature_ignoring 'node_modules/') || { echo "  FAIL: integrate fixture"; return 1; }
+    bin=$(fake_trash_bin moves trash)
+    game="$wt/node_modules/game"
+    mkdir -p "$game/.cs/local" || return 1
+    ln -s "$game" "$CS_SESSIONS_ROOT/game" || return 1
+    echo "$$" > "$game/.cs/session.lock"
+    output=$(PATH="$bin:$PATH" "$CS_BIN" "proj" -retire-feature "task1" "$sha" 2>&1) || status=$?
+    assert_eq "1 Error: The feature is landed, but session game is live (PID $$) and its folder lies inside the worktree, which would go with it. Close game, then run /finish task1 here again." \
+        "$status $output" "the retire names the live session" || return 1
+    assert_exists "$game/.cs/session.lock" "the live session's folder stays" || return 1
+    chmod 000 "$game/.cs/session.lock" || return 1
+    status=0
+    output=$(PATH="$bin:$PATH" "$CS_BIN" "proj" -retire-feature "task1" "$sha" 2>&1) || status=$?
+    assert_eq "1 Error: The feature is landed, but cs cannot read $CS_SESSIONS_ROOT/game/.cs/session.lock, so it cannot tell whether session game is live, and its folder lies inside the worktree, which would go with it. Make that file readable, or delete it if game is closed, then run /finish task1 here again." \
+        "$status $output" "a lock cs cannot read keeps it too" || return 1
+    rm -f "$game/.cs/session.lock"
+    status=0
+    output=$(PATH="$bin:$PATH" "$CS_BIN" "proj" -retire-feature "task1" "$sha" 2>&1) || status=$?
+    assert_eq "0" "$status" "a closed session keeps nothing: $output" || return 1
+    assert_not_exists "$wt" "the worktree is retired" || return 1
+}
+
 # A trash command that fails leaves everything where it was: retire refuses
 # before it removes anything, and lists what it could not move.
 test_retire_refuses_when_the_trash_command_fails() {
@@ -3024,6 +3050,7 @@ run_test test_retire_tolerates_a_worktree_predating_the_cs_exclude
 run_test test_retire_still_refuses_real_untracked_work
 run_test test_retire_moves_ignored_work_to_the_system_trash
 run_test test_retire_deletes_regenerable_trees_with_the_worktree
+run_test test_retire_keeps_a_worktree_that_holds_a_live_session
 run_test test_retire_refuses_when_the_trash_command_fails
 run_test test_retire_refuses_without_a_trash_command
 run_test test_retire_leaves_out_of_the_trash_an_ignored_file_the_base_holds_byte_for_byte

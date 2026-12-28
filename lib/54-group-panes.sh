@@ -28,8 +28,8 @@ _group_pane_prefix() {  # marker (NAME=value)
 # so the open asks nothing (no update offer, no new-session question, a
 # checkout a job holds refused rather than asked about) and resumes the
 # member's conversation, or starts one when it has none. A pane carries no
-# spawn token, so it never takes a fenced job: that work runs only in the
-# job's own spawn window.
+# spawn token, so it never starts a fenced job: only the job's own spawn
+# window does. A member that took one opens here with the same fence.
 _group_member_pane_command() {  # member
     printf '%s %s --resume' "$(_group_pane_prefix CS_UNATTENDED=1)" "$(_sq "$1")"
 }

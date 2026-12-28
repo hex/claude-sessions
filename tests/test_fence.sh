@@ -166,6 +166,7 @@ _check_fence_settings() {
     assert_eq "--settings $claim/fence.json" "${_CS_CLAUDE_ARGS[*]}" "argv" || return 1
     assert_eq 0 "$(grep -Fc "' group-" "$claim/fence.json")" "no group hook mode" || return 1
     assert_eq "$top:game/art/" "$CS_FENCE_TOP:$CS_FENCE_WRITES" "environment" || return 1
+    assert_eq 1 "${CS_ROTATE_DISABLE:-}" "no rotation, whose handoff the fence refuses" || return 1
     local trees
     trees=$(printf '%s\n' "$top"/.{g,G}{i,I}{t,T} "$member"/.{c,C}{l,L}{a,A}{u,U}{d,D}{e,E} \
         "$member/.cs/local/pre-open" "$member/.cs/claude-config" "$member/.cs/session.lock" "$member/.cs/private" \
@@ -353,7 +354,8 @@ _fence_sandbox_profile() {
 # Whether a shell in <profile> can write <path> of the member, its folder made
 # before that shell starts, as one of an earlier launch is.
 _shell_writes() {  # profile, path
-    mkdir -p "$member/${2%/*}" && /usr/bin/sandbox-exec -p "$1" /usr/bin/touch "$member/$2" 2>/dev/null
+    local path="$member/$2"
+    mkdir -p "${path%/*}" && /usr/bin/sandbox-exec -p "$1" /usr/bin/touch "$path" 2>/dev/null
 }
 
 test_fence_check_passes_in_a_sandbox() (
@@ -396,6 +398,29 @@ test_fence_whole_member_in_a_sandbox() (
 )
 
 run_test test_fence_whole_member_in_a_sandbox
+
+# Seatbelt compares names without regard to case, so a grant with a capital
+# letter opens what it names and nothing beside it.
+test_fence_capital_letters_in_a_sandbox() (
+    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 77
+    local profile entry kept="" open=""
+    _fixture || return 1
+    rmdir "$member/art" || return 1
+    printf 'game/%s\0' Art/ assets/ README.md > "$TEST_TMPDIR/writes" || return 1
+    _claim_descriptor "$top" studio paint game aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$TEST_TMPDIR/writes" > "$claim/claim" || return 1
+    _prepare_fence || return 1
+    profile=$(_fence_sandbox_profile) || return 1
+    for entry in Art/page assets/page README.md .cs/memory/note; do
+        _shell_writes "$profile" "$entry" || kept="$kept $entry"
+    done
+    for entry in _x '[x]' ']x' '^x' '`x' '\x' '@x' zoo Boo ar arts readme readme.mdx; do
+        ! _shell_writes "$profile" "$entry/page" || open="$open $entry"
+    done
+    assert_eq "grants closed: none; names beside them open: none" \
+        "grants closed:${kept:- none}; names beside them open:${open:- none}" "what a worker's shell can write" || return 1
+)
+
+run_test test_fence_capital_letters_in_a_sandbox
 
 # The Stop hook, outside the fence, keeps the member's conversation index; the
 # worker's search reads it from inside.
@@ -564,6 +589,28 @@ test_fence_whole_member() (
 )
 
 run_test test_fence_whole_member
+
+# Another session's folder can lie inside the write set. Its .cs is not the
+# worker's in any letter case; the folder's other files are, and so is what
+# the worker keeps in its own .cs.
+test_fence_nested_session() (
+    _fixture || return 1
+    local entry input
+    mkdir -p "$member/art/[inner]/.cs/local" && ln -s "$member/art/[inner]" "$SESSIONS_ROOT/inner" || return 1
+    _prepare_fence || return 1
+    cp "$claim/fence.launch" "$claim/fence.ready" || return 1
+    for entry in "art/[inner]/.cs/README.md" "art/[inner]/.CS/local/queue/task" "art/[inner]/.cs" "art/deep/er/.Cs/note"; do
+        input=$(jq -nc --arg p "$member/$entry" '{tool_name:"Write",tool_input:{file_path:$p}}') || return 1
+        assert_eq "studio/paint writes: game/art/: protected metadata" \
+            "$(_guard_event PreToolUse "$input" | jq -r 'select(.hookSpecificOutput.permissionDecision=="deny").hookSpecificOutput.permissionDecisionReason')" "deny $entry" || return 1
+    done
+    for entry in "art/[inner]/page" art/x.cs/page art/.css/page .cs/memory/note .cs/plans/note .cs/local/job/requests/one; do
+        input=$(jq -nc --arg p "$member/$entry" '{tool_name:"Write",tool_input:{file_path:$p}}') || return 1
+        assert_eq "" "$(_guard_event PreToolUse "$input")" "allow $entry" || return 1
+    done
+)
+
+run_test test_fence_nested_session
 
 test_fence_ignored_notes() (
     _hook_fixture || return 1

@@ -2259,7 +2259,8 @@ impl App {
     /// prefixed with the session name when more than one is being deleted.
     /// Errors with `cs -rm`'s sentence when, inside a session, it would
     /// refuse any of `names` from there whatever it is granted, and when a
-    /// `cs <name> --remote` server serves any of them, so the confirm never
+    /// `cs <name> --remote` server serves any of them or cs cannot read the
+    /// lock of one, so the confirm never
     /// offers a removal it will refuse; errors too when a listing fails, so
     /// the confirm never opens on a list it could not read.
     fn delete_confirm_lines(&self, names: &[String]) -> Result<(Vec<session::DeleteWarning>, session::RemoveGrants), String> {
@@ -2271,6 +2272,9 @@ impl App {
                 return Err(refusal);
             }
             if let Some(refusal) = session::served_refusal(name, &path) {
+                return Err(refusal);
+            }
+            if let Some(refusal) = session::unreadable_lock_refusal(name, &path) {
                 return Err(refusal);
             }
             if let Some(pid) = self.live_lock_pid(name) {

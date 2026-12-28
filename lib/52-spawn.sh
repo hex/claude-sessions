@@ -405,7 +405,7 @@ EOF
 # draft. The final dot preserves trailing newlines through command substitution.
 # Reject NUL because a shell variable cannot carry it.
 _spawn_approval() {  # brief, quoted arguments
-    local bytes digest records patterns kind item hidden shown=""
+    local bytes digest records patterns openings kind item hidden shown="" opens=""
     bytes=$(perl -e '
         while (1) {
             my $n = read STDIN, my $chunk, 65536;
@@ -420,6 +420,7 @@ _spawn_approval() {  # brief, quoted arguments
     digest=$(printf '%s' "$bytes" | _cs_sha256_file) || error "cs -spawn: cannot compute the brief digest"
     records=$(printf '%s' "$bytes" | cs_brief_done_items /dev/stdin 1800) || error "cs -spawn: cannot read ## Done when"
     patterns=$(printf '%s' "$bytes" | cs_brief_items /dev/stdin "Allowed commands") || error "cs -spawn: cannot read ## Allowed commands"
+    openings=$(printf '%s' "$bytes" | cs_brief_items /dev/stdin Sandbox) || error "cs -spawn: cannot read ## Sandbox"
     while IFS=$'\037' read -r kind _ item; do
         [ "$kind" = command ] || continue
         shown="${shown}Done when: $item
@@ -430,26 +431,35 @@ _spawn_approval() {  # brief, quoted arguments
         shown="${shown}Allowed commands: $item
 "
     done <<< "$patterns"
-    if [ -n "$shown" ]; then
+    while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        kind=$(_unattended_sandbox_kind "$item") || error "cs -spawn: $1 changed while cs read it; run cs -spawn again"
+        opens="$opens$kind: $item
+"
+    done <<< "$openings"
+    if [ -n "$shown$opens" ]; then
         # The user approves what this list shows. A control character, a mark
         # that turns the reading order, one with no width or a blank that is
-        # no space would show another command than the run starts. A joiner or
+        # no space would show another item than the run gets. A joiner or
         # a variation selector stands only behind a character that is not
         # ASCII, as Persian and emoji write it. -C0: PERL_UNICODE would hand
         # this characters where it reads bytes.
-        hidden=$(printf '%s' "$shown" | perl -C0 -MEncode -0777 -ne '
+        hidden=$(printf '%s' "$shown$opens" | perl -C0 -MEncode -0777 -ne '
             my $text = eval { decode("UTF-8", $_, Encode::FB_CROAK) };
             print "bytes that are not UTF-8" unless defined $text;
             printf "U+%04X", ord $1 if defined $text && $text =~ /
                 (?! [\n\t\x20] | (?<=[^\x00-\x7F]) [\x{200C}\x{200D}\x{FE00}-\x{FE0F}] )
                 ( [\p{Cc}\p{Cf}\p{Zs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\x{2800}] )/x;
-        ') || error "cs -spawn: cannot check the commands of the brief"
+        ') || error "cs -spawn: cannot check the items of the brief"
         [ -z "$hidden" ] ||
-            error "cs -spawn: a command of the brief holds $hidden, which the list the user approves would not show; remove it"
+            error "cs -spawn: an item of the brief holds $hidden, which the list the user approves would not show; remove it"
+    fi
+    if [ -n "$shown" ]; then
         printf 'Outside the sandbox:\n%s' "$shown" >&2
     else
         echo "This brief starts nothing outside the sandbox." >&2
     fi
+    [ -z "$opens" ] || printf 'The sandbox opens:\n%s' "$opens" >&2
     _request_error "$_GROUP_NAME" "an unattended spawn needs your approval; type: !cs -spawn$2 --brief-digest $digest"
 }
 

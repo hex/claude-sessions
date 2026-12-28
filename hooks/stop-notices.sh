@@ -544,7 +544,8 @@ if [ "$_nested" = 0 ] && { [ -n "$CURSOR_FILE" ] || ! _within_cooldown; }; then
         fi
         _sz=$(wc -c < "$_nf" 2>/dev/null | tr -d ' ' || echo 0)
         case "$_sz" in ''|*[!0-9]*) _sz=0 ;; esac
-        if [ -n "$NARRATIVE_MAX" ] && [ "$_sz" -gt "$NARRATIVE_MAX" ]; then
+        # A fence refuses the rotation this note asks for.
+        if [ -n "$NARRATIVE_MAX" ] && [ -z "${CS_FENCE_TOP:-}" ] && [ "$_sz" -gt "$NARRATIVE_MAX" ]; then
             NARRATIVE_OVER="${NARRATIVE_OVER} $(_cs_plain_name "$(basename "$_nf")" 160) is $((_sz / 1024)) KB, over the $((NARRATIVE_MAX / 1024)) KB budget — if it is yours, run \`cs -narrative rotate\` before appending."
         fi
     done

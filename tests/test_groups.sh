@@ -5366,10 +5366,10 @@ test_group_spawn_approval() (
     assert_not_exists "$CS_SESSIONS_ROOT/.spawn" "no seed staged" || return 1
 )
 
-_group_approval_brief() {  # path, Done when lines
+_group_approval_brief() {  # path, Done when lines[, Sandbox lines]
     printf '%s\n' '## Goal' paint '## Done when' "$2" '## Constraints' notes '## Context' notes \
         '## Review' notes '## Report back' notes '## Delivery' '- goal: branch' \
-        '## Allowed commands' '- `wh * -- make test`' '- `npm test`' '' > "$1"
+        '## Allowed commands' '- `wh * -- make test`' '- `npm test`' '' ${3:+'## Sandbox' "$3"} > "$1"
 }
 
 test_group_spawn_approval_digest() (
@@ -5386,6 +5386,39 @@ studio: an unattended spawn needs your approval; type: !cs -spawn$quoted --brief
         "$CS_BIN" -spawn game@t --brief "$brief" --brief-digest "$(printf '%064d' 0)" --unattended || return 1
     assert_not_exists "$slot" "no submission" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/.spawn" "no seed staged" || return 1
+)
+
+# The list names each host and folder the run's sandbox opens, also for a
+# brief that starts nothing outside it, and shows them as they are.
+test_group_spawn_approval_names_the_sandbox() (
+    _coordinator || return 1
+    local brief="$TEST_TMPDIR/brief.md" grants digest
+    grants='- ~/Library/LaunchAgents
+- `*.example.com`
+Prose about the grants.'
+    _group_approval_brief "$brief" '- `make check`' "$grants" || return 1
+    digest=$(shasum -a 256 < "$brief") || return 1
+    _group_refusal "Outside the sandbox:
+Done when: make check
+Allowed commands: wh * -- make test
+The sandbox opens:
+folder: ~/Library/LaunchAgents
+host: *.example.com
+studio: an unattended spawn needs your approval; type: !cs -spawn game@t --brief $brief --unattended --brief-digest ${digest%% *}" \
+        "$CS_BIN" -spawn game@t --brief "$brief" --unattended || return 1
+    _group_approval_brief "$brief" '- The paint is dry.' "$grants" || return 1
+    sed '/^- `wh /d' "$brief" > "$brief.new" && mv "$brief.new" "$brief" || return 1
+    digest=$(shasum -a 256 < "$brief") || return 1
+    _group_refusal "This brief starts nothing outside the sandbox.
+The sandbox opens:
+folder: ~/Library/LaunchAgents
+host: *.example.com
+studio: an unattended spawn needs your approval; type: !cs -spawn game@t --brief $brief --unattended --brief-digest ${digest%% *}" \
+        "$CS_BIN" -spawn game@t --brief "$brief" --unattended || return 1
+    _group_approval_brief "$brief" '- The paint is dry.' $'- /opt/pa\342\200\256int' || return 1
+    sed '/^- `wh /d' "$brief" > "$brief.new" && mv "$brief.new" "$brief" || return 1
+    _group_refusal "Error: cs -spawn: an item of the brief holds U+202E, which the list the user approves would not show; remove it" \
+        "$CS_BIN" -spawn game@t --brief "$brief" --unattended || return 1
 )
 
 test_group_spawn_approval_invalid_brief() (
@@ -5408,7 +5441,7 @@ test_group_spawn_approval_refuses_hidden_characters() (
         $'\377|bytes that are not UTF-8'; do
         held=${case_#*|}
         _group_approval_brief "$brief" "- \`echo ${case_%|*}paint\`" || return 1
-        _group_refusal "Error: cs -spawn: a command of the brief holds $held, which the list the user approves would not show; remove it" \
+        _group_refusal "Error: cs -spawn: an item of the brief holds $held, which the list the user approves would not show; remove it" \
             "$CS_BIN" -spawn game@t --brief "$brief" --unattended || return 1
     done
     # Persian writes a non-joiner inside a word; an emoji holds joiners and
@@ -5461,6 +5494,7 @@ test_group_spawn_window() { _spawn_interrupted "done window"; }
 run_test test_group_spawn_approval
 run_test test_group_spawn_fields
 run_test test_group_spawn_approval_digest
+run_test test_group_spawn_approval_names_the_sandbox
 run_test test_group_spawn_approval_invalid_brief
 run_test test_group_spawn_approval_refuses_hidden_characters
 run_test test_group_spawn_submit
