@@ -2288,25 +2288,33 @@ test_remove_keeps_a_folder_that_holds_a_served_session_with_no_lock() {
 
 # A session lock cs cannot read says neither live nor closed, so cs -rm keeps
 # the session, and a folder that holds it, --force or not, and names the file.
-# Once that file is gone, both go.
+# The file itself can be shut, the folder a link in its place leads to, or the
+# .cs it lies in. Once no lock is left, both go.
 test_remove_keeps_a_session_whose_lock_it_cannot_read() {
-    local root="$CS_SESSIONS_ROOT" name out rc=0 lock live_pid
+    local root="$CS_SESSIONS_ROOT" name out rc lock shape shut
     for name in project pro game; do create_test_session "$name" > /dev/null; done
     _nest_session game project || return 1
     lock="$root/game/.cs/session.lock"
-    sleep 300 &
-    live_pid=$!
-    echo "$live_pid" > "$lock" && chmod 000 "$lock" || return 1
-    [ ! -r "$lock" ] || { echo "  FAIL: this user reads a mode 000 file"; return 1; }
-    out=$("$CS_BIN" -rm pro project --force --delete-files < /dev/null 2>&1) || rc=$?
-    { kill "$live_pid"; wait "$live_pid"; } 2>/dev/null
-    assert_eq "1 Error: cs -rm: cs cannot read $lock, so it cannot tell whether session game is live, and its folder lies inside project; close game or, if it is closed, delete that file, then remove project" \
-        "$rc $out" "a folder that holds the session is kept" || return 1
+    for shape in file link folder; do
+        rm -f "$lock"
+        case "$shape" in
+            file) shut="$lock"; echo $$ > "$lock" ;;
+            link) shut="$TEST_TMPDIR/shut"; mkdir "$shut" && echo $$ > "$shut/lock" && ln -s "$shut/lock" "$lock" ;;
+            folder) shut="$root/game/.cs"; echo $$ > "$lock" ;;
+        esac || return 1
+        chmod 000 "$shut" || return 1
+        [ ! -r "$lock" ] || { echo "  FAIL: this user reads a mode 000 $shape"; return 1; }
+        rc=0
+        out=$("$CS_BIN" -rm pro project --force --delete-files < /dev/null 2>&1) || rc=$?
+        assert_eq "1 Error: cs -rm: cs cannot read $lock, so it cannot tell whether session game is live, and its folder lies inside project; make that file readable, or delete it if game is closed, then remove project" \
+            "$rc $out" "a folder that holds the session is kept ($shape)" || { chmod 700 "$shut"; return 1; }
+        rc=0
+        out=$("$CS_BIN" -rm game --force < /dev/null 2>&1) || rc=$?
+        chmod 700 "$shut" || return 1
+        assert_eq "1 Error: cs -rm: cs cannot read $lock, so it cannot tell whether session game is live; nothing was removed. Make that file readable, or delete it if game is closed, then remove game" \
+            "$rc $out" "and so is the session itself ($shape)" || return 1
+    done
     assert_file_exists "$root/pro/.cs/README.md" "no other name went" || return 1
-    rc=0
-    out=$("$CS_BIN" -rm game --force < /dev/null 2>&1) || rc=$?
-    assert_eq "1 Error: cs -rm: cs cannot read $lock, so it cannot tell whether session game is live; nothing was removed. Close game or, if it is closed, delete that file, then remove game" \
-        "$rc $out" "and so is the session itself" || return 1
     assert_exists "$lock" "the session's folder stays" || return 1
     rm -f "$lock"
     out=$("$CS_BIN" -rm project --force --delete-files < /dev/null 2>&1) || { echo "  FAIL: no lock kept the folder: $out"; return 1; }

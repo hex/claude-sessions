@@ -909,7 +909,7 @@ test_retire_keeps_a_worktree_that_holds_a_live_session() {
     chmod 000 "$game/.cs/session.lock" || return 1
     status=0
     output=$(PATH="$bin:$PATH" "$CS_BIN" "proj" -retire-feature "task1" "$sha" 2>&1) || status=$?
-    assert_eq "1 Error: The feature is landed, but cs cannot read $CS_SESSIONS_ROOT/game/.cs/session.lock, so it cannot tell whether session game is live, and its folder lies inside the worktree, which would go with it. Close game or, if it is closed, delete that file, then run /finish task1 here again." \
+    assert_eq "1 Error: The feature is landed, but cs cannot read $CS_SESSIONS_ROOT/game/.cs/session.lock, so it cannot tell whether session game is live, and its folder lies inside the worktree, which would go with it. Make that file readable, or delete it if game is closed, then run /finish task1 here again." \
         "$status $output" "a lock cs cannot read keeps it too" || return 1
     rm -f "$game/.cs/session.lock"
     status=0
