@@ -526,6 +526,20 @@ test_release_verifies_ci_workflow() {
         "release.md must describe the signing key override" || return 1
 }
 
+test_release_is_latest_only_once_signed() {
+    # The README's install command follows Latest, and a release has no files
+    # until its workflow ends, so it takes the mark only after the signature.
+    assert_file_contains "$RELEASE_MD" '^gh release create vX.Y.Z .*--latest=false' \
+        "release.md must create the release without the Latest mark" || return 1
+    local signed marked
+    signed=$(grep -n 'grep -qxF SHA256SUMS.sig$' "$RELEASE_MD" | cut -d: -f1)
+    marked=$(grep -n '^gh release edit "$tag" --latest$' "$RELEASE_MD" | cut -d: -f1)
+    [ -n "$signed" ] && [ -n "$marked" ] && [ "$marked" -gt "$signed" ] || {
+        echo "  FAIL: release.md must mark the release Latest after the signature check (signature line '$signed', Latest line '$marked')"
+        return 1
+    }
+}
+
 test_release_notes_fold_the_full_list() {
     assert_file_contains "$RELEASE_MD" "<summary>Full changelog</summary>" \
         "release.md must fold the grouped list under a Full changelog summary" || return 1
@@ -703,6 +717,7 @@ run_test test_release_handles_empty_prev_tag
 run_test test_release_approval_has_cancel_and_reapproval_loop
 run_test test_release_guards_stray_files_before_add_all
 run_test test_release_verifies_ci_workflow
+run_test test_release_is_latest_only_once_signed
 run_test test_release_notes_fold_the_full_list
 run_test test_release_signing_stops_when_a_check_fails
 run_test test_release_uses_ci_wait_for_each_workflow_gate
