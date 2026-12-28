@@ -477,7 +477,7 @@ Create a GitHub release with the approved release notes using the `gh` CLI, on
 the commit Steps 8b and 8c judged:
 
 ```bash
-gh release create vX.Y.Z --target "$SHA" --title "vX.Y.Z" --notes "$(cat <<'EOF'
+gh release create vX.Y.Z --target "$SHA" --latest=false --title "vX.Y.Z" --notes "$(cat <<'EOF'
 <approved release notes here>
 EOF
 )"
@@ -485,6 +485,11 @@ EOF
 
 Go straight to Step 10 after creation and sign as soon as the workflow and
 asset checks pass.
+
+`--latest=false` keeps the previous release as Latest until Step 10 has signed
+this one. The README's install command downloads from Latest, and this release
+has no files until its workflow ends, which can take over an hour when GitHub
+is short of macOS runners.
 
 `--target` takes the FULL sha; a short one fails with "target_commitish is
 invalid". It pins the tag to the release commit even when another commit (a
@@ -563,10 +568,15 @@ diff -u "$release_dir/expected-install.sh" "$release_dir/install.sh"
 )
 gh release upload "$tag" "$release_dir/SHA256SUMS.sig"
 gh release view "$tag" --json assets --jq '.assets[].name' | grep -qxF SHA256SUMS.sig
+gh release edit "$tag" --latest
+test "$(gh release view --json tagName --jq .tagName)" = "$tag"
 VERIFY
 ```
 
-The release is not done until `SHA256SUMS.sig` is a release asset.
+The release is not done until `SHA256SUMS.sig` is a release asset and the
+release is Latest. If the sign fails with `agent refused operation`, ask Alex to
+unlock Bitwarden again and run the block once more: `ssh-add -l` lists the key
+even when the agent refuses to sign.
 The signature's namespace is the tag, and the verifiers derive it from the
 release's own `VERSION`, so a tag that does not match the tagged commit's
 `VERSION` is never signed. Investigate a checksum failure or installer diff
