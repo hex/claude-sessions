@@ -605,7 +605,7 @@ remove_session() {
 # Called directly. Twin of unreadable_lock_refusal in tui/src/session.rs.
 _refuse_unreadable_lock() {  # name
     ! _session_lock_unreadable "$SESSIONS_ROOT/$1/.cs" \
-        || error "cs -rm: cs cannot read $SESSIONS_ROOT/$1/.cs/session.lock, so it cannot tell whether session $1 is live; nothing was removed. Close $1 or, if it is closed, delete that file, then remove $1"
+        || error "cs -rm: cs cannot read $SESSIONS_ROOT/$1/.cs/session.lock, so it cannot tell whether session $1 is live; nothing was removed. Make that file readable, or delete it if $1 is closed, then remove $1"
 }
 
 # The first session whose folder lies inside session <name>'s
@@ -632,7 +632,7 @@ _refuse_live_session_inside() {  # name
     inside=$(_live_session_inside "$1")
     case "$inside" in
         '') return 0 ;;
-        'unread '*) error "cs -rm: cs cannot read $SESSIONS_ROOT/${inside#* }/.cs/session.lock, so it cannot tell whether session ${inside#* } is live, and its folder lies inside $1; close ${inside#* } or, if it is closed, delete that file, then remove $1" ;;
+        'unread '*) error "cs -rm: cs cannot read $SESSIONS_ROOT/${inside#* }/.cs/session.lock, so it cannot tell whether session ${inside#* } is live, and its folder lies inside $1; make that file readable, or delete it if ${inside#* } is closed, then remove $1" ;;
     esac
     error "cs -rm: session ${inside#* } is live (pid ${inside%% *}) and its folder lies inside $1; close ${inside#* }, then remove $1"
 }

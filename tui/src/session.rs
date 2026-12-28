@@ -2225,7 +2225,7 @@ fn live_inside_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<
         }
         if lock_unreadable(&meta_dir) {
             return Ok(Some(format!(
-                "cs -rm: cs cannot read {}, so it cannot tell whether session {inside} is live, and its folder lies inside {name}; close {inside} or, if it is closed, delete that file, then remove {name}",
+                "cs -rm: cs cannot read {}, so it cannot tell whether session {inside} is live, and its folder lies inside {name}; make that file readable, or delete it if {inside} is closed, then remove {name}",
                 meta_dir.join("session.lock").display()
             )));
         }
@@ -2823,11 +2823,15 @@ pub fn read_lock_pid(meta_dir: &Path) -> Option<u32> {
 }
 
 /// Whether this user cannot read the session lock in `meta_dir`, or cannot look
-/// into `meta_dir` to see whether there is one. [`read_lock_pid`] gives no pid
-/// for such a session, though it may be live. Twin of
-/// `_session_lock_unreadable` in lib/15-lock.sh.
+/// into `meta_dir` to see whether there is one. A link that leads to nothing
+/// is such a lock. [`read_lock_pid`] gives no pid for the session, though it
+/// may be live. Twin of `_session_lock_unreadable` in lib/15-lock.sh.
 fn lock_unreadable(meta_dir: &Path) -> bool {
-    fs::File::open(meta_dir.join("session.lock")).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+    let lock = meta_dir.join("session.lock");
+    match fs::File::open(&lock) {
+        Ok(_) => false,
+        Err(e) => e.kind() == std::io::ErrorKind::PermissionDenied || lock.symlink_metadata().is_ok(),
+    }
 }
 
 /// Why `cs -rm` refuses to remove session `name` at `path`, whatever it is
@@ -2837,7 +2841,7 @@ pub fn unreadable_lock_refusal(name: &str, path: &Path) -> Option<String> {
     let meta_dir = path.join(".cs");
     lock_unreadable(&meta_dir).then(|| {
         format!(
-            "cs -rm: cs cannot read {}, so it cannot tell whether session {name} is live; nothing was removed. Close {name} or, if it is closed, delete that file, then remove {name}",
+            "cs -rm: cs cannot read {}, so it cannot tell whether session {name} is live; nothing was removed. Make that file readable, or delete it if {name} is closed, then remove {name}",
             meta_dir.join("session.lock").display()
         )
     })
@@ -4404,22 +4408,30 @@ mod tests {
         assert!(game.join(".cs/session.lock").exists(), "the live session's folder stays");
         assert_eq!(remove("alias"), Ok(()), "a link goes alone");
         let lock = root.join("game/.cs/session.lock");
+        let kept = |what: &str| {
+            assert_eq!(
+                remove("project"),
+                Err(format!(
+                    "cs -rm: cs cannot read {}, so it cannot tell whether session game is live, and its folder lies inside project; make that file readable, or delete it if game is closed, then remove project",
+                    lock.display()
+                )),
+                "{what}"
+            );
+            assert_eq!(
+                remove("game"),
+                Err(format!(
+                    "cs -rm: cs cannot read {}, so it cannot tell whether session game is live; nothing was removed. Make that file readable, or delete it if game is closed, then remove game",
+                    lock.display()
+                )),
+                "{what}"
+            );
+        };
         fs::set_permissions(&lock, std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
-        assert_eq!(
-            remove("project"),
-            Err(format!(
-                "cs -rm: cs cannot read {}, so it cannot tell whether session game is live, and its folder lies inside project; close game or, if it is closed, delete that file, then remove project",
-                lock.display()
-            ))
-        );
-        assert_eq!(
-            remove("game"),
-            Err(format!(
-                "cs -rm: cs cannot read {}, so it cannot tell whether session game is live; nothing was removed. Close game or, if it is closed, delete that file, then remove game",
-                lock.display()
-            ))
-        );
-        fs::remove_file(game.join(".cs/session.lock")).unwrap();
+        kept("a lock this user cannot read");
+        fs::remove_file(&lock).unwrap();
+        std::os::unix::fs::symlink(root.join("nowhere"), &lock).unwrap();
+        kept("a lock that is a link to nothing");
+        fs::remove_file(&lock).unwrap();
         let mut server = fake_server_process("game");
         fs::write(game.join(".cs/local/remote.pid"), format!("{}\n", server.id())).unwrap();
         let served = remove("project");
