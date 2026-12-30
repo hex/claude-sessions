@@ -688,7 +688,7 @@ main() {
     # open with a flag of an open in this terminal, and a launch in a window
     # cs opened itself (CS_UNATTENDED, read before the launch drops it),
     # open as with --no-panes, so no flag and no spawn's seed is dropped.
-    if [ -z "$panes_flag" ] && [ -n "$remote_flag$force_flag$resume_flag$merge_feature${CS_UNATTENDED:-}" ]; then
+    if [ -z "$panes_flag" ] && [ -n "$remote_flag$force_flag$resume_flag$merge_feature$codex_flag${CS_UNATTENDED:-}" ]; then
         panes_flag=off
     fi
     # Set only on the command _group_open_window gives a group's first pane,
@@ -705,6 +705,11 @@ main() {
     if [ -L "$session_dir" ] && [ ! -e "$session_dir" ]; then
         error "Session '$session_name' links to $(readlink "$session_dir"), which does not exist. Restore the project there, or remove the link: rm $(_sq "$session_dir")"
     fi
+    # A cs run from Codex's shell inherits CS_AGENT=codex, by which
+    # codex-hook.sh and cs -doctor know a Codex conversation. Only _run_codex
+    # sets it, for the codex it starts: not for the pre-open command, nor for a
+    # claude.
+    unset CS_AGENT
     # Before the update offer below, the launch folder of the shell function and
     # a group's window, none of which a refused open gets.
     [ -z "$codex_flag" ] \
@@ -817,7 +822,7 @@ main() {
             trap 'create_signal=130' INT
             trap 'create_signal=143' TERM
             trap 'create_signal=129' HUP
-            session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task") || create_status=$?
+            session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task" "$codex_flag") || create_status=$?
             eval "${kept_int:-trap - INT}"
             eval "${kept_term:-trap - TERM}"
             eval "${kept_hup:-trap - HUP}"
@@ -869,7 +874,7 @@ main() {
         [ -z "$remote_flag$codex_flag" ] && [ -f "$SESSIONS_ROOT/.spawn/$session_name.seed" ] \
             || _confirm_new_session "$session_name" "$no_create_question"
         is_new="true"
-        create_session_structure "$session_dir"
+        create_session_structure "$session_dir" "$codex_flag"
         # cs created this directory, so its mode is cs's to set. The adopt path
         # deliberately does not do this: there the root is the user's own
         # project, and only the .cs tree inside it belongs to cs.
@@ -905,12 +910,6 @@ main() {
         # Before migrate binds the conversation, so it binds one in the vault.
         _move_plain_conversations_at_open "$session_name" "$session_dir"
         migrate_session "$session_dir"
-    fi
-    # Creating a session records an id for claude's first launch. codex runs
-    # instead, so the id would name a conversation that never was, and the
-    # next open in claude would ask to continue it.
-    if [ -n "$codex_flag" ] && [ "$is_new" = true ]; then
-        _unset_local_state "$session_dir/.cs/local/state" claude_session_id
     fi
 
     if [ -n "$merge_feature" ]; then

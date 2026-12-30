@@ -492,10 +492,6 @@ launch_claude_code() {
     # started the server. Only _group_launch_args names a group's launch, so
     # scripts can read the name as "this claude's shell is sandboxed".
     unset CS_GROUP_LAUNCH
-    # A cs run from Codex's shell inherits CS_AGENT=codex, by which
-    # codex-hook.sh and cs -doctor know a Codex conversation. Only _run_codex
-    # sets it.
-    unset CS_AGENT
 
     # claude remote-control builds no claude command line, so a group's
     # members (_group_attach_args) would not be attached.
@@ -740,8 +736,9 @@ launch_claude_code() {
     if [ -n "$codex" ]; then
         [ ! -f "$SESSIONS_ROOT/.spawn/$session_name.seed" ] \
             || warn "A spawn seed is staged for $session_name; it stays staged for the next cs $session_name, since its tasks are for Claude Code."
-        # Again under the lock: a run or a fenced take can have begun while the
-        # update question or the pre-open command held up the open.
+        # Again under the lock: a run or a fenced take can have begun, or a
+        # group been made, while the update question or the pre-open command
+        # held up the open.
         _codex_refuse "$session_name" "$session_dir" "" "" ""
         _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended"
         _run_codex "$session_name" "$session_dir" "$resume_flag"

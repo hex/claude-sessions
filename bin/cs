@@ -7101,8 +7101,8 @@ _require_worktree_base() {  # base_dir base_name
     fi
 }
 
-create_worktree_session() {
-    local base_dir="$1" base_name="$2" task="$3"
+create_worktree_session() {  # base_dir, base_name, task, [codex]
+    local base_dir="$1" base_name="$2" task="$3" codex="${4:-}"
     local wt_dir="$SESSIONS_ROOT/$base_name@$task"
     local branch="cs/$task"
 
@@ -7302,7 +7302,8 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     # state writes below make only the last level.
     mkdir -p "$wt_dir/.cs/local" || error "could not create $wt_dir/.cs/local"
     local state="$wt_dir/.cs/local/state"
-    _set_local_state "$state" claude_session_id "$(_alloc_uuid)"
+    # As in create_session_structure: none for a feature that opens in Codex.
+    [ -n "$codex" ] || _set_local_state "$state" claude_session_id "$(_alloc_uuid)"
     _set_local_state "$state" claude_session_color "$(_alloc_random_color)"
     _set_local_state "$state" task_branch "$branch"
     _set_local_state "$state" cs_mode "$mode"
@@ -12424,8 +12425,11 @@ aliases: $aliases
 EOF
 }
 
-create_session_structure() {
-    local session_dir="$1"
+# The id recorded here is the one claude's first launch gets. A session that
+# opens in Codex gets none: it would name a conversation that never was, and
+# the next open in claude would ask to continue it.
+create_session_structure() {  # session_dir, [codex]
+    local session_dir="$1" codex="${2:-}"
     local claude_session_id claude_session_color
     claude_session_id=$(_alloc_uuid)
     claude_session_color=$(_alloc_random_color)
@@ -12434,7 +12438,7 @@ create_session_structure() {
     _harden_session_meta "$session_dir"
 
     # Machine-local values go to .cs/local/state, never the git-synced README.
-    _set_local_state "$session_dir/.cs/local/state" claude_session_id "$claude_session_id"
+    [ -n "$codex" ] || _set_local_state "$session_dir/.cs/local/state" claude_session_id "$claude_session_id"
     _set_local_state "$session_dir/.cs/local/state" claude_session_color "$claude_session_color"
 
     # Create README.md with YAML frontmatter for structured queries. A brand
@@ -33233,10 +33237,6 @@ launch_claude_code() {
     # started the server. Only _group_launch_args names a group's launch, so
     # scripts can read the name as "this claude's shell is sandboxed".
     unset CS_GROUP_LAUNCH
-    # A cs run from Codex's shell inherits CS_AGENT=codex, by which
-    # codex-hook.sh and cs -doctor know a Codex conversation. Only _run_codex
-    # sets it.
-    unset CS_AGENT
 
     # claude remote-control builds no claude command line, so a group's
     # members (_group_attach_args) would not be attached.
@@ -33481,8 +33481,9 @@ launch_claude_code() {
     if [ -n "$codex" ]; then
         [ ! -f "$SESSIONS_ROOT/.spawn/$session_name.seed" ] \
             || warn "A spawn seed is staged for $session_name; it stays staged for the next cs $session_name, since its tasks are for Claude Code."
-        # Again under the lock: a run or a fenced take can have begun while the
-        # update question or the pre-open command held up the open.
+        # Again under the lock: a run or a fenced take can have begun, or a
+        # group been made, while the update question or the pre-open command
+        # held up the open.
         _codex_refuse "$session_name" "$session_dir" "" "" ""
         _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended"
         _run_codex "$session_name" "$session_dir" "$resume_flag"
@@ -34898,11 +34899,14 @@ _codex_handoff_waits() {  # meta_dir
 # keys of the ask before a Claude conversation, and <resume> answers y. For an
 # id it has no conversation for, codex resume ends with status 1 at once, and
 # a fresh one starts. Status and time are all cs goes by: codex draws on the
-# whole terminal, so its output is never captured.
+# whole terminal, so its output is never captured, and the line cs prints
+# names no reason.
 # After a clean end the conversation's autosave snapshot goes, as Claude's
 # SessionEnd hook drops its own. The id is read again then, since /new
 # changes it. After a fresh start it can still be the one from before: nobody
-# sent a prompt, and the snapshot is the earlier conversation's.
+# sent a prompt, and the snapshot is the earlier conversation's. Once a --force
+# open has put its own pid in the session lock, the id can be that of its live
+# conversation, and no snapshot goes.
 _run_codex() {  # session_name, session_dir, [resume]
     local name="$1" dir="$2" state="$2/.cs/local/state" var value recorded resume_id response ended rc=0
     # It says itself why it cannot write the profile.
@@ -34921,10 +34925,13 @@ _run_codex() {  # session_name, session_dir, [resume]
     # name. CS_LEAD_PID is one: without it the hooks take a claude -p from that
     # shell for one a person started here, and give it a pending rotation.
     # CS_SESSIONS_ROOT is another, where one is set: a cs typed there would look
-    # for its sessions under the default root.
+    # for its sessions under the default root. So are the ones that choose where
+    # secrets are kept and who the actor is. CS_SECRETS_PASSWORD is left out,
+    # since the command line of a process is no secret.
     # Codex reads the value as TOML, whose strings take JSON's escapes.
     local args=(--profile cs)
-    for var in CS_AGENT CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR CS_SECRETS_SESSION CS_LEAD_PID CS_SESSIONS_ROOT; do
+    for var in CS_AGENT CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR CS_SECRETS_SESSION \
+        CS_LEAD_PID CS_SESSIONS_ROOT CS_SECRETS_BACKEND CS_PLATFORM_OVERRIDE CS_ACTOR; do
         [ -n "${!var:-}" ] || continue
         value=$(jq -nr --arg value "${!var}" '$value | @json') || error "jq could not encode $var for codex"
         args+=(-c "shell_environment_policy.set.$var=$value")
@@ -34955,7 +34962,7 @@ _run_codex() {  # session_name, session_dir, [resume]
         # With .cs gone the session was removed under codex (cs -rm --force),
         # and there is nothing to start afresh in.
         if [ "$rc" = 1 ] && [ "$SECONDS" -lt 3 ] && [ -d "$dir/.cs" ]; then
-            printf "${DIM}Codex has no conversation %s. Starting fresh...${NC}\n" "$resume_id"
+            printf "${DIM}Codex could not resume conversation %s. Starting fresh...${NC}\n" "$resume_id"
             resume_id="" rc=0
         fi
     fi
@@ -34963,6 +34970,7 @@ _run_codex() {  # session_name, session_dir, [resume]
         codex "${args[@]}" || rc=$?
     fi
     [ "$rc" = 0 ] || exit "$rc"
+    [ "$(cat "$dir/.cs/session.lock" 2>/dev/null)" = "$$" ] || exit 0
     ended=$(_read_local_state "$state" codex_session_id)
     if _is_uuid "$ended" && { [ -n "$resume_id" ] || [ "$ended" != "$recorded" ]; }; then
         git -C "$dir" update-ref -d "refs/worktree/cs/session/$ended" 2>/dev/null || true
@@ -36959,7 +36967,7 @@ main() {
     # open with a flag of an open in this terminal, and a launch in a window
     # cs opened itself (CS_UNATTENDED, read before the launch drops it),
     # open as with --no-panes, so no flag and no spawn's seed is dropped.
-    if [ -z "$panes_flag" ] && [ -n "$remote_flag$force_flag$resume_flag$merge_feature${CS_UNATTENDED:-}" ]; then
+    if [ -z "$panes_flag" ] && [ -n "$remote_flag$force_flag$resume_flag$merge_feature$codex_flag${CS_UNATTENDED:-}" ]; then
         panes_flag=off
     fi
     # Set only on the command _group_open_window gives a group's first pane,
@@ -36976,6 +36984,11 @@ main() {
     if [ -L "$session_dir" ] && [ ! -e "$session_dir" ]; then
         error "Session '$session_name' links to $(readlink "$session_dir"), which does not exist. Restore the project there, or remove the link: rm $(_sq "$session_dir")"
     fi
+    # A cs run from Codex's shell inherits CS_AGENT=codex, by which
+    # codex-hook.sh and cs -doctor know a Codex conversation. Only _run_codex
+    # sets it, for the codex it starts: not for the pre-open command, nor for a
+    # claude.
+    unset CS_AGENT
     # Before the update offer below, the launch folder of the shell function and
     # a group's window, none of which a refused open gets.
     [ -z "$codex_flag" ] \
@@ -37088,7 +37101,7 @@ main() {
             trap 'create_signal=130' INT
             trap 'create_signal=143' TERM
             trap 'create_signal=129' HUP
-            session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task") || create_status=$?
+            session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task" "$codex_flag") || create_status=$?
             eval "${kept_int:-trap - INT}"
             eval "${kept_term:-trap - TERM}"
             eval "${kept_hup:-trap - HUP}"
@@ -37140,7 +37153,7 @@ main() {
         [ -z "$remote_flag$codex_flag" ] && [ -f "$SESSIONS_ROOT/.spawn/$session_name.seed" ] \
             || _confirm_new_session "$session_name" "$no_create_question"
         is_new="true"
-        create_session_structure "$session_dir"
+        create_session_structure "$session_dir" "$codex_flag"
         # cs created this directory, so its mode is cs's to set. The adopt path
         # deliberately does not do this: there the root is the user's own
         # project, and only the .cs tree inside it belongs to cs.
@@ -37176,12 +37189,6 @@ main() {
         # Before migrate binds the conversation, so it binds one in the vault.
         _move_plain_conversations_at_open "$session_name" "$session_dir"
         migrate_session "$session_dir"
-    fi
-    # Creating a session records an id for claude's first launch. codex runs
-    # instead, so the id would name a conversation that never was, and the
-    # next open in claude would ask to continue it.
-    if [ -n "$codex_flag" ] && [ "$is_new" = true ]; then
-        _unset_local_state "$session_dir/.cs/local/state" claude_session_id
     fi
 
     if [ -n "$merge_feature" ]; then

@@ -48,11 +48,14 @@ _codex_handoff_waits() {  # meta_dir
 # keys of the ask before a Claude conversation, and <resume> answers y. For an
 # id it has no conversation for, codex resume ends with status 1 at once, and
 # a fresh one starts. Status and time are all cs goes by: codex draws on the
-# whole terminal, so its output is never captured.
+# whole terminal, so its output is never captured, and the line cs prints
+# names no reason.
 # After a clean end the conversation's autosave snapshot goes, as Claude's
 # SessionEnd hook drops its own. The id is read again then, since /new
 # changes it. After a fresh start it can still be the one from before: nobody
-# sent a prompt, and the snapshot is the earlier conversation's.
+# sent a prompt, and the snapshot is the earlier conversation's. Once a --force
+# open has put its own pid in the session lock, the id can be that of its live
+# conversation, and no snapshot goes.
 _run_codex() {  # session_name, session_dir, [resume]
     local name="$1" dir="$2" state="$2/.cs/local/state" var value recorded resume_id response ended rc=0
     # It says itself why it cannot write the profile.
@@ -71,10 +74,13 @@ _run_codex() {  # session_name, session_dir, [resume]
     # name. CS_LEAD_PID is one: without it the hooks take a claude -p from that
     # shell for one a person started here, and give it a pending rotation.
     # CS_SESSIONS_ROOT is another, where one is set: a cs typed there would look
-    # for its sessions under the default root.
+    # for its sessions under the default root. So are the ones that choose where
+    # secrets are kept and who the actor is. CS_SECRETS_PASSWORD is left out,
+    # since the command line of a process is no secret.
     # Codex reads the value as TOML, whose strings take JSON's escapes.
     local args=(--profile cs)
-    for var in CS_AGENT CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR CS_SECRETS_SESSION CS_LEAD_PID CS_SESSIONS_ROOT; do
+    for var in CS_AGENT CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR CS_SECRETS_SESSION \
+        CS_LEAD_PID CS_SESSIONS_ROOT CS_SECRETS_BACKEND CS_PLATFORM_OVERRIDE CS_ACTOR; do
         [ -n "${!var:-}" ] || continue
         value=$(jq -nr --arg value "${!var}" '$value | @json') || error "jq could not encode $var for codex"
         args+=(-c "shell_environment_policy.set.$var=$value")
@@ -105,7 +111,7 @@ _run_codex() {  # session_name, session_dir, [resume]
         # With .cs gone the session was removed under codex (cs -rm --force),
         # and there is nothing to start afresh in.
         if [ "$rc" = 1 ] && [ "$SECONDS" -lt 3 ] && [ -d "$dir/.cs" ]; then
-            printf "${DIM}Codex has no conversation %s. Starting fresh...${NC}\n" "$resume_id"
+            printf "${DIM}Codex could not resume conversation %s. Starting fresh...${NC}\n" "$resume_id"
             resume_id="" rc=0
         fi
     fi
@@ -113,6 +119,7 @@ _run_codex() {  # session_name, session_dir, [resume]
         codex "${args[@]}" || rc=$?
     fi
     [ "$rc" = 0 ] || exit "$rc"
+    [ "$(cat "$dir/.cs/session.lock" 2>/dev/null)" = "$$" ] || exit 0
     ended=$(_read_local_state "$state" codex_session_id)
     if _is_uuid "$ended" && { [ -n "$resume_id" ] || [ "$ended" != "$recorded" ]; }; then
         git -C "$dir" update-ref -d "refs/worktree/cs/session/$ended" 2>/dev/null || true

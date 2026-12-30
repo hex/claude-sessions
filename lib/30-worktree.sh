@@ -1141,8 +1141,8 @@ _require_worktree_base() {  # base_dir base_name
     fi
 }
 
-create_worktree_session() {
-    local base_dir="$1" base_name="$2" task="$3"
+create_worktree_session() {  # base_dir, base_name, task, [codex]
+    local base_dir="$1" base_name="$2" task="$3" codex="${4:-}"
     local wt_dir="$SESSIONS_ROOT/$base_name@$task"
     local branch="cs/$task"
 
@@ -1342,7 +1342,8 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     # state writes below make only the last level.
     mkdir -p "$wt_dir/.cs/local" || error "could not create $wt_dir/.cs/local"
     local state="$wt_dir/.cs/local/state"
-    _set_local_state "$state" claude_session_id "$(_alloc_uuid)"
+    # As in create_session_structure: none for a feature that opens in Codex.
+    [ -n "$codex" ] || _set_local_state "$state" claude_session_id "$(_alloc_uuid)"
     _set_local_state "$state" claude_session_color "$(_alloc_random_color)"
     _set_local_state "$state" task_branch "$branch"
     _set_local_state "$state" cs_mode "$mode"

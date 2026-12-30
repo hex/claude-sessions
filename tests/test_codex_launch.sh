@@ -7,6 +7,7 @@ source "$SCRIPT_DIR/test_lib.sh"
 
 UUID_A="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 UUID_B="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+UUID_C="cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 
 # A machine with a fake codex first on PATH, its config dir, no claude and a
 # tmux that only records its calls. The fake keeps each run in a folder of
@@ -140,6 +141,37 @@ test_codex_opens_a_feature_it_creates() {
     assert_eq "" "$(_state "$dir" claude_session_id)" "no Claude conversation is recorded" || return 1
 }
 
+# An interrupt during the create ends cs once the feature is there, and leaves
+# it: no Claude conversation is recorded in that one either.
+test_codex_records_no_conversation_in_an_interrupted_create() {
+    _codex_machine
+    local base dir="$CS_SESSIONS_ROOT/base@cut"
+    base=$(create_test_session_with_git base)
+    printf '#!/bin/sh\nkill -INT "$(cat "%s")"\n' "$TEST_TMPDIR/cs.pid" > "$base/.git/hooks/post-checkout"
+    chmod +x "$base/.git/hooks/post-checkout"
+    RC=0
+    OUT=$(sh -c 'echo $$ > "$1"; shift; exec "$@"' - "$TEST_TMPDIR/cs.pid" "$CS_BIN" base@cut --codex 2>&1 < /dev/null) || RC=$?
+    assert_eq 130 "$RC" "cs ends as interrupted" || { printf '%s\n' "$OUT"; return 1; }
+    assert_not_exists "$FAKE_CODEX/1" "codex must not start" || return 1
+    assert_eq base "$(_state "$dir" cs_base)" "the feature stays" || return 1
+    assert_eq "" "$(_state "$dir" claude_session_id)" "no Claude conversation is recorded" || return 1
+}
+
+# Where secrets are kept and who the actor is can come from the shell cs was
+# started in. Codex's shell commands go by the same, and a password stays off
+# the command line.
+test_codex_gets_the_overrides_for_secrets_and_actor() {
+    _codex_machine
+    local dir
+    dir=$(create_test_session_with_git overrides)
+    CS_SECRETS_BACKEND=encrypted CS_PLATFORM_OVERRIDE=linux CS_ACTOR=jane.roe@example.com \
+        CS_SECRETS_PASSWORD=never-an-argument _cs overrides --codex < /dev/null
+    assert_eq "$(_options overrides "$dir")
+$(_set_option CS_SECRETS_BACKEND encrypted)
+$(_set_option CS_PLATFORM_OVERRIDE linux)
+$(_set_option CS_ACTOR jane.roe@example.com)" "$(_run_file 1 args)" "codex's arguments" || { printf '%s\n' "$OUT"; return 1; }
+}
+
 # Codex's hook records the conversation from the variables cs gives codex, and
 # the next open resumes that one: the seam between the two parts.
 test_codex_resumes_the_conversation_its_hook_recorded() {
@@ -198,22 +230,29 @@ test_codex_ignores_an_id_that_is_no_uuid() {
 }
 
 # codex resume ends with 1 at once for an id it has no conversation for. Any
-# other status is the conversation's own end.
+# other status, and a 1 that took longer, is the conversation's own end.
 test_codex_starts_fresh_when_it_does_not_know_the_id() {
     _codex_machine
     local dir
     dir=$(create_test_session_with_git gone)
     echo "codex_session_id: $UUID_A" > "$dir/.cs/local/state"
-    echo '[ "$1" != resume ] || exit "$(cat "$FAKE_CODEX/status")"' > "$FAKE_CODEX/then"
+    echo '[ "$1" != resume ] || { sleep "$(cat "$FAKE_CODEX/wait")"; exit "$(cat "$FAKE_CODEX/status")"; }' > "$FAKE_CODEX/then"
+    echo 0 > "$FAKE_CODEX/wait"
     echo 2 > "$FAKE_CODEX/status"
     _cs gone --codex --resume < /dev/null
     assert_eq "2:" "$RC:$(_run_file 2 args)" "status 2 is cs's own, and nothing starts after it" || return 1
     rm -rf "$FAKE_CODEX/1"
+    echo 3 > "$FAKE_CODEX/wait"
+    echo 1 > "$FAKE_CODEX/status"
+    _cs gone --codex --resume < /dev/null
+    assert_eq "1:" "$RC:$(_run_file 2 args)" "status 1 after three seconds is cs's own too" || return 1
+    rm -rf "$FAKE_CODEX/1"
+    echo 0 > "$FAKE_CODEX/wait"
     echo 1 > "$FAKE_CODEX/status"
     _cs gone --codex --resume < /dev/null
     assert_eq "resume" "$(_run_file 1 args | head -1)" "the resume was tried" || return 1
     assert_eq "0:$(_options gone "$dir")" "$RC:$(_run_file 2 args)" "a fresh start after status 1" || { printf '%s\n' "$OUT"; return 1; }
-    assert_eq "Codex has no conversation $UUID_A. Starting fresh..." "$(grep "$UUID_A" <<< "$OUT")" "one line names the id" || return 1
+    assert_eq "Codex could not resume conversation $UUID_A. Starting fresh..." "$(grep "$UUID_A" <<< "$OUT")" "one line names the id" || return 1
 }
 
 # cs -rm --force can remove the session under a running codex: cs then ends
@@ -235,18 +274,23 @@ test_codex_leaves_when_its_session_was_removed() {
 # conversations, a (recorded before the open) and b, come to.
 test_codex_drops_the_snapshot_of_the_conversation_that_ended_well() {
     _codex_machine
-    local dir row what key id status want got
+    local dir row what key id status want taker got
     dir=$(create_test_session_with_git shadow)
-    echo '[ -z "$NEW_ID" ] || printf "codex_session_id: %s\n" "$NEW_ID" > .cs/local/state; exit "$STATUS"' > "$FAKE_CODEX/then"
+    cat > "$FAKE_CODEX/then" <<'THEN'
+[ -z "$NEW_ID" ] || printf 'codex_session_id: %s\n' "$NEW_ID" > .cs/local/state
+[ -z "$TAKER" ] || echo "$TAKER" > .cs/session.lock
+exit "$STATUS"
+THEN
     for row in "a resumed conversation|y||0|b" "a resumed one that failed|y||2|a b" \
         "a resumed one left with /new|y|$UUID_B|0|a" "a fresh one|n|$UUID_B|0|a" \
-        "a fresh one that failed|n|$UUID_B|1|a b" "a fresh one nobody typed in|n||0|a b"; do
-        IFS='|' read -r what key id status want <<< "$row"
+        "a fresh one that failed|n|$UUID_B|1|a b" "a fresh one nobody typed in|n||0|a b" \
+        "one that a --force open took the session from|y|$UUID_B|0|a b|$$"; do
+        IFS='|' read -r what key id status want taker <<< "$row"
         echo "codex_session_id: $UUID_A" > "$dir/.cs/local/state"
         git -C "$dir" update-ref "refs/worktree/cs/session/$UUID_A" HEAD || return 1
         git -C "$dir" update-ref "refs/worktree/cs/session/$UUID_B" HEAD || return 1
         printf '%s' "$key" > "$TEST_TMPDIR/keys"
-        NEW_ID="$id" STATUS="$status" _cs shadow --codex < "$TEST_TMPDIR/keys"
+        NEW_ID="$id" STATUS="$status" TAKER="$taker" _cs shadow --codex < "$TEST_TMPDIR/keys"
         got=$(git -C "$dir" for-each-ref --format='%(refname)' refs/worktree/cs/session/ \
             | sed 's|.*/\(.\).*|\1|' | tr '\n' ' ')
         assert_eq "$status:$want" "$RC:${got% }" "status and refs after $what" || { printf '%s\n' "$OUT"; return 1; }
@@ -294,7 +338,7 @@ test_codex_leaves_a_pending_rotation_to_claude() {
 # takes neither the recorded conversation, nor the rotation, nor the lock.
 test_a_claude_started_by_codex_is_a_guest() {
     _codex_machine
-    local shell dir="$CS_SESSIONS_ROOT/guest"
+    local shell guest dir="$CS_SESSIONS_ROOT/guest"
     cat > "$FAKE_CODEX/then" <<'THEN'
 shell=(env)
 if [ "$SHELL_KEEPS" = core ]; then
@@ -310,14 +354,20 @@ if [ "$SHELL_KEEPS" = core ]; then
 fi
 payload() { jq -nc --arg id "$GUEST" --arg cwd "$PWD" --arg event "$1" '{session_id: $id, cwd: $cwd, hook_event_name: $event, source: "startup", reason: "other"}'; }
 payload SessionStart | "${shell[@]}" CLAUDE_PID=$$ "$HOOKS/session-start.sh" > "$run/start"
+echo "start $?" > "$run/statuses"
 payload SessionEnd | "${shell[@]}" CLAUDE_PID=$$ "$HOOKS/session-end.sh" > "$run/end"
+echo "end $?" >> "$run/statuses"
 cat .cs/session.lock > "$run/lock-after"
 THEN
     _session_mid_rotation guest
     for shell in all core; do
+        guest="$UUID_B"
+        [ "$shell" = all ] || guest="$UUID_C"
         rm -rf "$FAKE_CODEX/1"
-        SHELL_KEEPS="$shell" GUEST="$UUID_B" HOOKS="$SCRIPT_DIR/../hooks" _cs guest --codex < /dev/null
-        assert_output_contains "$(cat "$dir/.cs/local/session.log")" "Session started (source: startup, ID: $UUID_B)" \
+        SHELL_KEEPS="$shell" GUEST="$guest" HOOKS="$SCRIPT_DIR/../hooks" _cs guest --codex < /dev/null
+        assert_eq "start 0
+end 0" "$(_run_file 1 statuses)" "the guest's hooks ended well ($shell)" || return 1
+        assert_output_contains "$(cat "$dir/.cs/local/session.log")" "Session started (source: startup, ID: $guest)" \
             "the guest's hook ran in the session ($shell)" || return 1
         _claude_side_unchanged guest || { echo "    with SHELL_KEEPS=$shell"; return 1; }
         assert_eq "$(cut -d' ' -f1 "$FAKE_CODEX/1/lock")" "$(_run_file 1 lock-after)" "cs still holds the lock ($shell)" || return 1
@@ -422,9 +472,9 @@ test_the_shell_follows_a_codex_open() {
 
 # The update question and the pre-open command can take a while, and what cs
 # refuses can begin meanwhile. cs looks again once it holds the lock.
-test_codex_refuses_a_run_that_began_during_the_open() {
+test_codex_refuses_what_began_during_the_open() {
     _codex_machine
-    local dir
+    local dir group
     dir=$(create_test_session_with_git late)
     printf '#!/bin/sh\nmkdir -p ../.unattended/late\necho running > ../.unattended/late/state\n' > "$dir/.cs/local/pre-open"
     chmod +x "$dir/.cs/local/pre-open"
@@ -433,6 +483,15 @@ test_codex_refuses_a_run_that_began_during_the_open() {
         "$RC: $(tail -1 <<< "$OUT")" "a run the pre-open command started" || return 1
     assert_not_exists "$FAKE_CODEX/1" "codex must not start" || return 1
     assert_not_exists "$dir/.cs/session.lock" "the refused open leaves no lock" || return 1
+    # The update check asks curl before cs looks for a group's window to open.
+    group=$(create_test_session_with_git gathered)
+    printf '#!/bin/sh\nmkdir -p "%s"\necho late > "%s/members"\nexit 22\n' \
+        "$group/.cs/local/group" "$group/.cs/local/group" > "$TEST_TMPDIR/bin/curl"
+    chmod +x "$TEST_TMPDIR/bin/curl"
+    CS_NO_UPDATE_CHECK="" CS_GROUP_PANES=all _cs gathered --codex < /dev/null
+    assert_eq "1: Error: gathered is a group: its lead works with the members through Claude Code. Open it with: cs gathered" \
+        "$RC: $(tail -1 <<< "$OUT")" "a group made during the update check" || return 1
+    assert_not_exists "$FAKE_CODEX/1" "codex must not start for a group" || return 1
 }
 
 # A spawn's seed names tasks for a claude: a --codex open leaves it for the
@@ -483,19 +542,26 @@ test_a_live_session_keeps_the_codex_flag() {
 }
 
 # codex-hook.sh knows a Codex conversation by CS_AGENT=codex, and a cs run from
-# Codex's shell inherits it. The claude it opens must not.
+# Codex's shell inherits it. The claude it opens, and the session's pre-open
+# command before it, must not.
 test_a_plain_open_drops_the_codex_mark() {
     _codex_machine
-    create_test_session_with_git plain > /dev/null
+    local dir
+    dir=$(create_test_session_with_git plain)
+    printf '#!/bin/sh\necho "${CS_AGENT-unset}" > "%s"\n' "$TEST_TMPDIR/pre-open-agent" > "$dir/.cs/local/pre-open"
+    chmod +x "$dir/.cs/local/pre-open"
     printf '#!/bin/sh\necho "${CS_AGENT-unset}" > "%s"\n' "$TEST_TMPDIR/agent" > "$TEST_TMPDIR/bin/claude"
     chmod +x "$TEST_TMPDIR/bin/claude"
     CLAUDE_CODE_BIN="$TEST_TMPDIR/bin/claude" CS_AGENT=codex _cs plain < /dev/null
     assert_eq unset "$(cat "$TEST_TMPDIR/agent")" "claude's CS_AGENT" || { printf '%s\n' "$OUT"; return 1; }
+    assert_eq unset "$(cat "$TEST_TMPDIR/pre-open-agent")" "the pre-open command's CS_AGENT" || return 1
 }
 
 run_test test_codex_gets_the_session_as_toml_values
 run_test test_codex_opens_a_session_it_creates
 run_test test_codex_opens_a_feature_it_creates
+run_test test_codex_records_no_conversation_in_an_interrupted_create
+run_test test_codex_gets_the_overrides_for_secrets_and_actor
 run_test test_codex_resumes_the_conversation_its_hook_recorded
 run_test test_codex_asks_before_it_resumes
 run_test test_codex_ignores_an_id_that_is_no_uuid
@@ -506,7 +572,7 @@ run_test test_codex_leaves_a_pending_rotation_to_claude
 run_test test_a_claude_started_by_codex_is_a_guest
 run_test test_codex_refuses_what_only_claude_can_open
 run_test test_the_shell_follows_a_codex_open
-run_test test_codex_refuses_a_run_that_began_during_the_open
+run_test test_codex_refuses_what_began_during_the_open
 run_test test_codex_leaves_a_staged_seed_to_claude
 run_test test_a_live_session_keeps_the_codex_flag
 run_test test_a_plain_open_drops_the_codex_mark
