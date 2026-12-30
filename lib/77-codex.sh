@@ -7,7 +7,10 @@
 # ends with codex's status.
 # The conversation to resume is codex_session_id in .cs/local/state, which
 # Codex's hook writes at the first prompt. With one, the person is asked, on the
-# keys of the ask before a Claude conversation, and <resume> answers y.
+# keys of the ask before a Claude conversation, and <resume> answers y. For an
+# id it has no conversation for, codex resume ends with status 1 at once, and
+# a fresh one starts. Status and time are all cs goes by: codex draws on the
+# whole terminal, so its output is never captured.
 _run_codex() {  # session_name, session_dir, [resume]
     local name="$1" dir="$2" var value resume_id response rc=0
     # It says itself why it cannot write the profile.
@@ -42,8 +45,14 @@ _run_codex() {  # session_name, session_dir, [resume]
         esac
     fi
     if [ -n "$resume_id" ]; then
+        SECONDS=0
         codex resume "${args[@]}" "$resume_id" || rc=$?
-    else
+        if [ "$rc" = 1 ] && [ "$SECONDS" -lt 3 ]; then
+            printf "${DIM}Codex has no conversation %s. Starting fresh...${NC}\n" "$resume_id"
+            resume_id="" rc=0
+        fi
+    fi
+    if [ -z "$resume_id" ]; then
         codex "${args[@]}" || rc=$?
     fi
     exit "$rc"

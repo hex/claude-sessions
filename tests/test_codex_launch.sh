@@ -186,11 +186,31 @@ test_codex_ignores_an_id_that_is_no_uuid() {
     assert_eq "$(_options odd-id "$dir")" "$(_run_file 1 args)" "a fresh start" || return 1
 }
 
+# codex resume ends with 1 at once for an id it has no conversation for. Any
+# other status is the conversation's own end.
+test_codex_starts_fresh_when_it_does_not_know_the_id() {
+    _codex_machine
+    local dir
+    dir=$(create_test_session_with_git gone)
+    echo "codex_session_id: $UUID_A" > "$dir/.cs/local/state"
+    echo '[ "$1" != resume ] || exit "$(cat "$FAKE_CODEX/status")"' > "$FAKE_CODEX/then"
+    echo 2 > "$FAKE_CODEX/status"
+    _cs gone --codex --resume < /dev/null
+    assert_eq "2:" "$RC:$(_run_file 2 args)" "status 2 is cs's own, and nothing starts after it" || return 1
+    rm -rf "$FAKE_CODEX/1"
+    echo 1 > "$FAKE_CODEX/status"
+    _cs gone --codex --resume < /dev/null
+    assert_eq "resume" "$(_run_file 1 args | head -1)" "the resume was tried" || return 1
+    assert_eq "0:$(_options gone "$dir")" "$RC:$(_run_file 2 args)" "a fresh start after status 1" || { printf '%s\n' "$OUT"; return 1; }
+    assert_eq "Codex has no conversation $UUID_A. Starting fresh..." "$(grep "$UUID_A" <<< "$OUT")" "one line names the id" || return 1
+}
+
 run_test test_codex_gets_the_session_as_toml_values
 run_test test_codex_opens_a_session_it_creates
 run_test test_codex_opens_a_feature_it_creates
 run_test test_codex_resumes_the_conversation_its_hook_recorded
 run_test test_codex_asks_before_it_resumes
 run_test test_codex_ignores_an_id_that_is_no_uuid
+run_test test_codex_starts_fresh_when_it_does_not_know_the_id
 
 report_results
