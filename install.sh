@@ -1811,11 +1811,11 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "58a3ec34b6111bbabc8d6a8aa2192c1d7b3c1a6c62695a8b2a9eb42cfa465e71  bin/cs"
+    "297af18ac348e99e2c4be3ea9cac772c6e9dbef9dc7f017f09a399dfbcec9d89  bin/cs"
     "bfc5430e763286af86640f384d3be60a3a9949fc74d5a01b6af89c0dd49c71a2  bin/cs-secrets"
     "84bfb03d8fbb623128b9c0094e59cf155f7c62ff7d91ea0032071bf539a1ec84  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
-    "79aa02c18e23e246b298b37905293f8859d5a3f99dd4dfd077b24a937ceb6c0f  hooks/codex-hook.sh"
+    "2602920485997e06ee0b1390897c3bbc8df6ab7ce76737cd3536cd43bf6acc6b  hooks/codex-hook.sh"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
     "65b1a7bb652928fd109ef898cacfa0076c55007bdd7ffbd3aea619ac80aa2b02  hooks/cs-shared.sh"
     "d36ce0fea3a23b36b45ce388b94353f6c1cb8d37d00414714cac645be98e8733  hooks/cs-config.sh"

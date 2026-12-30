@@ -24,8 +24,18 @@ input=$(cat)
 id=$(jq -er '.session_id | strings | select(test("^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}\\z"))' <<< "$input")
 cwd=$(jq -er '.cwd | strings | select(startswith("/") and (test("[[:cntrl:]]")|not))' <<< "$input")
 
+record_conversation() {
+    local dir
+    case "${CS_LEAD_PID:-}" in ''|0*|*[!0-9]*) return 0 ;; esac
+    command -v cs_local_dir >/dev/null && command -v cs_write_atomic >/dev/null || return 0
+    dir=$(cs_local_dir "$meta") || return 0
+    [ ! -L "$dir/codex-conversation" ] || return 0
+    CS_WRITE_QUIET=1 cs_write_atomic "$dir/codex-conversation" printf '%s %s\n' "$CS_LEAD_PID" "$id" || true
+}
+
 start_session() {
     [ "$cwd" -ef "$session" ] || return 0
+    record_conversation
     local actor slug context warning=""
     if ! CS_WRITE_QUIET=1 cs_local_state_set "$meta/local/state" codex_session_id "$id"; then
         warning="Could not record the conversation ID, so cs cannot resume this conversation with --codex."
@@ -39,6 +49,34 @@ Read .cs/summary.md, .cs/README.md and .cs/memory/narrative.$slug.md. Append fin
 Read CLAUDE.local.md in the session folder for the documentation protocol. Codex does not load it automatically.
 Never write credentials to project files. Use file redirection to feed cs -secrets set <name> on stdin and keep retrieved secrets out of command arguments."
     jq -n --arg text "$context" '{hookSpecificOutput:{hookEventName:"SessionStart", additionalContext:$text[:1999]}}'
+}
+
+end_requests() {  # ending flag, newline-separated request ids
+    local request
+    [ -n "${CS_BIN:-}" ] || return 0
+    while IFS= read -r request; do
+        [ -n "$request" ] || continue
+        "$CS_BIN" -msg --codex-answer "$request" "$1" </dev/null >/dev/null 2>&1 || true
+    done <<< "$2"
+}
+
+user_prompt() {
+    local turn prompt interrupted
+    record_conversation
+    if command -v cs_codex_requests_bind >/dev/null && command -v cs_codex_requests_of >/dev/null &&
+        turn=$(jq -er '.turn_id | strings | select(length>0)' <<< "$input") &&
+        prompt=$(jq -er '.prompt | strings' <<< "$input"); then
+        # A failed write for one request does not invalidate the other ids.
+        interrupted=$(cs_codex_requests_bind "$meta" "$id" "$turn" "$prompt") || true
+        end_requests --interrupted "$interrupted"
+    fi
+    command -v cs_seat_news >/dev/null || return 0
+    cs_seat_news "$meta" codex "$id" || return 0
+    [ -n "$CS_SEAT_NEWS" ] || return 0
+    jq -n --arg text "$CS_SEAT_NEWS" \
+        '{hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:$text}}' || return 0
+    command -v cs_seat_news_told >/dev/null || return 0
+    cs_seat_news_told "$meta" codex "$id" "$CS_SEAT_NEWS_PID" || true
 }
 
 save_patch() {
@@ -79,6 +117,7 @@ end_session() {
 
 case "${1:-}" in
     session-start) start_session ;;
+    user-prompt) user_prompt ;;
     post-tool-use) save_patch ;;
     session-end) end_session ;;
 esac
