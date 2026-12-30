@@ -151,4 +151,18 @@ test_codex_stop_answers_only_its_turn_once() {
 }
 
 run_test test_codex_stop_answers_only_its_turn_once
+
+test_codex_end_closes_only_its_conversation() {
+    _codex_session || return 1
+    export CS_BIN
+    local dir="$session/.cs/local"
+    _request 1-1-1 active || return 1
+    _request 1-1-2 "" || return 1
+    printf '%s\n' '{"thread":"a1b2c3","conversation":"other","turn":"active"}' > "$dir/codex-requests/1-1-3.json"
+    "$hook" session-end < "$fixtures/session-end.json" || return 1
+    assert_eq '["1-1-1","1-1-2"]' "$(jq -cs 'map(select(.body|startswith("Codex closed")) | .in_reply_to)|sort' "$dir"/mail/new/*.json)" "close notices missed or crossed conversations" || return 1
+    assert_file_exists "$dir/codex-requests/1-1-3.json" "closed a different conversation" || return 1
+}
+
+run_test test_codex_end_closes_only_its_conversation
 report_results

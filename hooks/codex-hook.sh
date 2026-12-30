@@ -126,7 +126,11 @@ save_patch() {
 # A conversation that ended well has no crash to recover from. Codex reports each
 # one of its run by its own id, one left with /new included.
 end_session() {
-    git -C "$session" update-ref -d "refs/worktree/cs/session/$id"
+    local requests
+    git -C "$session" update-ref -d "refs/worktree/cs/session/$id" || true
+    command -v cs_codex_requests_of >/dev/null || return 0
+    requests=$(cs_codex_requests_of "$meta" "$id") || return 0
+    end_requests --closed "$requests"
 }
 
 case "${1:-}" in
