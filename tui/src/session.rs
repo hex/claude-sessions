@@ -16,6 +16,7 @@ pub enum Liveness {
     Locked(u32),
     /// Only Codex holds a seat.
     Codex(u32),
+    Shared { claude: u32, codex: u32, server: Option<u32> },
     /// `cs <name> --remote` serves the session through a `claude
     /// remote-control` server: `lock` is the pid in the session lock, `server`
     /// the pid in `.cs/local/remote.pid`. cs execs the server, so both name
@@ -40,10 +41,20 @@ impl Liveness {
     pub fn claude_locked(self) -> bool {
         self.is_locked() && !matches!(self, Liveness::Codex(_))
     }
+
+    pub fn live_lock_label(self) -> Option<String> {
+        let (claude, codex) = match self {
+            Liveness::Shared { claude, codex, .. } => (Some(claude), Some(codex)),
+            Liveness::Codex(pid) => (None, Some(pid)),
+            state => (state.lock_pid(), None),
+        };
+        lock_label(claude.filter(|&pid| is_pid_alive(pid)), codex.filter(|&pid| is_pid_alive(pid)))
+    }
     /// The locking process's PID, if cs holds the lock.
     pub fn lock_pid(self) -> Option<u32> {
         match self {
             Liveness::Locked(pid) | Liveness::Codex(pid) | Liveness::Served { lock: pid, .. } => Some(pid),
+            Liveness::Shared { claude, .. } => Some(claude),
             Liveness::Heartbeat | Liveness::Dormant => None,
         }
     }
@@ -761,16 +772,15 @@ fn read_session(path: &Path, secret_counts: &HashMap<String, u32>) -> Session {
         .as_ref()
         .map(|f| parse_modified(f))
         .unwrap_or((None, None));
-    let liveness = match read_seat_pid(&meta_dir.join(CLAUDE_LOCK)) {
-        Some(lock) => match read_remote_pid(&meta_dir, &name) {
+    let liveness = match read_seats(&meta_dir) {
+        (Some(claude), Some(codex)) => Liveness::Shared { claude, codex, server: read_remote_pid(&meta_dir, &name) },
+        (Some(lock), None) => match read_remote_pid(&meta_dir, &name) {
             Some(server) => Liveness::Served { lock, server },
             None => Liveness::Locked(lock),
         },
-        None => match read_seat_pid(&meta_dir.join(CODEX_LOCK)) {
-            Some(pid) => Liveness::Codex(pid),
-            None if heartbeat_alive(&meta_dir, std::time::SystemTime::now()) => Liveness::Heartbeat,
-            None => Liveness::Dormant,
-        },
+        (None, Some(pid)) => Liveness::Codex(pid),
+        (None, None) if heartbeat_alive(&meta_dir, std::time::SystemTime::now()) => Liveness::Heartbeat,
+        (None, None) => Liveness::Dormant,
     };
     let secrets_count = secret_counts.get(&name).copied().unwrap_or(0);
     let queue_depth = queue_task_files_in(&cs_files_dir(&meta_dir).join("queue")).len() as u32;
@@ -1445,18 +1455,18 @@ fn cross_session_refusal(root: &Path, name: &str, path: &Path, caller: &str) -> 
     }
     let owned_feature = !caller.contains('@') && name.strip_prefix(caller).is_some_and(|rest| rest.starts_with('@'));
     if !owned_feature {
-        if let Some(pid) = read_lock_pid(&path.join(".cs")) {
+        if let Some(holders) = read_lock_label(&path.join(".cs")) {
             return Ok(Some(format!(
-                "session {caller} cannot remove session {name} while it is live (pid {pid}); --force does not override that from another session. Close {name} first."
+                "session {caller} cannot remove session {name} while it is live ({holders}); --force does not override that from another session. Close {name} first."
             )));
         }
     }
     if name.contains('@') {
         return Ok(None);
     }
-    Ok(live_feature_of(root, name)?.map(|(feature, pid)| {
+    Ok(live_feature_of(root, name)?.map(|(feature, holders)| {
         format!(
-            "session {caller} cannot remove session {name} while its feature {feature} is live (pid {pid}); --force does not override that from another session. Close {feature} first."
+            "session {caller} cannot remove session {name} while its feature {feature} is live ({holders}); --force does not override that from another session. Close {feature} first."
         )
     }))
 }
@@ -1473,13 +1483,13 @@ pub fn caller_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<O
 }
 
 /// The first live feature of base `name` in `root`, by entry name, with its
-/// lock's pid. As cs's `"$SESSIONS_ROOT"/*@*` glob reads them, an entry is a
+/// live seat labels. As cs's `"$SESSIONS_ROOT"/*@*` glob reads them, an entry is a
 /// candidate when its name holds an '@' and does not start with '.'; it is
 /// `name`'s when `<root>/<name>@<its task>` is the same file (device and
 /// inode, through links, as `-ef` compares), not when the names match as
 /// strings, since a volume that ignores letter case finds one directory
 /// under several spellings. Its `.cs` must be a directory and its lock live.
-fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u32)>> {
+fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, String)>> {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::MetadataExt;
     let mut entries: Vec<std::ffi::OsString> = fs::read_dir(root)
@@ -1507,8 +1517,8 @@ fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u
         if !same_file(&root.join(own), &feature) || !feature.join(".cs").is_dir() {
             continue;
         }
-        if let Some(pid) = read_lock_pid(&feature.join(".cs")) {
-            return Ok(Some((entry.to_string_lossy().into_owned(), pid)));
+        if let Some(holders) = read_lock_label(&feature.join(".cs")) {
+            return Ok(Some((entry.to_string_lossy().into_owned(), holders)));
         }
     }
     Ok(None)
@@ -1663,8 +1673,8 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
     // Read the lock now, as `cs -rm`'s session_is_live does: the picker's row
     // was scanned earlier and the session may have opened since.
     if !grants.past_live_lock {
-        if let Some(pid) = read_lock_pid(&path.join(".cs")) {
-            return Err(std::io::Error::other(live_refusal(name, pid)));
+        if let Some(holders) = read_lock_label(&path.join(".cs")) {
+            return Err(std::io::Error::other(live_refusal(name, &holders)));
         }
     }
     let is_link = path.symlink_metadata().map(|m| m.file_type().is_symlink()).unwrap_or(false);
@@ -2226,9 +2236,11 @@ fn live_inside_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<
             continue;
         }
         let meta_dir = entry.join(".cs");
-        if let Some(pid) = read_lock_pid(&meta_dir).or_else(|| read_remote_pid(&meta_dir, &inside)) {
+        let (claude, codex) = read_seats(&meta_dir);
+        let claude = claude.or_else(|| read_remote_pid(&meta_dir, &inside));
+        if let Some(holders) = lock_label(claude, codex) {
             return Ok(Some(format!(
-                "cs -rm: session {inside} is live (pid {pid}) and its folder lies inside {name}; close {inside}, then remove {name}"
+                "cs -rm: session {inside} is live ({holders}) and its folder lies inside {name}; close {inside}, then remove {name}"
             )));
         }
         if let Some(lock) = lock_unreadable(&meta_dir) {
@@ -2817,9 +2829,15 @@ fn unread_mail_count(meta_dir: &Path) -> u32 {
 const CLAUDE_LOCK: &str = "session.lock";
 const CODEX_LOCK: &str = "local/codex.lock";
 
+fn read_seats(meta_dir: &Path) -> (Option<u32>, Option<u32>) {
+    (read_seat_pid(&meta_dir.join(CLAUDE_LOCK)), read_seat_pid(&meta_dir.join(CODEX_LOCK)))
+}
+
 /// Prefer Claude when both seats are occupied.
+#[cfg_attr(not(test), expect(dead_code, reason = "picker messages need both PIDs, callers checking only liveness need one"))]
 pub fn read_lock_pid(meta_dir: &Path) -> Option<u32> {
-    read_seat_pid(&meta_dir.join(CLAUDE_LOCK)).or_else(|| read_seat_pid(&meta_dir.join(CODEX_LOCK)))
+    let (claude, codex) = read_seats(meta_dir);
+    claude.or(codex)
 }
 
 /// The pid a session's lock names when that process is running, by the rule
@@ -2894,16 +2912,32 @@ fn read_remote_pid(meta_dir: &Path, name: &str) -> Option<u32> {
 /// ([`read_remote_pid`], read now); `None` when none does. Twin of
 /// `_remote_refuse_live` in lib/76-remote.sh; the message is its.
 pub fn served_refusal(name: &str, path: &Path) -> Option<String> {
-    read_remote_pid(&path.join(".cs"), name).map(|pid| {
+    let meta = path.join(".cs");
+    read_remote_pid(&meta, name).map(|pid| {
+        let codex = read_seat_pid(&meta.join(CODEX_LOCK))
+            .map(|pid| format!(", Codex pid {pid}")).unwrap_or_default();
         format!(
-            "Session {name} is served by cs {name} --remote (remote-control PID {pid}); stop it first with Ctrl-C in its window, or close the window."
+            "Session {name} is served by cs {name} --remote (remote-control PID {pid}{codex}); stop it first with Ctrl-C in its window, or close the window."
         )
     })
 }
 
-/// Why a picker action refuses session `name`, whose claude runs as `pid`.
-pub fn live_refusal(name: &str, pid: u32) -> String {
-    format!("{name} is live (pid {pid}) — close it first")
+pub fn read_lock_label(meta_dir: &Path) -> Option<String> {
+    let (claude, codex) = read_seats(meta_dir);
+    lock_label(claude, codex)
+}
+
+fn lock_label(claude: Option<u32>, codex: Option<u32>) -> Option<String> {
+    match (claude, codex) {
+        (Some(claude), Some(codex)) => Some(format!("Claude pid {claude}, Codex pid {codex}")),
+        (Some(pid), None) => Some(format!("pid {pid}")),
+        (None, Some(pid)) => Some(format!("Codex pid {pid}")),
+        (None, None) => None,
+    }
+}
+
+pub fn live_refusal(name: &str, holders: &str) -> String {
+    format!("{name} is live ({holders}) — close it first")
 }
 
 /// True when a process with `pid` is alive on this machine, via `kill -0`.
@@ -4020,6 +4054,23 @@ mod tests {
 
     fn dir_name(dir: &Path) -> String {
         dir.file_name().unwrap().to_string_lossy().to_string()
+    }
+
+    #[test]
+    fn served_refusal_names_codex_beside_the_remote_server() {
+        let dir = served_session("shared", "");
+        let name = dir_name(&dir);
+        let mut server = fake_server_process(&name);
+        fs::write(dir.join(".cs/local/remote.pid"), server.id().to_string()).unwrap();
+        fs::write(dir.join(".cs/local/codex.lock"), std::process::id().to_string()).unwrap();
+        let refusal = served_refusal(&name, &dir);
+        server.kill().unwrap();
+        server.wait().unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(refusal, Some(format!(
+            "Session {name} is served by cs {name} --remote (remote-control PID {}, Codex pid {}); stop it first with Ctrl-C in its window, or close the window.",
+            server.id(), std::process::id()
+        )), "remote refusal names both holders");
     }
 
     #[test]
