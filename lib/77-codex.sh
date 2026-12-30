@@ -56,9 +56,11 @@ _codex_handoff_waits() {  # meta_dir
 # sent a prompt, and the snapshot is the earlier conversation's. With two opens
 # of the session the id can be that of the other one's live conversation, so no
 # snapshot goes after a --force open, nor once one has put its own pid in the
-# session lock.
+# session lock. The lock is looked at last: while it still holds cs's pid, the
+# id and the tip read before it are from no other open, and git deletes the ref
+# only at that tip.
 _run_codex() {  # session_name, session_dir, [resume], [force]
-    local name="$1" dir="$2" state="$2/.cs/local/state" var value recorded resume_id response ended rc=0
+    local name="$1" dir="$2" state="$2/.cs/local/state" var value recorded resume_id response ended ref tip rc=0
     export CS_AGENT=codex
     # They name the claude cs was run from and this session's Claude
     # conversation, never the one that starts here.
@@ -118,10 +120,13 @@ _run_codex() {  # session_name, session_dir, [resume], [force]
         codex "${args[@]}" || rc=$?
     fi
     [ "$rc" = 0 ] || exit "$rc"
-    [ "${4:-}" != true ] && [ "$(cat "$dir/.cs/session.lock" 2>/dev/null)" = "$$" ] || exit 0
+    [ "${4:-}" != true ] || exit 0
     ended=$(_read_local_state "$state" codex_session_id)
-    if _is_uuid "$ended" && { [ -n "$resume_id" ] || [ "$ended" != "$recorded" ]; }; then
-        git -C "$dir" update-ref -d "refs/worktree/cs/session/$ended" 2>/dev/null || true
+    ref="refs/worktree/cs/session/$ended"
+    if _is_uuid "$ended" && { [ -n "$resume_id" ] || [ "$ended" != "$recorded" ]; } \
+        && tip=$(git -C "$dir" rev-parse -q --verify "$ref" 2>/dev/null) \
+        && [ "$(cat "$dir/.cs/session.lock" 2>/dev/null)" = "$$" ]; then
+        git -C "$dir" update-ref -d "$ref" "$tip" 2>/dev/null || true
     fi
     exit 0
 }

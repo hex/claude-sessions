@@ -307,7 +307,7 @@ _session_lock_unreadable() {  # meta_dir
 # True when ps shows a claude started for session <name>: --name in either
 # spelling (cs_claude_name), or <uuid> after --session-id, --resume, -r or
 # --parent-session-id, with a space or =; or a codex started for it, by the
-# option _run_codex names the session with. The launch's duplicate guard;
+# options _run_codex gives its name and folder with. The launch's duplicate guard;
 # reads CS_PS_BIN, and a ps that fails reads as neither running.
 # [ps output] lets a caller that asks about many sessions run ps once.
 # Prints nothing.
@@ -319,7 +319,7 @@ _session_lock_unreadable() {  # meta_dir
 # builtin substring test runs entirely in-process and never exposes
 # the UUID as a subprocess argv.
 _cs_session_process_running() {  # session_name, uuid ("" when unbound), [ps output]
-    local session_name="$1" uuid="$2" ps_out claude_name flag
+    local session_name="$1" uuid="$2" ps_out claude_name flag codex_name dir
     if [ "$#" -ge 3 ]; then
         ps_out="$3"
     else
@@ -355,8 +355,13 @@ _cs_session_process_running() {  # session_name, uuid ("" when unbound), [ps out
         || [[ "$ps_out" == *"--name $session_name"$'\n'* ]]; then
         return 0
     fi
-    # The quote after the name ends it, as the delimiters above do.
-    [[ "$ps_out" == *"shell_environment_policy.set.CLAUDE_SESSION_NAME=\"$session_name\""* ]]
+    # codex also names the session's folder, in the option after the name, so a
+    # session of that name under another sessions root is not taken for this one.
+    codex_name="shell_environment_policy.set.CLAUDE_SESSION_NAME=\"$session_name\""
+    [[ "$ps_out" == *"$codex_name"* ]] || return 1
+    dir=$(jq -nr --arg dir "$(_resolve_session_dir "$session_name")" '$dir | @json') \
+        || error "jq could not encode the folder of $session_name"
+    [[ "$ps_out" == *"$codex_name -c shell_environment_policy.set.CLAUDE_SESSION_DIR=$dir"* ]]
 }
 
 # True when session <name> runs: live_lock_pid names a pid, or

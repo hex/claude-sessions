@@ -74,6 +74,11 @@ test_codex_profile_preserves_settings() {
     assert_output_contains "$(cat "$file")" '^value = 1$' "separate the last setting" || return 1
     _codex_profile_remove || return 1
     assert_eq "" "$(diff -u "$TEST_TMPDIR/no-newline" "$file")" "restore missing newline" || return 1
+    # Codex adds its trust records right after the block, with no blank line.
+    _codex_profile_ensure || return 1
+    printf '[hooks.state]\n' >> "$file"
+    _codex_profile_remove || return 1
+    assert_eq $'value = 1\n[hooks.state]' "$(tail -n 2 "$file")" "a line of its own for what follows" || return 1
 }
 
 test_codex_profile_refusals() {
