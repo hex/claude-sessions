@@ -28,6 +28,25 @@ The installer deploys these components:
 
 See [hook and mod behavior](hooks.md) and [rotate and wrap keys](#rotate-and-wrap-keys).
 
+### Codex profile
+
+The first `cs <name> --codex` writes two hooks to
+`$CODEX_HOME/cs.config.toml`. With `CODEX_HOME` unset or empty, the file
+is `~/.codex/cs.config.toml`. The directory must already exist. The
+installer leaves it alone.
+
+Review both hooks in `/hooks`. Codex saves project trust under `projects`
+and hook trust under `hooks.state` in the same file. `cs -doctor` checks
+for both entries and the executable script. Only Codex checks the hashes.
+
+The `cs` profile runs Codex in its own process. `claude-errands` can only
+reach sessions on the shared server, so it cannot send jobs to this one.
+
+cs keeps other settings and refuses a symlink or a different
+`codex-hook.sh` definition. `cs -uninstall` removes the matching block.
+It deletes the file only if nothing remains except comments, blank lines
+and Codex's project and hook trust records.
+
 ### Ripgrep for session history
 
 Session history needs ripgrep (`rg`): the [session-history](../skills/session-history/SKILL.md) skill's search, the Past conversations block `scope-prompt.sh` adds to each prompt, and the search mirror `session-history-mirror.sh` adds to each search of the session's notes. Without `rg` on `PATH` these three do nothing; the rest of cs works the same. macOS does not ship ripgrep.

@@ -1,0 +1,16 @@
+{
+  "session_id": "01a2c642-7e2f-7250-bb7b-6bbfd55e074d",
+  "turn_id": "01a2c643-b86d-7143-9d5f-eefe302d5edd",
+  "transcript_path": "/home/dev/.codex/sessions/2026/12/30/rollout-2026-12-30T11-22-56-01a2c642-7e2f-7250-bb7b-6bbfd55e074d.jsonl",
+  "cwd": "/work/session/C",
+  "hook_event_name": "PostToolUse",
+  "model": "gpt-6.3-astra",
+  "permission_mode": "bypassPermissions",
+  "tool_name": "apply_patch",
+  "tool_input": {
+    "command": "*** Begin Patch\n*** Update File: /work/session/C/.claude/worktrees/errand/sub/work.txt\n@@\n work\n+- errand line\n*** End of File\n*** End Patch"
+  },
+  "tool_response": "Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nM /work/session/C/.claude/worktrees/errand/sub/work.txt\n",
+  "tool_use_id": "exec-507f3a24-5760-4d10-9d7a-e9da91f9c78c",
+  "tool_target_is_remote": false
+}
