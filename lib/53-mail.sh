@@ -567,9 +567,19 @@ _mail_codex_cli() {  # [--reply THREAD] body
     _mail_codex_send "$reply_thread" "$reply_parent" "$body"
 }
 
+# Print the conversation the codex in the session's seat is in; nothing when no
+# codex has the seat, or while the record names another one's.
+_mail_codex_conversation() {  # meta_dir
+    local pid owner="" conversation=""
+    pid=$(cs_seat_pid "$1" codex)
+    [ ! -f "$1/local/codex-conversation" ] || read -r owner conversation < "$1/local/codex-conversation" || true
+    [ -n "$pid" ] && [ "$owner" = "$pid" ] && _is_uuid "$conversation" || return 0
+    printf '%s\n' "$conversation"
+}
+
 _mail_codex_send() {  # thread or "", id of the message it answers or "", body
     local thread="$1" parent="$2" body="$3" meta="${CLAUDE_SESSION_META_DIR:-}"
-    local me pid owner="" conversation="" bytes mine now id line record out
+    local me conversation bytes mine now id line record out
     [ "${CS_AGENT:-}" != codex ] \
         || error "cs -msg --codex is how Claude Code sends Codex work, and this is Codex. Your last message of a turn that a [cs request started goes back by itself."
     [ -n "$meta" ] && [ -n "${CLAUDE_SESSION_NAME:-}" ] \
@@ -580,10 +590,9 @@ _mail_codex_send() {  # thread or "", id of the message it answers or "", body
     [ "$bytes" -le "$MAIL_BODY_MAX" ] || error "Message body exceeds ${MAIL_BODY_MAX} bytes"
     command -v jq > /dev/null 2>&1 || error "jq is required for cs -msg"
     command -v codex > /dev/null 2>&1 || error "codex is not on PATH, so nothing was sent"
-    pid=$(cs_seat_pid "$meta" codex)
-    [ -n "$pid" ] || error "Codex does not have this session open, so nothing was sent. The user opens it beside you, in another terminal, with: cs $me --codex"
-    [ ! -f "$meta/local/codex-conversation" ] || read -r owner conversation < "$meta/local/codex-conversation" || true
-    [ "$owner" = "$pid" ] && _is_uuid "$conversation" \
+    [ -n "$(cs_seat_pid "$meta" codex)" ] || error "Codex does not have this session open, so nothing was sent. The user opens it beside you, in another terminal, with: cs $me --codex"
+    conversation=$(_mail_codex_conversation "$meta")
+    [ -n "$conversation" ] \
         || error "Codex has this session open but has taken no prompt yet, so cs does not know its conversation and nothing was sent. Once the user has typed one there, send this again."
     mine=$(_mail_own_dir) || exit 1
     now=$(date +%s)
@@ -606,9 +615,10 @@ _mail_codex_send() {  # thread or "", id of the message it answers or "", body
     _mail_keep_sent "$line" "$(printf '%010d' "$now")-$id.json"
     info "sent to Codex (thread $thread); its answer comes to you as mail when it ends that turn"
     # cs tells Claude of what an ending codex leaves unanswered, and one that
-    # ended just now may have looked before the record was there. Another codex
-    # in the seat by now has a conversation of its own.
-    [ "$(cs_seat_pid "$meta" codex)" = "$pid" ] || _mail_codex_answer "$id" --closed
+    # ended just now may have looked before the record was there. The request is
+    # as good as sent when another codex has the seat by now but resumed the
+    # same conversation, and waits when it is in one of its own.
+    [ "$(_mail_codex_conversation "$meta")" = "$conversation" ] || _mail_codex_answer "$id" --closed
     _mail_codex_wake_note "$mine"
 }
 

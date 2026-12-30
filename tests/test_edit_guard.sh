@@ -85,6 +85,8 @@ test_every_spelling_of_a_file_is_one_file() {
     assert_eq "1:Codex has changed and not committed:" "$(_claim claude "$META/../not/yet/there.txt")" "back out of .cs" || return 1
     ln -s "$DIR/not" "$META/out"
     assert_eq "1:Codex has changed and not committed:" "$(_claim claude "$META/out/yet/there.txt")" "through a link that leaves .cs" || return 1
+    assert_eq "1:Codex has changed and not committed:" "$(_claim claude "$META/no such/../out/yet/there.txt")" "and through that link after a folder that is not there" || return 1
+    assert_eq "1:Codex has changed and not committed:" "$(_claim claude "$DIR/sub dir/no/../../not/yet/there.txt")" "out of more folders than are missing" || return 1
 }
 
 # What the guard leaves alone, and what it cannot judge: both let the edit

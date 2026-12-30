@@ -69,7 +69,8 @@ _codex_close_requests() {
 # never captured, and the line cs prints names no reason.
 # The conversation resumed is on record for cs -msg --codex before codex
 # starts, since its hook first runs at a prompt. A fresh one has no id until
-# then, so the one on record is removed.
+# then, so the one on record is removed. Both only while this cs has the seat:
+# another open can have taken it with --force while the question waited.
 _run_codex() {  # session_name, session_dir, [resume]
     local name="$1" dir="$2" state="$2/.cs/local/state" talk="$2/.cs/local/codex-conversation" var value resume_id response rc=0
     export CS_AGENT=codex
@@ -118,7 +119,8 @@ _run_codex() {  # session_name, session_dir, [resume]
         esac
     fi
     if [ -n "$resume_id" ]; then
-        cs_write_atomic "$talk" printf '%s %s\n' "$$" "$resume_id" \
+        [ "$(cs_seat_pid "$dir/.cs" codex)" != "$$" ] \
+            || cs_write_atomic "$talk" printf '%s %s\n' "$$" "$resume_id" \
             || warn "could not write $talk; cs -msg --codex works from the first prompt on"
         SECONDS=0
         codex resume "${args[@]}" "$resume_id" || rc=$?
@@ -130,7 +132,7 @@ _run_codex() {  # session_name, session_dir, [resume]
         fi
     fi
     if [ -z "$resume_id" ]; then
-        rm -f "$talk"
+        [ "$(cs_seat_pid "$dir/.cs" codex)" != "$$" ] || rm -f "$talk"
         codex "${args[@]}" || rc=$?
     fi
     exit "$rc"

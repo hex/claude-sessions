@@ -2756,7 +2756,8 @@ test_codex_answers_that_are_empty_or_too_long() {
 # sender has a codex beside its claude: HOLDER is the process in codex's seat,
 # with the conversation it is in on record. The fake codex on PATH keeps the
 # arguments of its last run, ends as $FAKE_CODEX_RC says, and puts the pid
-# $FAKE_CODEX_SEAT in the seat, as a codex that opens meanwhile does.
+# $FAKE_CODEX_SEAT in the seat, as a codex that opens meanwhile does, with
+# $FAKE_CODEX_RESUMES in the same conversation.
 CODEX_TALK=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
 _codex_beside_sender() {
     mkdir -p "$TEST_TMPDIR/bin"
@@ -2766,6 +2767,7 @@ _codex_beside_sender() {
 cp "$CLAUDE_SESSION_META_DIR"/local/codex-requests/*.json "$FAKE_CODEX_OUT.record"
 printf '%s\0' "$@" > "$FAKE_CODEX_OUT"
 [ -z "${FAKE_CODEX_SEAT:-}" ] || echo "$FAKE_CODEX_SEAT" > "$CLAUDE_SESSION_META_DIR/local/codex.lock"
+[ -z "${FAKE_CODEX_RESUMES:-}" ] || echo "$FAKE_CODEX_SEAT $3" > "$CLAUDE_SESSION_META_DIR/local/codex-conversation"
 FAKE
     chmod +x "$TEST_TMPDIR/bin/codex"
     sleep 120 > /dev/null 2>&1 &
@@ -2835,6 +2837,11 @@ test_a_codex_that_closed_during_the_send_is_told() {
     assert_output_contains "$(FAKE_CODEX_SEAT=$$ _msg --codex hi)" "^0:sent to Codex" "the send" || return 1
     assert_eq "true" "$(jq -r .closed "$CLAUDE_SESSION_META_DIR"/local/codex-requests/*.json)" "the request waits in the closed conversation" || return 1
     assert_output_contains "$("$CS_BIN" -msg)" "Codex closed before it took up this request" "and Claude hears it" || return 1
+    rm "$CLAUDE_SESSION_META_DIR"/local/codex-requests/*.json
+    echo "$HOLDER" > "$CLAUDE_SESSION_META_DIR/local/codex.lock"
+    echo "$HOLDER $CODEX_TALK" > "$CLAUDE_SESSION_META_DIR/local/codex-conversation"
+    assert_output_contains "$(FAKE_CODEX_SEAT=$$ FAKE_CODEX_RESUMES=1 _msg --codex hi)" "^0:sent to Codex" "a send across a resume" || return 1
+    assert_eq "false" "$(jq -r .closed "$CLAUDE_SESSION_META_DIR"/local/codex-requests/*.json)" "the codex that resumed the conversation answers it" || return 1
 }
 
 # An answer wakes an idle claude as any mail does, unless the budget is spent.

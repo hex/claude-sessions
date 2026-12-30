@@ -971,24 +971,26 @@ cs_edit_claim() {  # meta_dir, claude|codex, absolute path...
 
 # cs_edit_claim's work, under the lock when the other seat is live.
 _cs_edit_claim_paths() {  # log, other seat when it is live, meta_dir, seat, path...
-    local log="$1" other="$2" meta="$3" seat="$4" path folder rest where up skip blob last name theirs="" tab=$'\t' nl=$'\n'
+    local log="$1" other="$2" meta="$3" seat="$4" path folder rest left part where up blob last name theirs="" tab=$'\t' nl=$'\n'
     local claims=()
     shift 4
     for path in "$@"; do
         case "$path" in *"$nl"*) return 2 ;; /*) ;; *) return 2 ;; esac
-        # The nearest folder that exists, and the rest of the path below it. A
-        # ".." there undoes the missing folder before it, which can be no link.
-        folder=${path%/*} rest=${path##*/} skip=0
-        while [ -n "$folder" ] && [ ! -d "$folder" ]; do
-            up=${folder##*/} folder=${folder%/*}
-            case "$up" in
+        # The path from its root on, a name at a time: folder is what exists,
+        # which the kernel leads through links and "..", and rest what does not
+        # exist below it, where ".." takes back the name before it.
+        folder="" rest="" left="${path#/}/"
+        while [ -n "$left" ]; do
+            part=${left%%/*} left=${left#*/}
+            case "$part" in
                 ''|.) ;;
-                ..) skip=$((skip + 1)) ;;
-                *) if [ "$skip" -gt 0 ]; then skip=$((skip - 1)); else rest="$up/$rest"; fi ;;
+                ..) if [ -n "$rest" ]; then rest=${rest%/*}; else folder="$folder/.."; fi ;;
+                *) if [ -z "$rest" ] && [ -d "$folder/$part" ]; then folder="$folder/$part"; else rest="$rest/$part"; fi ;;
             esac
         done
-        while [ "$skip" -gt 0 ]; do folder="$folder/.." skip=$((skip - 1)); done
-        folder=${folder:-/}
+        folder=${folder:-/} rest=${rest#/}
+        # A folder is no file to edit.
+        [ -n "$rest" ] || continue
         where=$(_cs_git_at "$folder" rev-parse --show-toplevel --show-prefix 2>/dev/null) || continue
         path="${where%%"$nl"*}/"
         case "$where" in *"$nl"*) path="$path${where#*"$nl"}" ;; esac

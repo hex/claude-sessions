@@ -2880,24 +2880,26 @@ cs_edit_claim() {  # meta_dir, claude|codex, absolute path...
 
 # cs_edit_claim's work, under the lock when the other seat is live.
 _cs_edit_claim_paths() {  # log, other seat when it is live, meta_dir, seat, path...
-    local log="$1" other="$2" meta="$3" seat="$4" path folder rest where up skip blob last name theirs="" tab=$'\t' nl=$'\n'
+    local log="$1" other="$2" meta="$3" seat="$4" path folder rest left part where up blob last name theirs="" tab=$'\t' nl=$'\n'
     local claims=()
     shift 4
     for path in "$@"; do
         case "$path" in *"$nl"*) return 2 ;; /*) ;; *) return 2 ;; esac
-        # The nearest folder that exists, and the rest of the path below it. A
-        # ".." there undoes the missing folder before it, which can be no link.
-        folder=${path%/*} rest=${path##*/} skip=0
-        while [ -n "$folder" ] && [ ! -d "$folder" ]; do
-            up=${folder##*/} folder=${folder%/*}
-            case "$up" in
+        # The path from its root on, a name at a time: folder is what exists,
+        # which the kernel leads through links and "..", and rest what does not
+        # exist below it, where ".." takes back the name before it.
+        folder="" rest="" left="${path#/}/"
+        while [ -n "$left" ]; do
+            part=${left%%/*} left=${left#*/}
+            case "$part" in
                 ''|.) ;;
-                ..) skip=$((skip + 1)) ;;
-                *) if [ "$skip" -gt 0 ]; then skip=$((skip - 1)); else rest="$up/$rest"; fi ;;
+                ..) if [ -n "$rest" ]; then rest=${rest%/*}; else folder="$folder/.."; fi ;;
+                *) if [ -z "$rest" ] && [ -d "$folder/$part" ]; then folder="$folder/$part"; else rest="$rest/$part"; fi ;;
             esac
         done
-        while [ "$skip" -gt 0 ]; do folder="$folder/.." skip=$((skip - 1)); done
-        folder=${folder:-/}
+        folder=${folder:-/} rest=${rest#/}
+        # A folder is no file to edit.
+        [ -n "$rest" ] || continue
         where=$(_cs_git_at "$folder" rev-parse --show-toplevel --show-prefix 2>/dev/null) || continue
         path="${where%%"$nl"*}/"
         case "$where" in *"$nl"*) path="$path${where#*"$nl"}" ;; esac
@@ -18070,9 +18072,19 @@ _mail_codex_cli() {  # [--reply THREAD] body
     _mail_codex_send "$reply_thread" "$reply_parent" "$body"
 }
 
+# Print the conversation the codex in the session's seat is in; nothing when no
+# codex has the seat, or while the record names another one's.
+_mail_codex_conversation() {  # meta_dir
+    local pid owner="" conversation=""
+    pid=$(cs_seat_pid "$1" codex)
+    [ ! -f "$1/local/codex-conversation" ] || read -r owner conversation < "$1/local/codex-conversation" || true
+    [ -n "$pid" ] && [ "$owner" = "$pid" ] && _is_uuid "$conversation" || return 0
+    printf '%s\n' "$conversation"
+}
+
 _mail_codex_send() {  # thread or "", id of the message it answers or "", body
     local thread="$1" parent="$2" body="$3" meta="${CLAUDE_SESSION_META_DIR:-}"
-    local me pid owner="" conversation="" bytes mine now id line record out
+    local me conversation bytes mine now id line record out
     [ "${CS_AGENT:-}" != codex ] \
         || error "cs -msg --codex is how Claude Code sends Codex work, and this is Codex. Your last message of a turn that a [cs request started goes back by itself."
     [ -n "$meta" ] && [ -n "${CLAUDE_SESSION_NAME:-}" ] \
@@ -18083,10 +18095,9 @@ _mail_codex_send() {  # thread or "", id of the message it answers or "", body
     [ "$bytes" -le "$MAIL_BODY_MAX" ] || error "Message body exceeds ${MAIL_BODY_MAX} bytes"
     command -v jq > /dev/null 2>&1 || error "jq is required for cs -msg"
     command -v codex > /dev/null 2>&1 || error "codex is not on PATH, so nothing was sent"
-    pid=$(cs_seat_pid "$meta" codex)
-    [ -n "$pid" ] || error "Codex does not have this session open, so nothing was sent. The user opens it beside you, in another terminal, with: cs $me --codex"
-    [ ! -f "$meta/local/codex-conversation" ] || read -r owner conversation < "$meta/local/codex-conversation" || true
-    [ "$owner" = "$pid" ] && _is_uuid "$conversation" \
+    [ -n "$(cs_seat_pid "$meta" codex)" ] || error "Codex does not have this session open, so nothing was sent. The user opens it beside you, in another terminal, with: cs $me --codex"
+    conversation=$(_mail_codex_conversation "$meta")
+    [ -n "$conversation" ] \
         || error "Codex has this session open but has taken no prompt yet, so cs does not know its conversation and nothing was sent. Once the user has typed one there, send this again."
     mine=$(_mail_own_dir) || exit 1
     now=$(date +%s)
@@ -18109,9 +18120,10 @@ _mail_codex_send() {  # thread or "", id of the message it answers or "", body
     _mail_keep_sent "$line" "$(printf '%010d' "$now")-$id.json"
     info "sent to Codex (thread $thread); its answer comes to you as mail when it ends that turn"
     # cs tells Claude of what an ending codex leaves unanswered, and one that
-    # ended just now may have looked before the record was there. Another codex
-    # in the seat by now has a conversation of its own.
-    [ "$(cs_seat_pid "$meta" codex)" = "$pid" ] || _mail_codex_answer "$id" --closed
+    # ended just now may have looked before the record was there. The request is
+    # as good as sent when another codex has the seat by now but resumed the
+    # same conversation, and waits when it is in one of its own.
+    [ "$(_mail_codex_conversation "$meta")" = "$conversation" ] || _mail_codex_answer "$id" --closed
     _mail_codex_wake_note "$mine"
 }
 
@@ -35556,7 +35568,8 @@ _codex_close_requests() {
 # never captured, and the line cs prints names no reason.
 # The conversation resumed is on record for cs -msg --codex before codex
 # starts, since its hook first runs at a prompt. A fresh one has no id until
-# then, so the one on record is removed.
+# then, so the one on record is removed. Both only while this cs has the seat:
+# another open can have taken it with --force while the question waited.
 _run_codex() {  # session_name, session_dir, [resume]
     local name="$1" dir="$2" state="$2/.cs/local/state" talk="$2/.cs/local/codex-conversation" var value resume_id response rc=0
     export CS_AGENT=codex
@@ -35605,7 +35618,8 @@ _run_codex() {  # session_name, session_dir, [resume]
         esac
     fi
     if [ -n "$resume_id" ]; then
-        cs_write_atomic "$talk" printf '%s %s\n' "$$" "$resume_id" \
+        [ "$(cs_seat_pid "$dir/.cs" codex)" != "$$" ] \
+            || cs_write_atomic "$talk" printf '%s %s\n' "$$" "$resume_id" \
             || warn "could not write $talk; cs -msg --codex works from the first prompt on"
         SECONDS=0
         codex resume "${args[@]}" "$resume_id" || rc=$?
@@ -35617,7 +35631,7 @@ _run_codex() {  # session_name, session_dir, [resume]
         fi
     fi
     if [ -z "$resume_id" ]; then
-        rm -f "$talk"
+        [ "$(cs_seat_pid "$dir/.cs" codex)" != "$$" ] || rm -f "$talk"
         codex "${args[@]}" || rc=$?
     fi
     exit "$rc"

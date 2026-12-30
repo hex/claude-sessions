@@ -374,7 +374,7 @@ Three events serve the [Claude Code beside it](commands.md#claude-code-and-codex
 Keeps Claude off a file that this session's Codex changed and hasn't committed, while both have [the session open](commands.md#claude-code-and-codex-side-by-side):
 - Refuses the edit with a `deny` that names the file and says what to do. Codex's hook refuses Codex the same way
 - Claims each file it lets through, in `.cs/local/edits`. The claim counts once the file differs from `HEAD`, and until a commit or a revert
-- Runs only in a session `cs` opened. Where `codex` isn't installed, it ends before it starts any process
+- Runs only in a session `cs` opened. Where `codex` isn't on `PATH` and Codex's folder has no `cs.config.toml`, it ends before it starts any process
 - Lets the edit through, with exit status 0, on any error of its own
 - Counts a `claude` started from Codex's shell as Codex
 

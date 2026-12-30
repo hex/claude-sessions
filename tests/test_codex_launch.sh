@@ -290,6 +290,32 @@ THEN
     assert_eq "" "$(ls "$dir/.cs/local/codex-requests")" "the request is over" || return 1
 }
 
+# Another codex can take the seat with --force while this open waits at its
+# question. The record is that codex's then, whatever the answer is.
+test_an_open_that_lost_its_seat_leaves_the_record() {
+    _codex_machine
+    local dir key out="$TEST_TMPDIR/out" holder
+    dir=$(create_test_session_with_git lost-seat)
+    echo "codex_session_id: $UUID_A" > "$dir/.cs/local/state"
+    sleep 60 &
+    holder=$!
+    for key in y n; do
+        : > "$out"
+        rm -f "$dir/.cs/local/codex.lock"
+        {
+            for _ in $(seq 100); do
+                ! grep -q 'Continue previous' "$out" || break
+                sleep 0.1
+            done
+            echo "$holder" > "$dir/.cs/local/codex.lock"
+            echo "$holder theirs" > "$dir/.cs/local/codex-conversation"
+            printf '%s' "$key"
+        } | "$CS_BIN" lost-seat --codex > "$out" 2>&1
+        assert_eq "$holder theirs" "$(cat "$dir/.cs/local/codex-conversation" 2>&1)" "$key at the ask" || { cat "$out"; kill "$holder"; return 1; }
+    done
+    kill "$holder"
+}
+
 # cs -rm --force can remove the session under a running codex: cs then ends
 # with codex's status, starts nothing and does not build the folder again.
 test_codex_leaves_when_its_session_was_removed() {
@@ -772,6 +798,7 @@ run_test test_codex_asks_before_it_resumes
 run_test test_codex_ignores_an_id_that_is_no_uuid
 run_test test_codex_starts_fresh_when_it_does_not_know_the_id
 run_test test_cs_records_the_conversation_and_ends_its_requests
+run_test test_an_open_that_lost_its_seat_leaves_the_record
 run_test test_codex_leaves_when_its_session_was_removed
 run_test test_codex_leaves_a_pending_rotation_to_claude
 run_test test_a_claude_started_by_codex_is_a_guest
