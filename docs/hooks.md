@@ -333,6 +333,28 @@ Runs after any file modification (Write or Edit), providing crash recovery for a
 - Runs in background to avoid blocking the session
 - In an unattended run's worktree, runs git on the git folders the run's first start recorded (`run/gitdir` and `run/common` in its run folder), never through the worktree's `.git` file, which the run's shell can rewrite to lead to a config naming a filter or fsmonitor program; a run whose records cs cannot trust (missing, through a link, or a `commondir` naming another folder) gets no snapshot
 
+## codex-hook.sh (SessionStart and PostToolUse)
+
+`cs <name> --codex` sets `CS_AGENT=codex` and passes the session name and
+folder to the [Codex profile](configuration.md#codex-profile). The hook
+requires all three values. Opening Codex by hand in the folder leaves the
+session alone.
+
+At the first prompt, SessionStart saves the conversation ID as
+`codex_session_id` in `.cs/local/state` if Codex is in the session folder.
+Resuming updates the same entry. A `/new` in another worktree leaves it
+alone. Claude keeps its own ID and any pending handoff.
+
+Codex gets the actor, the narrative path, the files to read and the secrets
+rule. It needs to read `CLAUDE.local.md` for the documentation protocol.
+This hook skips Claude's resume digest, sibling list and crash recovery.
+
+After a local `apply_patch`, the hook checks the Git checkout of each file,
+including both ends of a move. One matching file triggers one call to
+`autosave-commits.sh` for the whole session checkout. A patch confined to
+a nested worktree triggers none. When the patch touches a narrative, its
+entry goes in the session log.
+
 ## session-history-mirror.sh (PostToolUse)
 
 The `*` matcher runs the hook after every tool call. It checks context on each call in the lead conversation. Only Grep and Bash can trigger a search of earlier conversations.
