@@ -2223,10 +2223,10 @@ fn live_inside_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<
                 "cs -rm: session {inside} is live (pid {pid}) and its folder lies inside {name}; close {inside}, then remove {name}"
             )));
         }
-        if lock_unreadable(&meta_dir) {
+        if let Some(lock) = lock_unreadable(&meta_dir) {
             return Ok(Some(format!(
                 "cs -rm: cs cannot read {}, so it cannot tell whether session {inside} is live, and its folder lies inside {name}; make that file readable, or delete it if {inside} is closed, then remove {name}",
-                meta_dir.join("session.lock").display()
+                lock.display()
             )));
         }
     }
@@ -2806,14 +2806,21 @@ fn unread_mail_count(meta_dir: &Path) -> u32 {
         .unwrap_or(0)
 }
 
+const CLAUDE_LOCK: &str = "session.lock";
+const CODEX_LOCK: &str = "local/codex.lock";
+
+/// Prefer Claude when both seats are occupied.
+pub fn read_lock_pid(meta_dir: &Path) -> Option<u32> {
+    read_seat_pid(&meta_dir.join(CLAUDE_LOCK)).or_else(|| read_seat_pid(&meta_dir.join(CODEX_LOCK)))
+}
+
 /// The pid a session's lock names when that process is running, by the rule
 /// cs and cs-secrets read a lock with (live_lock_pid): the text, surrounding
 /// whitespace removed, is decimal digits only (no sign), and is_pid_alive
 /// holds for it, which rules out 0 and anything past 2147483647. Read at the
 /// moment of asking.
-pub fn read_lock_pid(meta_dir: &Path) -> Option<u32> {
-    let lock_file = meta_dir.join("session.lock");
-    let content = fs::read_to_string(&lock_file).ok()?;
+fn read_seat_pid(lock_file: &Path) -> Option<u32> {
+    let content = fs::read_to_string(lock_file).ok()?;
     let text = content.trim();
     if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -2822,16 +2829,15 @@ pub fn read_lock_pid(meta_dir: &Path) -> Option<u32> {
     if is_pid_alive(pid) { Some(pid) } else { None }
 }
 
-/// Whether this user cannot read the session lock in `meta_dir`, or cannot look
-/// into `meta_dir` to see whether there is one. A link that leads to nothing
-/// is such a lock. [`read_lock_pid`] gives no pid for the session, though it
-/// may be live. Twin of `_session_lock_unreadable` in lib/15-lock.sh.
-fn lock_unreadable(meta_dir: &Path) -> bool {
-    let lock = meta_dir.join("session.lock");
-    match fs::File::open(&lock) {
-        Ok(_) => false,
-        Err(e) => e.kind() == std::io::ErrorKind::PermissionDenied || lock.symlink_metadata().is_ok(),
-    }
+/// The first lock we cannot read, including a dangling link or a lock
+/// whose parent directory we cannot search.
+fn lock_unreadable(meta_dir: &Path) -> Option<PathBuf> {
+    [CLAUDE_LOCK, CODEX_LOCK].into_iter().map(|file| meta_dir.join(file)).find(|lock| {
+        match fs::File::open(lock) {
+            Ok(_) => false,
+            Err(e) => e.kind() == std::io::ErrorKind::PermissionDenied || lock.symlink_metadata().is_ok(),
+        }
+    })
 }
 
 /// Why `cs -rm` refuses to remove session `name` at `path`, whatever it is
@@ -2839,10 +2845,10 @@ fn lock_unreadable(meta_dir: &Path) -> bool {
 /// `_refuse_unreadable_lock` in lib/65-sessions.sh; the message is its.
 pub fn unreadable_lock_refusal(name: &str, path: &Path) -> Option<String> {
     let meta_dir = path.join(".cs");
-    lock_unreadable(&meta_dir).then(|| {
+    lock_unreadable(&meta_dir).map(|lock| {
         format!(
             "cs -rm: cs cannot read {}, so it cannot tell whether session {name} is live; nothing was removed. Make that file readable, or delete it if {name} is closed, then remove {name}",
-            meta_dir.join("session.lock").display()
+            lock.display()
         )
     })
 }
@@ -5752,6 +5758,37 @@ mod tests {
         assert!(heartbeat_alive(&tmp, before));
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn read_lock_pid_prefers_claude_and_falls_back_to_live_codex() {
+        let pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("cs-seat-read-{pid}"));
+        fs::create_dir_all(dir.join("local")).unwrap();
+        fs::write(dir.join("local/codex.lock"), format!(" \t00{pid}\n")).unwrap();
+        let mut claude = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        fs::write(dir.join("session.lock"), claude.id().to_string()).unwrap();
+        let both = read_lock_pid(&dir);
+        claude.kill().unwrap();
+        claude.wait().unwrap();
+        fs::write(dir.join("session.lock"), "2147483648").unwrap();
+        let fallback = read_lock_pid(&dir);
+        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(both, Some(claude.id()));
+        assert_eq!(fallback, Some(pid), "a stale Claude seat must not hide Codex");
+    }
+
+    #[test]
+    fn unreadable_codex_lock_names_the_file_even_with_a_live_claude_seat() {
+        let dir = served_session("unreadable-codex", "");
+        let lock = dir.join(".cs/local/codex.lock");
+        std::os::unix::fs::symlink("missing", &lock).unwrap();
+        let refusal = unreadable_lock_refusal("busy", &dir);
+        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(refusal, Some(format!(
+            "cs -rm: cs cannot read {}, so it cannot tell whether session busy is live; nothing was removed. Make that file readable, or delete it if busy is closed, then remove busy",
+            lock.display()
+        )), "an unreadable Codex lock blocks removal");
     }
 
     #[test]
