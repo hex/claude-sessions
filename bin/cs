@@ -33476,7 +33476,7 @@ launch_claude_code() {
     # exports above.
     if [ -n "$codex" ]; then
         _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended"
-        _run_codex "$session_name" "$session_dir"
+        _run_codex "$session_name" "$session_dir" "$resume_flag"
     fi
 
     # Spawn seed: tasks and a brief staged by cs -spawn for this session.
@@ -34846,8 +34846,11 @@ _serve_remote() {  # session_name, session_dir, permission_mode
 # of cs, never run in its place: cs holds the session lock while it runs and
 # clears up after it, since Codex has no hook for its end. Never returns; cs
 # ends with codex's status.
-_run_codex() {  # session_name, session_dir
-    local name="$1" dir="$2" var value rc=0
+# The conversation to resume is codex_session_id in .cs/local/state, which
+# Codex's hook writes at the first prompt. With one, the person is asked, on the
+# keys of the ask before a Claude conversation, and <resume> answers y.
+_run_codex() {  # session_name, session_dir, [resume]
+    local name="$1" dir="$2" var value resume_id response rc=0
     # It says itself why it cannot write the profile.
     _codex_profile_ensure || exit 1
     export CS_AGENT=codex
@@ -34864,8 +34867,26 @@ _run_codex() {  # session_name, session_dir
         args+=(-c "shell_environment_policy.set.$var=$value")
     done
     set_tab_title "cs: $name" "$name"
-    cd -- "$dir"
-    codex "${args[@]}" || rc=$?
+    cd -- "$dir" || error "could not enter $dir"
+    resume_id=$(_read_local_state "$dir/.cs/local/state" codex_session_id)
+    if [ -n "$resume_id" ] && ! _is_uuid "$resume_id"; then
+        warn "ignoring codex_session_id in .cs/local/state: not a UUID, so it names no conversation"
+        resume_id=""
+    fi
+    if [ -n "$resume_id" ] && [ -z "${3:-}" ]; then
+        printf "${DIM}Continue previous Codex conversation?${NC} [Y/n] "
+        IFS= read -rsn1 response || { echo; exit 130; }
+        echo
+        case "$response" in
+            $'\e') exit 130 ;;
+            [nN]) resume_id="" ;;
+        esac
+    fi
+    if [ -n "$resume_id" ]; then
+        codex resume "${args[@]}" "$resume_id" || rc=$?
+    else
+        codex "${args[@]}" || rc=$?
+    fi
     exit "$rc"
 }
 run_secrets() {

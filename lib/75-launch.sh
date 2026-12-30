@@ -735,7 +735,7 @@ launch_claude_code() {
     # exports above.
     if [ -n "$codex" ]; then
         _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended"
-        _run_codex "$session_name" "$session_dir"
+        _run_codex "$session_name" "$session_dir" "$resume_flag"
     fi
 
     # Spawn seed: tasks and a brief staged by cs -spawn for this session.

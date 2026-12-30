@@ -130,8 +130,67 @@ test_codex_opens_a_feature_it_creates() {
     assert_eq "" "$(_state "$dir" claude_session_id)" "no Claude conversation is recorded" || return 1
 }
 
+# Codex's hook records the conversation from the variables cs gives codex, and
+# the next open resumes that one: the seam between the two parts.
+test_codex_resumes_the_conversation_its_hook_recorded() {
+    _codex_machine
+    local dir="$CS_SESSIONS_ROOT/seam" id="01a2c63b-51cd-7163-83fc-d038c6ce70fe"
+    cat > "$FAKE_CODEX/then" <<'THEN'
+jq --arg dir "$PWD" '.cwd = $dir' "$FAKE_CODEX/payload" | "$FAKE_CODEX/codex-hook" session-start > "$run/hook"
+THEN
+    ln -s "$SCRIPT_DIR/fixtures/codex-hook/session-start-startup.json" "$FAKE_CODEX/payload"
+    printf '#!/bin/sh\nexec "%s/../hooks/codex-hook.sh" "$@"\n' "$SCRIPT_DIR" > "$FAKE_CODEX/codex-hook"
+    chmod +x "$FAKE_CODEX/codex-hook"
+    _cs seam --codex < /dev/null
+    assert_eq "$id" "$(_state "$dir" codex_session_id)" "the hook records the conversation" \
+        || { printf '%s\n' "$OUT"; return 1; }
+    rm "$FAKE_CODEX/then"
+    _cs seam --codex --resume < /dev/null
+    assert_eq "resume
+$(_options seam "$dir")
+$id" "$(_run_file 2 args)" "the next open resumes it" || { printf '%s\n' "$OUT"; return 1; }
+}
+
+# The ask takes the keys the one before a Claude conversation takes.
+test_codex_asks_before_it_resumes() {
+    _codex_machine
+    local dir row key bytes want
+    dir=$(create_test_session_with_git asked)
+    echo "codex_session_id: $UUID_A" > "$dir/.cs/local/state"
+    for row in 'Enter|\n|resume' 'y|y|resume' 'n|n|fresh' 'Esc|\033|leave' 'EOF||leave'; do
+        IFS='|' read -r key bytes want <<< "$row"
+        case "$want" in
+            resume) want="0:resume
+$(_options asked "$dir")
+$UUID_A" ;;
+            fresh) want="0:$(_options asked "$dir")" ;;
+            leave) want="130:" ;;
+        esac
+        rm -rf "$FAKE_CODEX/1"
+        printf "$bytes" > "$TEST_TMPDIR/keys"
+        _cs asked --codex < "$TEST_TMPDIR/keys"
+        assert_eq "$want" "$RC:$(_run_file 1 args)" "$key at the ask" || { printf '%s\n' "$OUT"; return 1; }
+        assert_output_contains "$OUT" '^Continue previous Codex conversation? \[Y/n\]' "$key is asked for" || return 1
+    done
+}
+
+# The id goes onto codex's command line, and a state file can hold anything.
+test_codex_ignores_an_id_that_is_no_uuid() {
+    _codex_machine
+    local dir
+    dir=$(create_test_session_with_git odd-id)
+    echo "codex_session_id: --yolo" > "$dir/.cs/local/state"
+    _cs odd-id --codex --resume < /dev/null
+    assert_eq "ignoring codex_session_id in .cs/local/state: not a UUID, so it names no conversation" \
+        "$(grep codex_session_id <<< "$OUT")" "cs says what it ignores" || return 1
+    assert_eq "$(_options odd-id "$dir")" "$(_run_file 1 args)" "a fresh start" || return 1
+}
+
 run_test test_codex_gets_the_session_as_toml_values
 run_test test_codex_opens_a_session_it_creates
 run_test test_codex_opens_a_feature_it_creates
+run_test test_codex_resumes_the_conversation_its_hook_recorded
+run_test test_codex_asks_before_it_resumes
+run_test test_codex_ignores_an_id_that_is_no_uuid
 
 report_results
