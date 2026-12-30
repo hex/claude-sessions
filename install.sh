@@ -1813,13 +1813,13 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "6482816f0dc09e77ca255ca3866ad725334c81411925e2c7db1d12347070cdd0  bin/cs"
+    "38193375030f1f906efdf8b4aa2321058b9300308968c868ba43cf346dbd61ee  bin/cs"
     "bf6d2713171b17151ea2480bb09be1747638ae022827d9e8d290d659b8e01222  bin/cs-secrets"
     "84bfb03d8fbb623128b9c0094e59cf155f7c62ff7d91ea0032071bf539a1ec84  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
-    "6c753207524630f26dfc2e80c822c6494979bf4e38e1427660838bc270c9f4b5  hooks/codex-hook.sh"
+    "86585c88b5cba0ce93f2fa9f78cacf63e4583434887d5efe8957a54f48b958cf  hooks/codex-hook.sh"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "380c8d6a3073258ae22a1c191e9b921bf65ff739cb6583a58ef66f4c08df5b52  hooks/cs-shared.sh"
+    "50d8d3b5af890fd473b4710c8b0719f8776db3a692c3dbfb2ab62bf5300dd8f0  hooks/cs-shared.sh"
     "d36ce0fea3a23b36b45ce388b94353f6c1cb8d37d00414714cac645be98e8733  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "335f11e1e5d002675b4506150b747edffbe71a8ab0c995de86d065e61c734b7b  hooks/memory-index-guard.sh"
@@ -1842,7 +1842,7 @@ CS_PAYLOAD_SHA256=(
     "2736fd914673827102dd9e1ec60b1c385d8cfef56bac3b8579fde953d22fdbcb  hooks/session-auto-approve.sh"
     "d5f130d55a1f55126544b9c749b4f339d3a5ae213dfde389f4cc9be51bfeaf2b  hooks/scope-prompt.sh"
     "216948bb2f857258ee53ae78e60e9d7df32ab01f6207aa149688afa9cc3f3806  hooks/session-history-mirror.sh"
-    "cf23aae255e7ee23f863a9fe69133e9419fded788b3a18ed2db1ca4056273bc0  hooks/edit-guard.sh"
+    "503f4334874b18a5982079d262ca658772165a982b06a43ff73dcacb4bf72127  hooks/edit-guard.sh"
     "9e06eaa16960dff49881234c8a479c2f8d2dd8d672283056e1591c4528e755ab  commands/checkpoint.md"
     "5e2d95e69e5a6fe849ec7301f0f4c5844a308f14564af6089e25cb49763390cb  commands/wrap.md"
     "08f416f3d67c183d466d02f3909c79f8cc00da9b9a396d3cafd77c438f33e898  skills/store-secret/SKILL.md"

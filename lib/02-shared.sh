@@ -946,7 +946,8 @@ cs_seat_news_told() {  # meta_dir, claude|codex, conversation id, pid or 0
 # A path is recorded by the folder git resolves it to, so a link, a relative
 # spelling joined to the folder it is relative to, and the letter case a
 # folder was typed in reach the same line; the file's own name is taken as
-# given. Not seen: files a shell command changes. Between a claim and the write
+# given. Whether a path lies under .cs/ is asked of that folder too, so ".."
+# and a link lead no file past the guard. Not seen: files a shell command changes. Between a claim and the write
 # it was made for (a permission question can stand between them) the path has
 # no change to protect, and the other agent can claim it.
 cs_edit_claim() {  # meta_dir, claude|codex, absolute path...
@@ -968,24 +969,31 @@ cs_edit_claim() {  # meta_dir, claude|codex, absolute path...
 
 # cs_edit_claim's work, under the lock when the other seat is live.
 _cs_edit_claim_paths() {  # log, other seat when it is live, meta_dir, seat, path...
-    local log="$1" other="$2" meta="$3" seat="$4" path folder rest where blob last meta_real name theirs="" tab=$'\t' nl=$'\n'
+    local log="$1" other="$2" meta="$3" seat="$4" path folder rest where up skip blob last name theirs="" tab=$'\t' nl=$'\n'
     local claims=()
     shift 4
-    meta_real=$(cd -P -- "$meta" 2>/dev/null && pwd -P) || return 2
     for path in "$@"; do
         case "$path" in *"$nl"*) return 2 ;; /*) ;; *) return 2 ;; esac
-        case "$path" in "$meta"/*|"$meta_real"/*) continue ;; esac
-        # The nearest folder that exists, and the rest of the path below it.
-        folder=${path%/*} rest=${path##*/}
+        # The nearest folder that exists, and the rest of the path below it. A
+        # ".." there undoes the missing folder before it, which can be no link.
+        folder=${path%/*} rest=${path##*/} skip=0
         while [ -n "$folder" ] && [ ! -d "$folder" ]; do
-            rest="${folder##*/}/$rest" folder=${folder%/*}
+            up=${folder##*/} folder=${folder%/*}
+            case "$up" in
+                ''|.) ;;
+                ..) skip=$((skip + 1)) ;;
+                *) if [ "$skip" -gt 0 ]; then skip=$((skip - 1)); else rest="$up/$rest"; fi ;;
+            esac
         done
+        while [ "$skip" -gt 0 ]; do folder="$folder/.." skip=$((skip - 1)); done
         folder=${folder:-/}
         where=$(_cs_git_at "$folder" rev-parse --show-toplevel --show-prefix 2>/dev/null) || continue
         path="${where%%"$nl"*}/"
         case "$where" in *"$nl"*) path="$path${where#*"$nl"}" ;; esac
+        up=${path%/}
+        while [ -n "$up" ] && ! [ "$up" -ef "$meta" ]; do up=${up%/*}; done
+        [ -z "$up" ] || continue
         path="$path$rest"
-        case "$path" in "$meta_real"/*) continue ;; esac
         blob=$(_cs_git_at "$folder" rev-parse -q --verify "HEAD:./$rest" 2>/dev/null) || blob=-
         last=""
         if [ -f "$log" ]; then

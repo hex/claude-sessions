@@ -81,6 +81,10 @@ test_every_spelling_of_a_file_is_one_file() {
     printf 'x\n' > "$DIR/not/yet/there.txt"
     assert_eq "1:Codex has changed and not committed:" "$(_claim claude "$TEST_TMPDIR/link/sub dir/new.txt")" "through a link" || return 1
     assert_eq "1:Codex has changed and not committed:" "$(_claim claude "$DIR/not/yet/there.txt")" "in a folder made since" || return 1
+    assert_eq "1:Codex has changed and not committed:" "$(_claim claude "$DIR/no such/../not/yet/there.txt")" "back out of a folder that is not there" || return 1
+    assert_eq "1:Codex has changed and not committed:" "$(_claim claude "$META/../not/yet/there.txt")" "back out of .cs" || return 1
+    ln -s "$DIR/not" "$META/out"
+    assert_eq "1:Codex has changed and not committed:" "$(_claim claude "$META/out/yet/there.txt")" "through a link that leaves .cs" || return 1
 }
 
 # What the guard leaves alone, and what it cannot judge: both let the edit
@@ -95,6 +99,15 @@ test_what_needs_no_claim_and_what_it_cannot_tell() {
     assert_eq "2:" "$(_claim codex "$DIR/a.txt")" "a log that cannot be written" || return 1
 }
 
+# PATH without the folders that hold a codex: this machine can have one.
+_path_without_codex() {
+    local dir kept="" IFS=:
+    for dir in $PATH; do
+        [ -x "$dir/codex" ] || kept="$kept${kept:+:}$dir"
+    done
+    printf '%s\n' "$kept"
+}
+
 # What the hook answers a tool call of Claude's: the decision and the first
 # line of its reason, nothing when it lets the call through. Its status shows
 # when it is not 0. HOOK_DIR names another copy of the hooks.
@@ -104,7 +117,7 @@ _hook() {  # tool, path [env...]
     input=$(jq -nc --arg tool "$tool" --arg path "$path" --arg cwd "$DIR" \
         '{tool_name: $tool, cwd: $cwd, tool_input: (if $tool == "NotebookEdit" then {notebook_path: $path} else {file_path: $path} end)}')
     # Not a pipe: the hook can end before it reads its input.
-    out=$(env CLAUDE_SESSION_META_DIR="$META" CODEX_HOME="$TEST_TMPDIR/codex" "$@" \
+    out=$(env CLAUDE_SESSION_META_DIR="$META" CODEX_HOME="$TEST_TMPDIR/codex" PATH="$(_path_without_codex)" "$@" \
         bash "${HOOK_DIR:-$SCRIPT_DIR/../hooks}/edit-guard.sh" 2>&1 <<< "$input") || rc=$?
     [ "$rc" = 0 ] || printf 'status %s ' "$rc"
     [ -z "$out" ] || printf '%s' "$out" | jq -r '.hookSpecificOutput | "\(.hookEventName) \(.permissionDecision): \(.permissionDecisionReason)"' 2>&1 | head -1
@@ -126,13 +139,28 @@ test_the_hook_refuses_claude_what_codex_has_changed() {
     assert_eq "1:Claude Code has changed and not committed:" "$(_claim codex "$DIR/b.txt")" "is Claude's from there on" || return 1
 }
 
+# What Claude changes before the first cs <name> --codex ever run on a machine
+# is claimed too: the codex that opens next would find it unprotected.
+test_the_hook_claims_from_the_day_codex_is_installed() {
+    _shared_session || return 1
+    rm "$META/local/codex.lock"
+    mkdir "$TEST_TMPDIR/bin"
+    printf '#!/bin/sh\n' > "$TEST_TMPDIR/bin/codex" && chmod +x "$TEST_TMPDIR/bin/codex"
+    assert_eq "" "$(_hook Edit "$DIR/b.txt")" "no codex on this machine" || return 1
+    assert_not_exists "$META/local/edits" "nothing is recorded there" || return 1
+    assert_eq "" "$(_hook Edit "$DIR/a.txt" PATH="$TEST_TMPDIR/bin:$(_path_without_codex)")" "codex is installed and was never opened" || return 1
+    printf 'two\n' >> "$DIR/a.txt"
+    echo $$ > "$META/local/codex.lock"
+    assert_eq "1:Claude Code has changed and not committed:" "$(_claim codex "$DIR/a.txt")" "the first codex is refused it" || return 1
+}
+
 # A guard that breaks lets the edit through, and says nothing.
 test_the_hook_never_stops_an_edit_by_accident() {
     _shared_session || return 1
     mkdir "$TEST_TMPDIR/codex"
     _claim codex "$DIR/a.txt" > /dev/null
     printf 'two\n' >> "$DIR/a.txt"
-    assert_eq "" "$(_hook Edit "$DIR/a.txt")" "no codex was ever opened by cs here" || return 1
+    assert_eq "" "$(_hook Edit "$DIR/a.txt")" "a machine without codex" || return 1
     touch "$TEST_TMPDIR/codex/cs.config.toml"
     assert_eq "" "$(_hook Edit "$DIR/a.txt" CLAUDE_SESSION_META_DIR=)" "outside a session" || return 1
     assert_eq "" "$(_hook Edit "")" "a call with no path" || return 1
@@ -143,7 +171,7 @@ test_the_hook_never_stops_an_edit_by_accident() {
     echo 'cs_edit_claim() { exit 2; }' > "$TEST_TMPDIR/hooks/cs-shared.sh"
     assert_eq "" "$(HOOK_DIR="$TEST_TMPDIR/hooks" _hook Edit "$DIR/a.txt")" "a claim that fails" || return 1
     printf '#!/bin/sh\nexit 2\n' > "$TEST_TMPDIR/git" && chmod +x "$TEST_TMPDIR/git"
-    assert_eq "" "$(_hook Edit "$DIR/a.txt" PATH="$TEST_TMPDIR:$PATH")" "a git that fails" || return 1
+    assert_eq "" "$(_hook Edit "$DIR/a.txt" PATH="$TEST_TMPDIR:$(_path_without_codex)")" "a git that fails" || return 1
 }
 
 # The log of claims grows with every edit. An open drops it only when no line
@@ -165,6 +193,7 @@ test_an_open_drops_the_claims_that_are_settled() {
 }
 
 run_test test_the_hook_refuses_claude_what_codex_has_changed
+run_test test_the_hook_claims_from_the_day_codex_is_installed
 run_test test_the_hook_never_stops_an_edit_by_accident
 run_test test_an_open_drops_the_claims_that_are_settled
 run_test test_a_changed_file_is_its_owners_until_it_is_committed

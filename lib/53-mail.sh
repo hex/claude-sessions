@@ -606,8 +606,9 @@ _mail_codex_send() {  # thread or "", id of the message it answers or "", body
     _mail_keep_sent "$line" "$(printf '%010d' "$now")-$id.json"
     info "sent to Codex (thread $thread); its answer comes to you as mail when it ends that turn"
     # cs tells Claude of what an ending codex leaves unanswered, and one that
-    # ended just now may have looked before the record was there.
-    [ -n "$(cs_seat_pid "$meta" codex)" ] || _mail_codex_answer "$id" --closed
+    # ended just now may have looked before the record was there. Another codex
+    # in the seat by now has a conversation of its own.
+    [ "$(cs_seat_pid "$meta" codex)" = "$pid" ] || _mail_codex_answer "$id" --closed
     _mail_codex_wake_note "$mine"
 }
 
@@ -668,7 +669,9 @@ _mail_codex_answer() {  # request id, [--interrupted|--closed]
 }
 
 # _mail_codex_answer's work, under the lock of the requests, so that two
-# endings of one request make one mail.
+# endings of one request make one mail. The mail is written before the record
+# goes: a process killed between the two can repeat an answer, and the other
+# order would lose it. Decided; do not re-fix.
 _mail_codex_end() {  # request id, "" or --interrupted or --closed, body
     local id="$1" body="$3" kind=notify record="$CLAUDE_SESSION_META_DIR/local/codex-requests/$1.json"
     local thread turn closed maildir me now line answer

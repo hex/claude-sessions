@@ -609,6 +609,16 @@ _refuse_unreadable_lock() {  # name
         || error "cs -rm: cs cannot read $unread, so it cannot tell whether session $1 is live; nothing was removed. Make that file readable, or delete it if $1 is closed, then remove $1"
 }
 
+# Refuses cs -rm of session <name> without --force while claude or codex has
+# it open. Called directly, before the question and again after the answer: an
+# agent can open the session while the question waits.
+_refuse_live_without_force() {  # name, force
+    local who
+    [ -z "$2" ] || return 0
+    who=$(cs_live_seats "$SESSIONS_ROOT/$1/.cs")
+    [ -z "$who" ] || error "Session '$1' is live ($who); use --force to remove anyway"
+}
+
 # The first session whose folder lies inside session <name>'s
 # (_cs_entry_inside) and that is live, by its lock or its remote-control
 # server, as "<pid> <session>", or whose lock cs cannot read, as
@@ -891,11 +901,7 @@ _remove_one_session() {
         error "Session not found: $session_name"
     fi
 
-    if [ -z "$force" ]; then
-        local who
-        who=$(cs_live_seats "$session_dir/.cs")
-        [ -z "$who" ] || error "Session '$session_name' is live ($who); use --force to remove anyway"
-    fi
+    _refuse_live_without_force "$session_name" "$force"
 
     # An encrypted session mounts its vault inside the session directory by
     # convention, and rm -rf recurses into a mount: removing the session would
@@ -976,6 +982,7 @@ Add --delete-files to remove $them with --force"
                     info "Cancelled"
                     return 0
                 fi
+                _refuse_live_without_force "$session_name" "$force"
                 # A claim placed on the worktree while the confirm waited
                 # refuses before anything changes. The check holds the
                 # claims' mutex through the removal; what runs under it
@@ -1067,6 +1074,7 @@ Add --delete-files to remove $them with --force"
         info "Cancelled"
         return 0
     fi
+    _refuse_live_without_force "$session_name" "$force"
 
     # A group goes with its jobs closed, each as abandoned, and their claims
     # released: --force does both; without it, a job made while the confirm

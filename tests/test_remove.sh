@@ -153,6 +153,36 @@ test_remove_discards_pending_spawn_brief() {
     [ -f "$CS_SESSIONS_ROOT/.spawn/other.brief.md" ] || { echo "  another session's brief was deleted"; return 1; }
 }
 
+# An agent that opens the session while the question waits keeps its folder:
+# the answer was given for a session nobody had open. The generator waits for
+# the listing cs prints right before it asks, so the lock comes after the
+# first live check.
+test_remove_keeps_a_session_opened_while_it_asked() {
+    local name dir out="$TEST_TMPDIR/asked" rc
+    create_test_session asked > /dev/null
+    git -C "$CS_SESSIONS_ROOT/asked" init -q
+    git -C "$CS_SESSIONS_ROOT/asked" add CLAUDE.md
+    git -C "$CS_SESSIONS_ROOT/asked" -c user.email=t@t -c user.name=t commit -qm seed
+    git -C "$CS_SESSIONS_ROOT/asked" worktree add -q "$CS_SESSIONS_ROOT/asked@t" -b cs/t
+    for name in asked@t asked; do
+        dir="$CS_SESSIONS_ROOT/$name" rc=0
+        mkdir -p "$dir/.cs/local"
+        echo mine > "$dir/mine.txt"
+        : > "$out"
+        {
+            for _ in $(seq 100); do
+                ! grep -q 'Also deletes' "$out" || break
+                sleep 0.1
+            done
+            echo "$$" > "$dir/.cs/local/codex.lock"
+            echo y
+        } | CS_ASSUME_TTY=1 "$CS_BIN" -rm "$name" > "$out" 2>&1 || rc=$?
+        assert_eq "1:Error: Session '$name' is live (Codex pid $$); use --force to remove anyway" "$rc:$(tail -1 "$out")" "$name is refused" || return 1
+        assert_file_exists "$dir/mine.txt" "$name stays whole" || return 1
+        rm "$dir/.cs/local/codex.lock"
+    done
+}
+
 test_remove_worktree_session_discards_seeds() {
     local base="$CS_SESSIONS_ROOT/wbase"
     create_test_session wbase >/dev/null
@@ -2394,6 +2424,7 @@ test_remove_force_takes_a_group_that_holds_its_own_member() {
 }
 run_test test_remove_keeps_a_folder_that_holds_a_live_session
 run_test test_remove_keeps_a_folder_that_holds_a_served_session_with_no_lock
+run_test test_remove_keeps_a_session_opened_while_it_asked
 run_test test_remove_keeps_a_session_whose_lock_it_cannot_read
 run_test test_remove_keeps_a_folder_that_holds_a_claimed_member
 run_test test_remove_keeps_a_folder_that_holds_a_claims_group

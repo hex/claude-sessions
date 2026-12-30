@@ -2857,7 +2857,8 @@ cs_seat_news_told() {  # meta_dir, claude|codex, conversation id, pid or 0
 # A path is recorded by the folder git resolves it to, so a link, a relative
 # spelling joined to the folder it is relative to, and the letter case a
 # folder was typed in reach the same line; the file's own name is taken as
-# given. Not seen: files a shell command changes. Between a claim and the write
+# given. Whether a path lies under .cs/ is asked of that folder too, so ".."
+# and a link lead no file past the guard. Not seen: files a shell command changes. Between a claim and the write
 # it was made for (a permission question can stand between them) the path has
 # no change to protect, and the other agent can claim it.
 cs_edit_claim() {  # meta_dir, claude|codex, absolute path...
@@ -2879,24 +2880,31 @@ cs_edit_claim() {  # meta_dir, claude|codex, absolute path...
 
 # cs_edit_claim's work, under the lock when the other seat is live.
 _cs_edit_claim_paths() {  # log, other seat when it is live, meta_dir, seat, path...
-    local log="$1" other="$2" meta="$3" seat="$4" path folder rest where blob last meta_real name theirs="" tab=$'\t' nl=$'\n'
+    local log="$1" other="$2" meta="$3" seat="$4" path folder rest where up skip blob last name theirs="" tab=$'\t' nl=$'\n'
     local claims=()
     shift 4
-    meta_real=$(cd -P -- "$meta" 2>/dev/null && pwd -P) || return 2
     for path in "$@"; do
         case "$path" in *"$nl"*) return 2 ;; /*) ;; *) return 2 ;; esac
-        case "$path" in "$meta"/*|"$meta_real"/*) continue ;; esac
-        # The nearest folder that exists, and the rest of the path below it.
-        folder=${path%/*} rest=${path##*/}
+        # The nearest folder that exists, and the rest of the path below it. A
+        # ".." there undoes the missing folder before it, which can be no link.
+        folder=${path%/*} rest=${path##*/} skip=0
         while [ -n "$folder" ] && [ ! -d "$folder" ]; do
-            rest="${folder##*/}/$rest" folder=${folder%/*}
+            up=${folder##*/} folder=${folder%/*}
+            case "$up" in
+                ''|.) ;;
+                ..) skip=$((skip + 1)) ;;
+                *) if [ "$skip" -gt 0 ]; then skip=$((skip - 1)); else rest="$up/$rest"; fi ;;
+            esac
         done
+        while [ "$skip" -gt 0 ]; do folder="$folder/.." skip=$((skip - 1)); done
         folder=${folder:-/}
         where=$(_cs_git_at "$folder" rev-parse --show-toplevel --show-prefix 2>/dev/null) || continue
         path="${where%%"$nl"*}/"
         case "$where" in *"$nl"*) path="$path${where#*"$nl"}" ;; esac
+        up=${path%/}
+        while [ -n "$up" ] && ! [ "$up" -ef "$meta" ]; do up=${up%/*}; done
+        [ -z "$up" ] || continue
         path="$path$rest"
-        case "$path" in "$meta_real"/*) continue ;; esac
         blob=$(_cs_git_at "$folder" rev-parse -q --verify "HEAD:./$rest" 2>/dev/null) || blob=-
         last=""
         if [ -f "$log" ]; then
@@ -18101,8 +18109,9 @@ _mail_codex_send() {  # thread or "", id of the message it answers or "", body
     _mail_keep_sent "$line" "$(printf '%010d' "$now")-$id.json"
     info "sent to Codex (thread $thread); its answer comes to you as mail when it ends that turn"
     # cs tells Claude of what an ending codex leaves unanswered, and one that
-    # ended just now may have looked before the record was there.
-    [ -n "$(cs_seat_pid "$meta" codex)" ] || _mail_codex_answer "$id" --closed
+    # ended just now may have looked before the record was there. Another codex
+    # in the seat by now has a conversation of its own.
+    [ "$(cs_seat_pid "$meta" codex)" = "$pid" ] || _mail_codex_answer "$id" --closed
     _mail_codex_wake_note "$mine"
 }
 
@@ -18163,7 +18172,9 @@ _mail_codex_answer() {  # request id, [--interrupted|--closed]
 }
 
 # _mail_codex_answer's work, under the lock of the requests, so that two
-# endings of one request make one mail.
+# endings of one request make one mail. The mail is written before the record
+# goes: a process killed between the two can repeat an answer, and the other
+# order would lose it. Decided; do not re-fix.
 _mail_codex_end() {  # request id, "" or --interrupted or --closed, body
     local id="$1" body="$3" kind=notify record="$CLAUDE_SESSION_META_DIR/local/codex-requests/$1.json"
     local thread turn closed maildir me now line answer
@@ -32228,6 +32239,16 @@ _refuse_unreadable_lock() {  # name
         || error "cs -rm: cs cannot read $unread, so it cannot tell whether session $1 is live; nothing was removed. Make that file readable, or delete it if $1 is closed, then remove $1"
 }
 
+# Refuses cs -rm of session <name> without --force while claude or codex has
+# it open. Called directly, before the question and again after the answer: an
+# agent can open the session while the question waits.
+_refuse_live_without_force() {  # name, force
+    local who
+    [ -z "$2" ] || return 0
+    who=$(cs_live_seats "$SESSIONS_ROOT/$1/.cs")
+    [ -z "$who" ] || error "Session '$1' is live ($who); use --force to remove anyway"
+}
+
 # The first session whose folder lies inside session <name>'s
 # (_cs_entry_inside) and that is live, by its lock or its remote-control
 # server, as "<pid> <session>", or whose lock cs cannot read, as
@@ -32510,11 +32531,7 @@ _remove_one_session() {
         error "Session not found: $session_name"
     fi
 
-    if [ -z "$force" ]; then
-        local who
-        who=$(cs_live_seats "$session_dir/.cs")
-        [ -z "$who" ] || error "Session '$session_name' is live ($who); use --force to remove anyway"
-    fi
+    _refuse_live_without_force "$session_name" "$force"
 
     # An encrypted session mounts its vault inside the session directory by
     # convention, and rm -rf recurses into a mount: removing the session would
@@ -32595,6 +32612,7 @@ Add --delete-files to remove $them with --force"
                     info "Cancelled"
                     return 0
                 fi
+                _refuse_live_without_force "$session_name" "$force"
                 # A claim placed on the worktree while the confirm waited
                 # refuses before anything changes. The check holds the
                 # claims' mutex through the removal; what runs under it
@@ -32686,6 +32704,7 @@ Add --delete-files to remove $them with --force"
         info "Cancelled"
         return 0
     fi
+    _refuse_live_without_force "$session_name" "$force"
 
     # A group goes with its jobs closed, each as abandoned, and their claims
     # released: --force does both; without it, a job made while the confirm
@@ -37699,8 +37718,7 @@ main() {
     if [ -L "$session_dir" ]; then
         session_dir="$(_resolve_symlink_dir "$session_dir")"
     fi
-    local is_new="false" beside=""
-    ! _open_beside "$session_dir/.cs" "$codex_flag" || beside=1
+    local is_new="false"
 
     if [ -n "$wt_base" ]; then
         # Worktree session: create from the base, or open the existing one.
@@ -37770,7 +37788,7 @@ main() {
             # inbox.jsonl or queue file from the shipped versions, and both
             # conversions touch only .cs/local — never project files.
             # None of it runs under a conversation the other agent has open.
-            if [ -z "$beside" ]; then
+            if ! _open_beside "$session_dir/.cs" "$codex_flag"; then
                 migrate_mailbox "$session_dir"
                 _queue_convert_legacy "$session_dir/.cs/local"
                 # Phase 18 alone: create_worktree_session writes this file once,
@@ -37820,7 +37838,8 @@ main() {
         # command, the migration and the lock all come after. The spawn
         # token is read here, not taken: launch_claude_code takes it.
         _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended" first "${CS_SPAWN_TOKEN:-}"
-        if [ -n "$beside" ]; then
+        # Asked here and not earlier: the gate can wait on a person.
+        if _open_beside "$session_dir/.cs" "$codex_flag"; then
             # The refusals the steps below make before they write. No vault is
             # involved: an encrypted session does not open in Codex.
             cs_assert_local_untracked "$session_dir"

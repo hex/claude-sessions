@@ -29,7 +29,9 @@ cwd=$(jq -er '.cwd | strings | select(startswith("/") and (test("[[:cntrl:]]")|n
 record_conversation() {
     local dir
     case "${CS_LEAD_PID:-}" in ''|0*|*[!0-9]*) return 0 ;; esac
-    command -v cs_local_dir >/dev/null && command -v cs_write_atomic >/dev/null || return 0
+    command -v cs_local_dir >/dev/null && command -v cs_write_atomic >/dev/null && command -v cs_seat_pid >/dev/null || return 0
+    # A codex that lost its seat to a --force open can still take prompts.
+    [ "$(cs_seat_pid "$meta" codex)" = "$CS_LEAD_PID" ] || return 0
     dir=$(cs_local_dir "$meta") || return 0
     [ ! -L "$dir/codex-conversation" ] || return 0
     CS_WRITE_QUIET=1 cs_write_atomic "$dir/codex-conversation" printf '%s %s\n' "$CS_LEAD_PID" "$id" || true

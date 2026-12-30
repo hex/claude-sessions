@@ -335,7 +335,7 @@ Runs after any file modification (Write or Edit), providing crash recovery for a
 - Runs in background to avoid blocking the session
 - In an unattended run's worktree, runs git on the git folders the run's first start recorded (`run/gitdir` and `run/common` in its run folder), never through the worktree's `.git` file, which the run's shell can rewrite to lead to a config naming a filter or fsmonitor program; a run whose records cs cannot trust (missing, through a link, or a `commondir` naming another folder) gets no snapshot
 
-## codex-hook.sh (SessionStart, PostToolUse and SessionEnd)
+## codex-hook.sh (Codex's own hooks)
 
 `cs <name> --codex` sets `CS_AGENT=codex` and passes the session name and
 folder to the [Codex profile](configuration.md#codex-profile). The hook
@@ -363,12 +363,18 @@ When you quit Codex, SessionEnd deletes the autosave ref of each conversation
 from that run, including any you left with `/new`. If the terminal closes or
 Codex crashes, the refs stay.
 
+Three events serve the [Claude Code beside it](commands.md#claude-code-and-codex-side-by-side):
+
+- At each prompt, UserPromptSubmit gives Codex a note, once, that Claude Code joined or left. It saves which conversation Codex is in, for `cs -msg --codex`, and notes which of Claude's requests this turn takes. A request that an interrupted turn left open ends there, and Claude gets a mail about it.
+- Before an `apply_patch`, PreToolUse refuses the whole patch if Claude changed one of its files and hasn't committed it. Otherwise it claims each file for Codex, as `edit-guard.sh` does for Claude.
+- At the end of a turn, Stop mails Codex's last message to Claude for each request of that turn. SessionEnd mails Claude about the requests still open.
+
 ## edit-guard.sh (PreToolUse on Write/Edit/NotebookEdit)
 
 Keeps Claude off a file that this session's Codex changed and hasn't committed, while both have [the session open](commands.md#claude-code-and-codex-side-by-side):
 - Refuses the edit with a `deny` that names the file and says what to do. Codex's hook refuses Codex the same way
 - Claims each file it lets through, in `.cs/local/edits`. The claim counts once the file differs from `HEAD`, and until a commit or a revert
-- Runs only in a session `cs` opened. On a machine that has no `cs.config.toml` in Codex's folder, where `cs <name> --codex` never ran, it ends before it starts any process
+- Runs only in a session `cs` opened. Where `codex` isn't installed, it ends before it starts any process
 - Lets the edit through, with exit status 0, on any error of its own
 - Counts a `claude` started from Codex's shell as Codex
 

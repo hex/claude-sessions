@@ -794,8 +794,7 @@ main() {
     if [ -L "$session_dir" ]; then
         session_dir="$(_resolve_symlink_dir "$session_dir")"
     fi
-    local is_new="false" beside=""
-    ! _open_beside "$session_dir/.cs" "$codex_flag" || beside=1
+    local is_new="false"
 
     if [ -n "$wt_base" ]; then
         # Worktree session: create from the base, or open the existing one.
@@ -865,7 +864,7 @@ main() {
             # inbox.jsonl or queue file from the shipped versions, and both
             # conversions touch only .cs/local — never project files.
             # None of it runs under a conversation the other agent has open.
-            if [ -z "$beside" ]; then
+            if ! _open_beside "$session_dir/.cs" "$codex_flag"; then
                 migrate_mailbox "$session_dir"
                 _queue_convert_legacy "$session_dir/.cs/local"
                 # Phase 18 alone: create_worktree_session writes this file once,
@@ -915,7 +914,8 @@ main() {
         # command, the migration and the lock all come after. The spawn
         # token is read here, not taken: launch_claude_code takes it.
         _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended" first "${CS_SPAWN_TOKEN:-}"
-        if [ -n "$beside" ]; then
+        # Asked here and not earlier: the gate can wait on a person.
+        if _open_beside "$session_dir/.cs" "$codex_flag"; then
             # The refusals the steps below make before they write. No vault is
             # involved: an encrypted session does not open in Codex.
             cs_assert_local_untracked "$session_dir"

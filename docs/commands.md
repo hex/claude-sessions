@@ -387,13 +387,13 @@ For launchers that cannot press a key, `cs <name> --resume` answers `y` without 
 
 - Codex works in the same folder, with the same notes and secrets. `cs <name>` still opens Claude Code, and its conversation stays as you left it.
 - You need `codex` on `PATH`. A machine without Claude Code is fine.
-- The first open writes cs's hooks to a [Codex profile](configuration.md#codex-profile). Codex then asks you to trust the folder, and after that to review the three hooks. Accept all three. Without the hooks, cs can't resume the conversation or autosave what Codex edits.
+- The first open writes cs's hooks to a [Codex profile](configuration.md#codex-profile). Codex then asks you to trust the folder, and after that to review the six hooks. Accept all six. Without them, cs can't resume the conversation or autosave what Codex edits, Claude gets no answer to the work it hands over, and nothing keeps Codex off Claude's uncommitted files.
 - The next `--codex` open asks `Continue previous Codex conversation? [Y/n]`. `n` starts a fresh conversation, Escape cancels the launch, and any other key resumes. `--resume` answers `y`. If Codex can't resume the conversation, cs says so and starts a fresh one.
 - cs knows a conversation from its first prompt on. If you leave before that, the next open offers the one before it.
 - A pending rotation handoff and a staged spawn seed wait for the next open in Claude Code. cs prints a line for each.
 - `--codex` doesn't work with `--remote`, `--panes` or `-finish`. cs also refuses it for a group, a session with an unattended run going, a session that took a fenced job, and an [encrypted session](session-layout.md#encrypted-sessions). cs checks this before it writes anything, and once more when it holds Codex's lock.
 - If your Codex config keeps your environment from the commands Codex runs, cs still passes its own settings to them, except `CS_SECRETS_PASSWORD`. Secrets that need that password won't open there.
-- A Codex conversation gets no resume digest, no list of other sessions, no rotation, and no wake-ups for mail or queued tasks. See [the Codex hook](hooks.md#codex-hooksh-sessionstart-posttooluse-and-sessionend) for what it does get.
+- A Codex conversation gets no resume digest, no list of other sessions, no rotation, and no wake-ups for mail or queued tasks. See [the Codex hook](hooks.md#codex-hooksh-codexs-own-hooks) for what it does get.
 
 ### Claude Code and Codex side by side
 

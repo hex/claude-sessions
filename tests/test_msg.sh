@@ -2755,7 +2755,8 @@ test_codex_answers_that_are_empty_or_too_long() {
 
 # sender has a codex beside its claude: HOLDER is the process in codex's seat,
 # with the conversation it is in on record. The fake codex on PATH keeps the
-# arguments of its last run and ends as $FAKE_CODEX_RC says.
+# arguments of its last run, ends as $FAKE_CODEX_RC says, and puts the pid
+# $FAKE_CODEX_SEAT in the seat, as a codex that opens meanwhile does.
 CODEX_TALK=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
 _codex_beside_sender() {
     mkdir -p "$TEST_TMPDIR/bin"
@@ -2764,6 +2765,7 @@ _codex_beside_sender() {
 [ "${FAKE_CODEX_RC:-0}" = 0 ] || { echo "no such thread"; exit "$FAKE_CODEX_RC"; }
 cp "$CLAUDE_SESSION_META_DIR"/local/codex-requests/*.json "$FAKE_CODEX_OUT.record"
 printf '%s\0' "$@" > "$FAKE_CODEX_OUT"
+[ -z "${FAKE_CODEX_SEAT:-}" ] || echo "$FAKE_CODEX_SEAT" > "$CLAUDE_SESSION_META_DIR/local/codex.lock"
 FAKE
     chmod +x "$TEST_TMPDIR/bin/codex"
     sleep 120 > /dev/null 2>&1 &
@@ -2826,6 +2828,15 @@ test_a_message_codex_cannot_take_is_refused_with_the_reason() {
     assert_file_not_exists "$TEST_TMPDIR/queued" "codex was handed nothing" || return 1
 }
 
+# A codex that closed as the text was queued told Claude of the requests it
+# knew, and another codex in its seat by then has a conversation of its own.
+test_a_codex_that_closed_during_the_send_is_told() {
+    _codex_beside_sender
+    assert_output_contains "$(FAKE_CODEX_SEAT=$$ _msg --codex hi)" "^0:sent to Codex" "the send" || return 1
+    assert_eq "true" "$(jq -r .closed "$CLAUDE_SESSION_META_DIR"/local/codex-requests/*.json)" "the request waits in the closed conversation" || return 1
+    assert_output_contains "$("$CS_BIN" -msg)" "Codex closed before it took up this request" "and Claude hears it" || return 1
+}
+
 # An answer wakes an idle claude as any mail does, unless the budget is spent.
 test_the_send_says_when_the_answer_will_not_wake_claude() {
     _codex_beside_sender
@@ -2841,6 +2852,7 @@ test_the_send_says_when_the_answer_will_not_wake_claude() {
 run_test test_a_codex_request_belongs_to_the_turn_that_takes_it
 run_test test_claude_sends_codex_work_and_gets_the_answer_in_its_thread
 run_test test_a_message_codex_cannot_take_is_refused_with_the_reason
+run_test test_a_codex_that_closed_during_the_send_is_told
 run_test test_the_send_says_when_the_answer_will_not_wake_claude
 run_test test_codex_answers_a_request_once
 run_test test_codex_answers_that_are_empty_or_too_long

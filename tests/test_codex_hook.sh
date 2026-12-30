@@ -17,6 +17,7 @@ _codex_session() {
 test_codex_binding() {
     _codex_session || return 1
     export CS_LEAD_PID=$$
+    echo "$$" > "$session/.cs/local/codex.lock"
     local source input output
     for source in startup resume; do
         input=$(jq --arg dir "$session" '.cwd=$dir' "$fixtures/session-start-$source.json")
@@ -107,6 +108,7 @@ test_codex_prompt_binds_and_interrupts() {
     _codex_session || return 1
     export CS_LEAD_PID=$$ CS_BIN
     local dir="$session/.cs/local" input
+    echo "$$" > "$dir/codex.lock"
     input=$(jq --arg dir "$session" '.cwd=$dir' "$fixtures/user-prompt.json") || return 1
     _request 1-1-1 "" || return 1
     _request 1-1-2 prior || return 1
@@ -117,6 +119,23 @@ test_codex_prompt_binds_and_interrupts() {
 }
 
 run_test test_codex_prompt_binds_and_interrupts
+
+# A codex that lost its seat to a --force open can still run. Its prompts leave
+# the record of the codex in the seat alone, which cs -msg --codex sends by.
+test_codex_out_of_its_seat_leaves_the_record() {
+    _codex_session || return 1
+    local input holder
+    input=$(jq --arg dir "$session" '.cwd=$dir' "$fixtures/user-prompt.json") || return 1
+    sleep 60 &
+    holder=$!
+    echo "$holder" > "$session/.cs/local/codex.lock"
+    echo "$holder theirs" > "$session/.cs/local/codex-conversation"
+    CS_LEAD_PID=$$ "$hook" user-prompt <<< "$input" > /dev/null || return 1
+    kill "$holder"
+    assert_eq "$holder theirs" "$(cat "$session/.cs/local/codex-conversation")" "the record of the seat's holder" || return 1
+}
+
+run_test test_codex_out_of_its_seat_leaves_the_record
 test_codex_seat_news() {
     _codex_session || return 1
     local input output
