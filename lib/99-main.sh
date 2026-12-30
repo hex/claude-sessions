@@ -402,6 +402,7 @@ main() {
     local merge_feature=""
     local remote_flag="" remote_mode=""
     local panes_flag=""
+    local codex_flag=""
 
     # Validate inputs
     local wt_base="" wt_task=""
@@ -436,7 +437,7 @@ main() {
         # rather than opening claude here: no launch folder for either.
         if [ -n "$launch_dir_only" ]; then
             case "$1" in
-                --force|--resume|-finish|--no-panes) ;;
+                --force|--resume|--codex|-finish|--no-panes) ;;
                 *) return 0 ;;
             esac
         fi
@@ -622,6 +623,10 @@ main() {
                 resume_flag="true"
                 shift
                 ;;
+            --codex)
+                codex_flag="true"
+                shift
+                ;;
             --remote)
                 remote_flag="true"
                 shift
@@ -644,7 +649,7 @@ main() {
                 shift
                 ;;
             *)
-                error "Unknown session command: $1. Use -secrets, -queue, -msg, -narrative, -conversations, -config, -usage, -tag, -features, -finish, --force, --resume, --remote, --permission-mode, --panes, or --no-panes."
+                error "Unknown session command: $1. Use -secrets, -queue, -msg, -narrative, -conversations, -config, -usage, -tag, -features, -finish, --force, --resume, --codex, --remote, --permission-mode, --panes, or --no-panes."
                 ;;
         esac
     done
@@ -683,7 +688,7 @@ main() {
     # open with a flag of an open in this terminal, and a launch in a window
     # cs opened itself (CS_UNATTENDED, read before the launch drops it),
     # open as with --no-panes, so no flag and no spawn's seed is dropped.
-    if [ -z "$panes_flag" ] && [ -n "$remote_flag$force_flag$resume_flag$merge_feature${CS_UNATTENDED:-}" ]; then
+    if [ -z "$panes_flag" ] && [ -n "$remote_flag$force_flag$resume_flag$merge_feature$codex_flag${CS_UNATTENDED:-}" ]; then
         panes_flag=off
     fi
     # Set only on the command _group_open_window gives a group's first pane,
@@ -700,6 +705,15 @@ main() {
     if [ -L "$session_dir" ] && [ ! -e "$session_dir" ]; then
         error "Session '$session_name' links to $(readlink "$session_dir"), which does not exist. Restore the project there, or remove the link: rm $(_sq "$session_dir")"
     fi
+    # A cs run from Codex's shell inherits CS_AGENT=codex, by which
+    # codex-hook.sh and cs -doctor know a Codex conversation. Only _run_codex
+    # sets it, for the codex it starts: not for the pre-open command, nor for a
+    # claude.
+    unset CS_AGENT
+    # Before the update offer below, the launch folder of the shell function and
+    # a group's window, none of which a refused open gets.
+    [ -z "$codex_flag" ] \
+        || _codex_refuse "$session_name" "$session_dir" "$remote_flag" "$panes_flag" "$merge_feature"
     # -finish lands a feature in a session that exists: refused here, before
     # any question, rather than after creating the session.
     if [ -n "$merge_feature" ] && [ ! -d "$session_dir" ]; then
@@ -721,7 +735,7 @@ main() {
     # which is another one, or none.
     cs_config_load "$session_dir"
 
-    check_dependencies
+    check_dependencies "$codex_flag"
 
     # Check for updates (non-blocking), then offer one on a terminal before
     # anything below opens or claims the session.
@@ -808,7 +822,7 @@ main() {
             trap 'create_signal=130' INT
             trap 'create_signal=143' TERM
             trap 'create_signal=129' HUP
-            session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task") || create_status=$?
+            session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task" "$codex_flag") || create_status=$?
             eval "${kept_int:-trap - INT}"
             eval "${kept_term:-trap - TERM}"
             eval "${kept_hup:-trap - HUP}"
@@ -855,12 +869,12 @@ main() {
         fi
     elif [ ! -d "$session_dir" ]; then
         # A name cs -spawn staged a seed for is no typo, and the launch asks
-        # the person before it takes the seed. --remote leaves the seed
-        # staged and asks nothing about it, so the name is asked about.
-        [ -z "$remote_flag" ] && [ -f "$SESSIONS_ROOT/.spawn/$session_name.seed" ] \
+        # the person before it takes the seed. --remote and --codex leave the
+        # seed staged and ask nothing about it, so the name is asked about.
+        [ -z "$remote_flag$codex_flag" ] && [ -f "$SESSIONS_ROOT/.spawn/$session_name.seed" ] \
             || _confirm_new_session "$session_name" "$no_create_question"
         is_new="true"
-        create_session_structure "$session_dir"
+        create_session_structure "$session_dir" "$codex_flag"
         # cs created this directory, so its mode is cs's to set. The adopt path
         # deliberately does not do this: there the root is the user's own
         # project, and only the .cs tree inside it belongs to cs.
@@ -917,8 +931,8 @@ $merge_feature
         esac
     fi
 
-    # Launch Claude Code
-    launch_claude_code "$session_name" "$session_dir" "$is_new" "$force_flag" "$merge_feature" "$remote_mode" "$resume_flag" "$launch_unattended"
+    # Launch Claude Code, or codex with --codex
+    launch_claude_code "$session_name" "$session_dir" "$is_new" "$force_flag" "$merge_feature" "$remote_mode" "$resume_flag" "$launch_unattended" "$codex_flag"
 }
 
 main "$@"

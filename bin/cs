@@ -81,158 +81,158 @@ _CS_LOCAL_NAMES='
  chipbg chipfg choice chunk chunk_rel chunk_tmp ci_green claim
  claim_file claim_rc claims claims_rc classic claude_dir claude_links_dir claude_local
  claude_md claude_md_p9 claude_name claude_session_color claude_session_id clean cleanup close
- closed closing cmd code codes codex_profile collisions color
- color_arg colours cols commands commands_bound commands_dir commit commit_rc
- commits common compact compact_body complete config confirm confirmed
- conflict conflicts consent consent_file consent_left container content context
- control_mode conversation copied copy count counts create_confirmed create_signal
- create_status created created_date creds crit critbg critchip critfg
- cs cs_base cs_bin cs_own csi ctop ctx ctx_crit
- ctx_heat ctx_pct ctx_warn cur current current_tokens cursor cut
- cwd cwds d d_real dangling dark dash data
- day_dir dead deadline declined decrypted default_name deferred delete_files
- delete_flag delete_source deleted deleted_count deleted_path delivered denies deny
- deploy_root deployed deployed_version depth derived desc dest dest_dev
- dest_space destination detail diag diagnostic diagrams_off die differing
- digest digits dim_esc dir dir_p direct dirs dirt
- disabled_all disc disc_body discard dispatch dispatcher do_redact dog
- done_len dotgit drifted drop drop_age_state dry_run dst dstlog
- due_at dump e earlier edits effect elapsed empty
- enc_dir enc_output enc_tmp encoded_path encrypt_to encrypted encryption_keys end
- endopts entries entry entry_real entry_seen env_count ep epoch
- err errors esc escaped escaping event everywhere ex
- except exclude exclude_note excluded existing existing_canon existing_content existing_link
- existing_name expected expected_sha explicit_mode exps ext extra f
- f1 f2 f3 f4 fable fact facts facts_kept
- failed fails family feat feature feature_index features fenced
- fenced_job fetch fetched ff ff_err ff_status fields file
- file_had_secrets file_slug filename filepath files files_updated fill filled
- fillsgr filter finder fingerprint first first_head_line first_line first_sentinel
- fiveh fixed fixed_bytes flag flagged fmt fname fo
- fold fold_date folded folder folders footer force force_flag
- force_word forced foreign foreign_line foreign_listing fork format formatted
- found free from from_remote from_version fs full full_cache
- g g4 ga gap gaps gate gate_dirt gate_head
- gate_skipped gating gdir gen generation gh_status gid git_cmd
- git_dir git_head git_raw git_slug git_status_lines gitdir gitignore gitlinks
- gits given glob glob_was_off glyph gold_esc gone got
- grace grants group group_gone group_rc groups growth gtop
- guard h h1 h2 h3 had_e had_recipients half_made
- handoff handoff_arg has_task have havepat hdr head head_branch
- head_end head_ok head_text header headings heads_up healthy held
- held_at held_by helper here hex hidden hidden_archived history
- hit hits holder home_p hook hook_dir hooks_count hooks_dir
- hooks_parent_dir hops host hosts how hu i icon
- id id_file ident identity identity_args ids idx ignored
- import_dest import_notice import_record imported in5 in_l in_sum inbox
- inchip include_archived incoming indent index index_ok indicator_len info_dir
- initial_scan ink inner input input_dir inputs inq inside
- install_dir installed installer intent internal is_lib is_new is_upgrade
- island iso item item_ended items j job jobdir
- jobs join joined journal json k kc_new kc_old
- keep kept kept_hup kept_int kept_term key key_body key_type
- keydir keygen keygen_notes keys kib kind known l
- label lacks landed landing last launch launch_argv launch_dir_only
- launch_prompt launch_unattended layout lead leaf leave left leftover
- legacy len letter level lib light limit line
- line1 line2 line_digest line_max line_path lineno lines lines_read
- lines_to_append link linked links list listed listing literal
- live live_pid live_sessions local_entry local_md local_owned local_path lock
- lock_file lock_meta lock_pid lock_rc lock_session lock_why locked log
- log_dir log_file log_files log_mtimes logdir logged logged_files logrel
- long_valued longer lost lower lum m m1 m2
- m3 machine_id made made_cs made_info made_local mail_args mail_secs
- maildir mailed major malformed managed manager mark mark_args
- marked marker markers marks matches max max_5h max_attempts
- max_ctx max_fail max_len mb mcps_count mdir measure mem
- mem_dir member member_id member_runs members memo memory_path merge
- merge_feature merge_kick merge_status merged merged_names meta meta_dir meta_real
- metadata metas mid migrated mine minor misplaced missing
- mlabel mnt mod mod_file mod_srcs mode model modified
- more mounted move_rc moved moves msg mtime mutex
- n n1 n2 n_after n_differing n_done n_inbox n_items
- n_merged n_open n_parked name named names namespace narrative
- narratives nc_esc nclaims near need nested new new_age
- new_canon new_content new_enc new_json new_uuid new_version newer newest
- newline next nl no_create_question no_hooks no_lock non_exec nonce
- not_integrated not_offered not_offered_file not_open not_utf8 note notes notes_cache
- notes_kept notice noun now now_kb nowref nsum number
- nver o occupied off offers_worktree offset oid old
- old_age old_c old_enc old_head old_ifs old_memory_dir old_sid old_tools
- old_tree old_uuid old_verdict old_window one op open opened
- openings opens opt opts order org origin origin_file
- original original_backend orphan orphans os other other_top others
- ours out out5 out_l out_sum outcome output outside
- over overwrites own own_key own_part own_rest owned_dir owner
- owns_base p pad pad_len padding page pair pane
- panes_flag panes_in_window parent parent_proj parents parsed part party
- password past_frontmatter patch path paths paths_check pattern patterns
- payload pb pct peer peer_writes peers pending pending_handoff
- pending_ver perms_count person phys pid pidlist pinned pinned_keys
- placeholder_bytes placeholder_fill placeholder_open placeholders plain plan platform pointer
- porcelain pos post pq pre prefix prefix_real prefs
- present preserved prev prev_org previous prior prior_binding prior_color
- private probe probe_rc probe_status profile prog program proj
- proj_dir project prompt prompted prune ps_out pubfile public_handoff
- publication_lock published purge_err purge_rc qdir qualified query question
- queued quoted r r4 ra ran ranges raw
- rc rc_file read_kc readable reader reading readme reads
- real real_dir real_path real_pwd real_root real_target reason reasons
- rec receipt recipient_args recipient_digest recipients_dir record record_path recorded
- recorded_head records redact_keys redact_values ref references refs refusal
- refuse refused regenerable registered rel relative releases_url relpath
- rem remaining remedy remote remote_flag remote_in_window remote_mode remote_version
- remove remove_err removed repair replay reply reply_parent reply_thread
- repo repo_name request requests rerun reserve reset reset_epoch
- resolved response rest restore result results resume resume_flag
- resume_id retired review_id reviewer revocation_args rewrite rewritten rg
- rgb rgbs ro role root root_known root_p root_seen
- roots roster rot_id rotate rotations rounds route row
- rows rpath rule rules run run_file runner runs
- s said salt salt_tmp same sample samples saved
- sb scope script script_dir scrub sdir sealed search_files
- search_globs sec second secret_count secret_counts secret_indicator secret_word secrets
- secrets_json secrets_script secs section sections seed seen seen_names
- seen_vars seg segments segs selected self self_bin self_id
- sender sent sentence sep seq service service_word session
- session_color session_dir session_link session_name session_real session_reals sessions sessions_root
- set sets settings settings_file settings_lock settled sha sha7
- shadow shadow_sha shared shell shell_config shift should_store shown
- sid sig_tmp since size sizes skill skills_dir skip
- skipped slabel slot slrc slug snap snapshot snapshot_dir
- sorted source source_backend sources space span spare spawn
- spawn_args spawn_dir spawn_kick spawner spec spelled spid split
- split_line sq src src_dev src_space src_version srclog srv
- stage staged staged_digest staging stale stale_record stalls stamp
- stamped start start5 started startgone startref startw state
- state_file statements states status status_icon status_text statuses stayed
- staying stem step steps stop stops store store_real
- stored stored_names stores strip_name stripped stuck sub subbin
- subfolder submodules subrc suffix sum sums switched system
- sz t tab table tag tag_filter tags tail
- taken taken_ref taker tampered tarball target target_backend target_dir
- target_files targets task task_args task_branch task_count tasks text
- tgroup them theme thread through tid tier timeline
- timeline_branch timeline_file timeout timer tip tips_rc title tjob
- tkey tlaunch tmember tmp tmpdir to todo tok
- token token_id tokens toks tool tools top total
- tracked tracked_tree_is_ours trailers transcript transcripts transport trash_cmd trash_err
- trash_paths trashed tree tries trimmed trip trusted try
- ts tty tui_bin tui_flags tui_output typed unattended unchanged
- uncopied unpinned unpinned_files unread unreadable unresolved unruled unsigned
- untargeted until untracked untracked_count untracked_listing untrusted unusable_age up
- update_arg update_cache_dir updated upper upto url usage use_age
- used user users_copies utf8_rc uuid v v1 v2
- val value value_max valued var var_name vault vault_locked
- ver verb verdict version via via_tmux w w1
- w2 w3 w5 wait waited wakes want warn
- warning was weight what when where wholesale why
- wid width win window with_sig within witness witness_file
- wk woke word words wrap_w wrapper wrc writer
- writes written wt wt_base wt_base_dir wt_base_name wt_branch wt_common
- wt_count wt_dir wt_dirty wt_json wt_listing wt_name wt_real wt_root
- wt_shown wt_task wt_them wt_top wt_untracked x xy y
- y1 y2 yes zsh_completion_dirs zsh_dir
+ closed closing cmd code codes codex codex_flag codex_profile
+ collisions color color_arg colours cols commands commands_bound commands_dir
+ commit commit_rc commits common compact compact_body complete config
+ confirm confirmed conflict conflicts consent consent_file consent_left container
+ content context control_mode conversation copied copy count counts
+ create_confirmed create_signal create_status created created_date creds crit critbg
+ critchip critfg cs cs_base cs_bin cs_own csi ctop
+ ctx ctx_crit ctx_heat ctx_pct ctx_warn cur current current_tokens
+ cursor cut cwd cwds d d_real dangling dark
+ dash data day_dir dead deadline declined decrypted default_name
+ deferred delete_files delete_flag delete_source deleted deleted_count deleted_path delivered
+ denies deny deploy_root deployed deployed_version depth derived desc
+ dest dest_dev dest_space destination detail diag diagnostic diagrams_off
+ die differing digest digits dim_esc dir dir_p direct
+ dirs dirt disabled_all disc disc_body discard dispatch dispatcher
+ do_redact dog done_len dotgit drifted drop drop_age_state dry_run
+ dst dstlog due_at dump e earlier edits effect
+ elapsed empty enc_dir enc_output enc_tmp encoded_path encrypt_to encrypted
+ encryption_keys end ended endopts entries entry entry_real entry_seen
+ env_count ep epoch err errors esc escaped escaping
+ event everywhere ex except exclude exclude_note excluded existing
+ existing_canon existing_content existing_link existing_name expected expected_sha explicit_mode exps
+ ext extra f f1 f2 f3 f4 fable
+ fact facts facts_kept failed fails family feat feature
+ feature_index features fenced fenced_job fetch fetched ff ff_err
+ ff_status fields file file_had_secrets file_slug filename filepath files
+ files_updated fill filled fillsgr filter finder fingerprint first
+ first_head_line first_line first_sentinel fiveh fixed fixed_bytes flag flagged
+ fmt fname fo fold fold_date folded folder folders
+ footer force force_flag force_word forced foreign foreign_line foreign_listing
+ fork format formatted found free from from_remote from_version
+ fs full full_cache g g4 ga gap gaps
+ gate gate_dirt gate_head gate_skipped gating gdir gen generation
+ gh_status gid git_cmd git_dir git_head git_raw git_slug git_status_lines
+ gitdir gitignore gitlinks gits given glob glob_was_off glyph
+ gold_esc gone got grace grants group group_gone group_rc
+ groups growth gtop guard h h1 h2 h3
+ had_e had_recipients half_made handoff handoff_arg has_task have havepat
+ hdr head head_branch head_end head_ok head_text header headings
+ heads_up healthy held held_at held_by helper here hex
+ hidden hidden_archived history hit hits holder home_p hook
+ hook_dir hooks_count hooks_dir hooks_parent_dir hops host hosts how
+ hu i icon id id_file ident identity identity_args
+ ids idx ignored import_dest import_notice import_record imported in5
+ in_l in_sum inbox inchip include_archived incoming indent index
+ index_ok indicator_len info_dir initial_scan ink inner input input_dir
+ inputs inq inside install_dir installed installer intent internal
+ is_lib is_new is_upgrade island iso item item_ended items
+ j job jobdir jobs join joined journal json
+ k kc_new kc_old keep kept kept_hup kept_int kept_term
+ key key_body key_type keydir keygen keygen_notes keys kib
+ kind known l label lacks landed landing last
+ launch launch_argv launch_dir_only launch_prompt launch_unattended layout lead leaf
+ leave left leftover legacy len letter level lib
+ light limit line line1 line2 line_digest line_max line_path
+ lineno lines lines_read lines_to_append link linked links list
+ listed listing literal live live_pid live_sessions local_entry local_md
+ local_owned local_path lock lock_file lock_meta lock_pid lock_rc lock_session
+ lock_why locked log log_dir log_file log_files log_mtimes logdir
+ logged logged_files logrel long_valued longer lost lower lum
+ m m1 m2 m3 machine_id made made_cs made_info
+ made_local mail_args mail_secs maildir mailed major malformed managed
+ manager mark mark_args marked marker markers marks matches
+ max max_5h max_attempts max_ctx max_fail max_len mb mcps_count
+ mdir measure mem mem_dir member member_id member_runs members
+ memo memory_path merge merge_feature merge_kick merge_status merged merged_names
+ meta meta_dir meta_real metadata metas mid migrated mine
+ minor misplaced missing mlabel mnt mod mod_file mod_srcs
+ mode model modified more mounted move_rc moved moves
+ msg mtime mutex n n1 n2 n_after n_differing
+ n_done n_inbox n_items n_merged n_open n_parked name named
+ names namespace narrative narratives nc_esc nclaims near need
+ nested new new_age new_canon new_content new_enc new_json new_uuid
+ new_version newer newest newline next nl no_create_question no_hooks
+ no_lock non_exec nonce not_integrated not_offered not_offered_file not_open not_utf8
+ note notes notes_cache notes_kept notice noun now now_kb
+ nowref nsum number nver o occupied off offers_worktree
+ offset oid old old_age old_c old_enc old_head old_ifs
+ old_memory_dir old_sid old_tools old_tree old_uuid old_verdict old_window one
+ op open opened openings opens opt opts order
+ org origin origin_file original original_backend orphan orphans os
+ other other_top others ours out out5 out_l out_sum
+ outcome output outside over overwrites own own_key own_part
+ own_rest owned_dir owner owns_base p pad pad_len padding
+ page pair pane panes_flag panes_in_window parent parent_proj parents
+ parsed part party password past_frontmatter patch path paths
+ paths_check pattern patterns payload pb pct peer peer_writes
+ peers pending pending_handoff pending_ver perms_count person phys pid
+ pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders plain
+ plan platform pointer porcelain pos post pq pre
+ prefix prefix_real prefs present preserved prev prev_org previous
+ prior prior_binding prior_color private probe probe_rc probe_status profile
+ prog program proj proj_dir project prompt prompted prune
+ ps_out pubfile public_handoff publication_lock published purge_err purge_rc qdir
+ qualified query question queued quoted r r4 ra
+ ran ranges raw rc rc_file read_kc readable reader
+ reading readme reads real real_dir real_path real_pwd real_root
+ real_target reason reasons rec receipt recipient_args recipient_digest recipients_dir
+ record record_path recorded recorded_head records redact_keys redact_values ref
+ references refs refusal refuse refused regenerable registered rel
+ relative releases_url relpath rem remaining remedy remote remote_flag
+ remote_in_window remote_mode remote_version remove remove_err removed repair replay
+ reply reply_parent reply_thread repo repo_name request requests rerun
+ reserve reset reset_epoch resolved response rest restore result
+ results resume resume_flag resume_id retired review_id reviewer revocation_args
+ rewrite rewritten rg rgb rgbs ro role root
+ root_known root_p root_seen roots roster rot_id rotate rotations
+ rounds route row rows rpath rule rules run
+ run_file runner runs s said salt salt_tmp same
+ sample samples saved sb scope script script_dir scrub
+ sdir sealed search_files search_globs sec second secret_count secret_counts
+ secret_indicator secret_word secrets secrets_json secrets_script secs section sections
+ seed seen seen_names seen_vars seg segments segs selected
+ self self_bin self_id sender sent sentence sep seq
+ service service_word session session_color session_dir session_link session_name session_real
+ session_reals sessions sessions_root set sets settings settings_file settings_lock
+ settled sha sha7 shadow shadow_sha shared shell shell_config
+ shift should_store shown sid sig_tmp since size sizes
+ skill skills_dir skip skipped slabel slot slrc slug
+ snap snapshot snapshot_dir sorted source source_backend sources space
+ span spare spawn spawn_args spawn_dir spawn_kick spawner spec
+ spelled spid split split_line sq src src_dev src_space
+ src_version srclog srv stage staged staged_digest staging stale
+ stale_record stalls stamp stamped start start5 started startgone
+ startref startw state state_file statements states status status_icon
+ status_text statuses stayed staying stem step steps stop
+ stops store store_real stored stored_names stores strip_name stripped
+ stuck sub subbin subfolder submodules subrc suffix sum
+ sums switched system sz t tab table tag
+ tag_filter tags tail taken taken_ref taker tampered tarball
+ target target_backend target_dir target_files targets task task_args task_branch
+ task_count tasks text tgroup them theme thread through
+ tid tier timeline timeline_branch timeline_file timeout timer tip
+ tips_rc title tjob tkey tlaunch tmember tmp tmpdir
+ to todo tok token token_id tokens toks tool
+ tools top total tracked tracked_tree_is_ours trailers transcript transcripts
+ transport trash_cmd trash_err trash_paths trashed tree tries trimmed
+ trip trusted try ts tty tui_bin tui_flags tui_output
+ typed unattended unchanged uncopied unpinned unpinned_files unread unreadable
+ unresolved unruled unsigned untargeted until untracked untracked_count untracked_listing
+ untrusted unusable_age up update_arg update_cache_dir updated upper upto
+ url usage use_age used user users_copies utf8_rc uuid
+ v v1 v2 val value value_max valued var
+ var_name vault vault_locked ver verb verdict version via
+ via_tmux w w1 w2 w3 w5 wait waited
+ wakes want warn warning was weight what when
+ where wholesale why wid width win window with_sig
+ within witness witness_file wk woke word words wrap_w
+ wrapper wrc writer writes written wt wt_base wt_base_dir
+ wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty wt_json wt_listing
+ wt_name wt_real wt_root wt_shown wt_task wt_them wt_top wt_untracked
+ x xy y y1 y2 yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -4609,6 +4609,7 @@ Commands:
   <name>              Create or resume session <name> (locks session)
   <name> --force      Override active session lock
   <name> --resume     Resume <name> without asking, or start fresh when it has no recorded conversation (for a launcher that cannot press a key)
+  <name> --codex      Open <name> with Codex in place of Claude Code, and offer to resume its Codex conversation at the next --codex open
   <name> --remote     Serve <name> through claude remote-control instead of opening claude (in its own window of the cs tmux session when run inside tmux)
   <name> --remote --permission-mode <mode>  The permission mode of the sessions the server starts (default: the mode CLAUDE_CODE_BIN sets, else default)
   <group> --panes     Open a group in one window of the cs tmux session: its own pane, then a pane for each member that is not open (CS_GROUP_PANES=all makes it the default)
@@ -4784,7 +4785,7 @@ _lock_menu_row() {  # action color label consequence
 }
 
 _lock_collision_menu() {
-    local session_name="$1" lock_pid="$2" resume="${3:-}"
+    local session_name="$1" lock_pid="$2" resume="${3:-}" codex="${4:-}"
     local choice="" feature="" offers_worktree=1
     # Worktrees can't nest: a worktree session offers only force/cancel.
     case "$session_name" in
@@ -4855,10 +4856,7 @@ _lock_collision_menu() {
     case "$action" in
         force) return 0 ;;                              # force a second launch here
         open:*)                                         # resume an existing feature
-            if [ -n "$resume" ]; then
-                exec "$0" "${action#open:}" --resume
-            fi
-            exec "$0" "${action#open:}"
+            exec "$0" "${action#open:}" ${codex:+--codex} ${resume:+--resume}
             ;;
         tui) _vault_leave; exec "$0" -tui ;;            # pick a different session
         new)
@@ -4868,7 +4866,7 @@ _lock_collision_menu() {
                 "$DIM" "$session_name" "$feature" "$feature" "$NC"
             # cs_split_worktree_name validates the name after the re-exec;
             # keeping a second copy of its regex here would just drift.
-            exec "$0" "$session_name@$feature"
+            exec "$0" "$session_name@$feature" ${codex:+--codex}
             ;;
         *) info "Cancelled"; exit 0 ;;
     esac
@@ -4977,6 +4975,9 @@ acquire_session_lock() {
     # carry it, so the open they lead to answers the resume prompt as this one
     # would have.
     local resume="${5:-}"
+    # Set for `cs <name> --codex`: the same, and every command printed below
+    # opens in Codex too.
+    local codex="${6:-}"
     local lock_file="$meta_dir/session.lock" mutex="$meta_dir/session.mutex.lock"
     local lock_pid taken=0
 
@@ -4986,7 +4987,7 @@ acquire_session_lock() {
         1) lock_pid="$_CS_LOCK_LIVE_PID" ;;
         2)
             echo -e "${RED}Error: Another cs is opening this session ($mutex is held)${NC}" >&2
-            echo -e "${DIM}Try again in a moment: cs $session_name${NC}" >&2
+            echo -e "${DIM}Try again in a moment: cs $session_name${codex:+ --codex}${NC}" >&2
             exit 1
             ;;
         *) error "_take_session_lock returned $taken for $meta_dir" ;;
@@ -4996,7 +4997,7 @@ acquire_session_lock() {
     if [ "$force" = "true" ]; then
         warn "Overriding active session lock (PID $lock_pid)"
     elif cs_interactive; then
-        _lock_collision_menu "$session_name" "$lock_pid" "$resume"
+        _lock_collision_menu "$session_name" "$lock_pid" "$resume" "$codex"
         # The menu returns only when the user chose force. Record the
         # choice so the rest of the launch (live-duplicate UUID guard
         # included) honors it exactly like an explicit --force.
@@ -5004,7 +5005,7 @@ acquire_session_lock() {
         warn "Overriding active session lock (PID $lock_pid)"
     else
         echo -e "${RED}Error: Session is live (PID $lock_pid)${NC}" >&2
-        echo -e "${DIM}Use --force to override: cs $session_name --force${resume:+ --resume}${NC}" >&2
+        echo -e "${DIM}Use --force to override: cs $session_name --force${codex:+ --codex}${resume:+ --resume}${NC}" >&2
         exit 1
     fi
     # The replacement is written under the mutex again: a SessionEnd
@@ -5012,7 +5013,7 @@ acquire_session_lock() {
     # remove this lock right after it is written.
     if ! _cs_lock "$mutex"; then
         echo -e "${RED}Error: Another cs is opening this session ($mutex is held)${NC}" >&2
-        echo -e "${DIM}Try again in a moment: cs $session_name --force${NC}" >&2
+        echo -e "${DIM}Try again in a moment: cs $session_name --force${codex:+ --codex}${NC}" >&2
         exit 1
     fi
     # The lock records one pid. When this forced open ends first, its
@@ -5886,15 +5887,19 @@ _claude_bin_word() {
     printf '%s' "${1:-}"
 }
 
-check_dependencies() {
+check_dependencies() {  # [codex]
     local missing=()
 
-    local word
-    word=$(_claude_bin_word)
-    case "$word" in
-        ''|-*) error "CLAUDE_CODE_BIN must start with a command: '$CLAUDE_CODE_BIN'" ;;
-    esac
-    command -v "$word" >/dev/null 2>&1 || missing+=("claude-code")
+    if [ -n "${1:-}" ]; then
+        command -v codex >/dev/null 2>&1 || missing+=("codex")
+    else
+        local word
+        word=$(_claude_bin_word)
+        case "$word" in
+            ''|-*) error "CLAUDE_CODE_BIN must start with a command: '$CLAUDE_CODE_BIN'" ;;
+        esac
+        command -v "$word" >/dev/null 2>&1 || missing+=("claude-code")
+    fi
 
     if [ ${#missing[@]} -gt 0 ]; then
         error "Missing required dependencies: ${missing[*]}"
@@ -7096,8 +7101,8 @@ _require_worktree_base() {  # base_dir base_name
     fi
 }
 
-create_worktree_session() {
-    local base_dir="$1" base_name="$2" task="$3"
+create_worktree_session() {  # base_dir, base_name, task, [codex]
+    local base_dir="$1" base_name="$2" task="$3" codex="${4:-}"
     local wt_dir="$SESSIONS_ROOT/$base_name@$task"
     local branch="cs/$task"
 
@@ -7297,7 +7302,8 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     # state writes below make only the last level.
     mkdir -p "$wt_dir/.cs/local" || error "could not create $wt_dir/.cs/local"
     local state="$wt_dir/.cs/local/state"
-    _set_local_state "$state" claude_session_id "$(_alloc_uuid)"
+    # As in create_session_structure: none for a feature that opens in Codex.
+    [ -n "$codex" ] || _set_local_state "$state" claude_session_id "$(_alloc_uuid)"
     _set_local_state "$state" claude_session_color "$(_alloc_random_color)"
     _set_local_state "$state" task_branch "$branch"
     _set_local_state "$state" cs_mode "$mode"
@@ -12419,8 +12425,11 @@ aliases: $aliases
 EOF
 }
 
-create_session_structure() {
-    local session_dir="$1"
+# The id recorded here is the one claude's first launch gets. A session that
+# opens in Codex gets none: it would name a conversation that never was, and
+# the next open in claude would ask to continue it.
+create_session_structure() {  # session_dir, [codex]
+    local session_dir="$1" codex="${2:-}"
     local claude_session_id claude_session_color
     claude_session_id=$(_alloc_uuid)
     claude_session_color=$(_alloc_random_color)
@@ -12429,7 +12438,7 @@ create_session_structure() {
     _harden_session_meta "$session_dir"
 
     # Machine-local values go to .cs/local/state, never the git-synced README.
-    _set_local_state "$session_dir/.cs/local/state" claude_session_id "$claude_session_id"
+    [ -n "$codex" ] || _set_local_state "$session_dir/.cs/local/state" claude_session_id "$claude_session_id"
     _set_local_state "$session_dir/.cs/local/state" claude_session_color "$claude_session_color"
 
     # Create README.md with YAML frontmatter for structured queries. A brand
@@ -33213,6 +33222,8 @@ launch_claude_code() {
     # Set when the open runs where nobody sits (CS_UNATTENDED, which every
     # window cs opens carries): the checkout gate asks no question there.
     local launch_unattended="${8:-}"
+    # Set for `cs <name> --codex`: codex runs in claude's place.
+    local codex="${9:-}"
 
     # The spawn token (see the seed consumer below) proves THIS window to
     # THIS session only. Taken into a plain variable and dropped from the
@@ -33234,7 +33245,7 @@ launch_claude_code() {
     fi
 
     # Acquire session lock before anything else
-    acquire_session_lock "$session_dir/.cs" "$force" "$session_name" "${remote_mode:+remote}" "$resume_flag"
+    acquire_session_lock "$session_dir/.cs" "$force" "$session_name" "${remote_mode:+remote}" "$resume_flag" "$codex"
     # A force chosen at the collision menu is equivalent to --force for the
     # rest of the launch.
     [ "${CS_COLLISION_FORCE:-}" = "1" ] && force="true"
@@ -33463,6 +33474,19 @@ launch_claude_code() {
             || warn "A spawn seed is staged for $session_name; it stays staged for the next cs $session_name, since claude remote-control takes no prompt to start it with."
         _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended" "" "" "$remote_mode"
         _serve_remote "$session_name" "$session_dir" "$remote_mode"
+    fi
+
+    # --codex runs codex in claude's place, under the lock, the traps and the
+    # exports above. A staged spawn seed stays staged for a claude, as above.
+    if [ -n "$codex" ]; then
+        [ ! -f "$SESSIONS_ROOT/.spawn/$session_name.seed" ] \
+            || warn "A spawn seed is staged for $session_name; it stays staged for the next cs $session_name, since its tasks are for Claude Code."
+        # Again under the lock: a run or a fenced take can have begun, or a
+        # group been made, while the update question or the pre-open command
+        # held up the open.
+        _codex_refuse "$session_name" "$session_dir" "" "" ""
+        _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended"
+        _run_codex "$session_name" "$session_dir" "$resume_flag"
     fi
 
     # Spawn seed: tasks and a brief staged by cs -spawn for this session.
@@ -34832,6 +34856,131 @@ _serve_remote() {  # session_name, session_dir, permission_mode
     _remote_release_after "$$" "$meta" < /dev/null > /dev/null 2>&1 &
     info "Serving $name through claude remote-control (permission mode $mode). Ctrl-C or closing the window stops it."
     exec "$_CS_REMOTE_BIN" remote-control --name "$(cs_claude_name "$name")" --permission-mode "$mode" --spawn=same-dir
+}
+# Refuses cs <name> --codex where the session needs what only Claude Code has:
+# remote-control, a group's window and members, /finish, a run's rails, a fence
+# or a conversation kept in the vault. Called before the open creates,
+# migrates, mounts, locks or asks anything, and once more under the lock.
+# Called directly, never in $(...), so the error ends cs.
+_codex_refuse() {  # session_name, session_dir, remote flag, panes flag, feature to finish
+    local name="$1" dir="$2" fenced
+    [ -z "$3" ] || error "--codex cannot be used with --remote: claude remote-control serves Claude Code alone."
+    [ "$4" != on ] || error "--codex cannot be used with --panes: a group's panes open in Claude Code."
+    [ -z "$5" ] || error "--codex cannot be used with -finish: /finish is a command of Claude Code."
+    ! _group_members "$dir" > /dev/null \
+        || error "$name is a group: its lead works with the members through Claude Code. Open it with: cs $name"
+    ! _unattended_rails_on "$name" \
+        || error "an unattended run is going in $name, and codex would work there without the run's rails. Open it with: cs $name"
+    # Any damaged taker token makes the answer for a name with no folder
+    # unknown, and a session yet to be created has taken no job.
+    if [ -d "$dir" ]; then
+        fenced=$(_claim_fenced_job_of "$name") || error "cannot verify the fenced take of $name; it cannot start"
+        [ -z "$fenced" ] \
+            || error "fenced job $fenced is taken by $name, and codex would work there without its fence. Open it with: cs $name"
+    fi
+    if _unattended_session_encrypted "$dir" || [ -e "$dir/.cs/claude-config" ]; then
+        error "$name is encrypted, and Codex keeps its conversations outside the vault. Open it with: cs $name"
+    fi
+}
+
+# True when the next open in Claude Code offers a rotation handoff: an
+# unconsumed one with a plain name, as that open looks for it.
+_codex_handoff_waits() {  # meta_dir
+    local dir file
+    dir=$(cs_handoff_dir "$1") || return 1
+    for file in "$dir"/*.md; do
+        [ -f "$file" ] && _cs_is_plain_name "${file##*/}" && _handoff_is_unconsumed "$file" || continue
+        return 0
+    done
+    return 1
+}
+
+# Runs codex for the session launch_claude_code has opened. codex is a child
+# of cs, never run in its place: cs holds the session lock while it runs and
+# clears up after it, since Codex has no hook for its end. Never returns; cs
+# ends with codex's status.
+# The conversation to resume is codex_session_id in .cs/local/state, which
+# Codex's hook writes at the first prompt. With one, the person is asked, on the
+# keys of the ask before a Claude conversation, and <resume> answers y. For an
+# id it has no conversation for, codex resume ends with status 1 at once, and
+# a fresh one starts. Status and time are all cs goes by: codex draws on the
+# whole terminal, so its output is never captured, and the line cs prints
+# names no reason.
+# After a clean end the conversation's autosave snapshot goes, as Claude's
+# SessionEnd hook drops its own. The id is read again then, since /new
+# changes it. After a fresh start it can still be the one from before: nobody
+# sent a prompt, and the snapshot is the earlier conversation's. Once a --force
+# open has put its own pid in the session lock, the id can be that of its live
+# conversation, and no snapshot goes.
+_run_codex() {  # session_name, session_dir, [resume]
+    local name="$1" dir="$2" state="$2/.cs/local/state" var value recorded resume_id response ended rc=0
+    # It says itself why it cannot write the profile.
+    _codex_profile_ensure || exit 1
+    export CS_AGENT=codex
+    # They name the claude cs was run from and this session's Claude
+    # conversation, never the one that starts here.
+    unset CLAUDE_PID CLAUDE_CODE_SESSION_ID CS_CLAUDE_SESSION_ID
+    # No claude leads this launch. With the claim on offer, a claude -p from
+    # Codex's shell would take it, and with it the recorded conversation, an
+    # armed rotation and the session lock. Without it the hooks know every
+    # claude under this launch for a guest.
+    unset CS_LEAD_CLAIM
+    # A user's Codex config can keep all but a few core variables from its
+    # shell commands, so the ones cs and its hooks go by are set there by
+    # name. CS_LEAD_PID is one: without it the hooks take a claude -p from that
+    # shell for one a person started here, and give it a pending rotation.
+    # CS_SESSIONS_ROOT is another, where one is set: a cs typed there would look
+    # for its sessions under the default root. So are the ones that choose where
+    # secrets are kept and who the actor is. CS_SECRETS_PASSWORD is left out,
+    # since the command line of a process is no secret.
+    # Codex reads the value as TOML, whose strings take JSON's escapes.
+    local args=(--profile cs)
+    for var in CS_AGENT CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR CS_SECRETS_SESSION \
+        CS_LEAD_PID CS_SESSIONS_ROOT CS_SECRETS_BACKEND CS_PLATFORM_OVERRIDE CS_ACTOR; do
+        [ -n "${!var:-}" ] || continue
+        value=$(jq -nr --arg value "${!var}" '$value | @json') || error "jq could not encode $var for codex"
+        args+=(-c "shell_environment_policy.set.$var=$value")
+    done
+    set_tab_title "cs: $name" "$name"
+    cd -- "$dir" || error "could not enter $dir"
+    if _codex_handoff_waits "$dir/.cs"; then
+        printf "${DIM}A rotation handoff is pending. It waits for the next open in Claude Code: cs %s${NC}\n" "$name"
+    fi
+    recorded=$(_read_local_state "$state" codex_session_id)
+    resume_id="$recorded"
+    if [ -n "$resume_id" ] && ! _is_uuid "$resume_id"; then
+        warn "ignoring codex_session_id in .cs/local/state: not a UUID, so it names no conversation"
+        resume_id=""
+    fi
+    if [ -n "$resume_id" ] && [ -z "${3:-}" ]; then
+        printf "${DIM}Continue previous Codex conversation?${NC} [Y/n] "
+        IFS= read -rsn1 response || { echo; exit 130; }
+        echo
+        case "$response" in
+            $'\e') exit 130 ;;
+            [nN]) resume_id="" ;;
+        esac
+    fi
+    if [ -n "$resume_id" ]; then
+        SECONDS=0
+        codex resume "${args[@]}" "$resume_id" || rc=$?
+        # With .cs gone the session was removed under codex (cs -rm --force),
+        # and there is nothing to start afresh in.
+        if [ "$rc" = 1 ] && [ "$SECONDS" -lt 3 ] && [ -d "$dir/.cs" ]; then
+            printf "${DIM}Codex could not resume conversation %s. Starting fresh...${NC}\n" "$resume_id"
+            resume_id="" rc=0
+        fi
+    fi
+    if [ -z "$resume_id" ]; then
+        codex "${args[@]}" || rc=$?
+    fi
+    [ "$rc" = 0 ] || exit "$rc"
+    [ "$(cat "$dir/.cs/session.lock" 2>/dev/null)" = "$$" ] || exit 0
+    ended=$(_read_local_state "$state" codex_session_id)
+    if _is_uuid "$ended" && { [ -n "$resume_id" ] || [ "$ended" != "$recorded" ]; }; then
+        git -C "$dir" update-ref -d "refs/worktree/cs/session/$ended" 2>/dev/null || true
+    fi
+    exit 0
 }
 run_secrets() {
     local secrets_script
@@ -36537,6 +36686,7 @@ main() {
     local merge_feature=""
     local remote_flag="" remote_mode=""
     local panes_flag=""
+    local codex_flag=""
 
     # Validate inputs
     local wt_base="" wt_task=""
@@ -36571,7 +36721,7 @@ main() {
         # rather than opening claude here: no launch folder for either.
         if [ -n "$launch_dir_only" ]; then
             case "$1" in
-                --force|--resume|-finish|--no-panes) ;;
+                --force|--resume|--codex|-finish|--no-panes) ;;
                 *) return 0 ;;
             esac
         fi
@@ -36757,6 +36907,10 @@ main() {
                 resume_flag="true"
                 shift
                 ;;
+            --codex)
+                codex_flag="true"
+                shift
+                ;;
             --remote)
                 remote_flag="true"
                 shift
@@ -36779,7 +36933,7 @@ main() {
                 shift
                 ;;
             *)
-                error "Unknown session command: $1. Use -secrets, -queue, -msg, -narrative, -conversations, -config, -usage, -tag, -features, -finish, --force, --resume, --remote, --permission-mode, --panes, or --no-panes."
+                error "Unknown session command: $1. Use -secrets, -queue, -msg, -narrative, -conversations, -config, -usage, -tag, -features, -finish, --force, --resume, --codex, --remote, --permission-mode, --panes, or --no-panes."
                 ;;
         esac
     done
@@ -36818,7 +36972,7 @@ main() {
     # open with a flag of an open in this terminal, and a launch in a window
     # cs opened itself (CS_UNATTENDED, read before the launch drops it),
     # open as with --no-panes, so no flag and no spawn's seed is dropped.
-    if [ -z "$panes_flag" ] && [ -n "$remote_flag$force_flag$resume_flag$merge_feature${CS_UNATTENDED:-}" ]; then
+    if [ -z "$panes_flag" ] && [ -n "$remote_flag$force_flag$resume_flag$merge_feature$codex_flag${CS_UNATTENDED:-}" ]; then
         panes_flag=off
     fi
     # Set only on the command _group_open_window gives a group's first pane,
@@ -36835,6 +36989,15 @@ main() {
     if [ -L "$session_dir" ] && [ ! -e "$session_dir" ]; then
         error "Session '$session_name' links to $(readlink "$session_dir"), which does not exist. Restore the project there, or remove the link: rm $(_sq "$session_dir")"
     fi
+    # A cs run from Codex's shell inherits CS_AGENT=codex, by which
+    # codex-hook.sh and cs -doctor know a Codex conversation. Only _run_codex
+    # sets it, for the codex it starts: not for the pre-open command, nor for a
+    # claude.
+    unset CS_AGENT
+    # Before the update offer below, the launch folder of the shell function and
+    # a group's window, none of which a refused open gets.
+    [ -z "$codex_flag" ] \
+        || _codex_refuse "$session_name" "$session_dir" "$remote_flag" "$panes_flag" "$merge_feature"
     # -finish lands a feature in a session that exists: refused here, before
     # any question, rather than after creating the session.
     if [ -n "$merge_feature" ] && [ ! -d "$session_dir" ]; then
@@ -36856,7 +37019,7 @@ main() {
     # which is another one, or none.
     cs_config_load "$session_dir"
 
-    check_dependencies
+    check_dependencies "$codex_flag"
 
     # Check for updates (non-blocking), then offer one on a terminal before
     # anything below opens or claims the session.
@@ -36943,7 +37106,7 @@ main() {
             trap 'create_signal=130' INT
             trap 'create_signal=143' TERM
             trap 'create_signal=129' HUP
-            session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task") || create_status=$?
+            session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task" "$codex_flag") || create_status=$?
             eval "${kept_int:-trap - INT}"
             eval "${kept_term:-trap - TERM}"
             eval "${kept_hup:-trap - HUP}"
@@ -36990,12 +37153,12 @@ main() {
         fi
     elif [ ! -d "$session_dir" ]; then
         # A name cs -spawn staged a seed for is no typo, and the launch asks
-        # the person before it takes the seed. --remote leaves the seed
-        # staged and asks nothing about it, so the name is asked about.
-        [ -z "$remote_flag" ] && [ -f "$SESSIONS_ROOT/.spawn/$session_name.seed" ] \
+        # the person before it takes the seed. --remote and --codex leave the
+        # seed staged and ask nothing about it, so the name is asked about.
+        [ -z "$remote_flag$codex_flag" ] && [ -f "$SESSIONS_ROOT/.spawn/$session_name.seed" ] \
             || _confirm_new_session "$session_name" "$no_create_question"
         is_new="true"
-        create_session_structure "$session_dir"
+        create_session_structure "$session_dir" "$codex_flag"
         # cs created this directory, so its mode is cs's to set. The adopt path
         # deliberately does not do this: there the root is the user's own
         # project, and only the .cs tree inside it belongs to cs.
@@ -37052,8 +37215,8 @@ $merge_feature
         esac
     fi
 
-    # Launch Claude Code
-    launch_claude_code "$session_name" "$session_dir" "$is_new" "$force_flag" "$merge_feature" "$remote_mode" "$resume_flag" "$launch_unattended"
+    # Launch Claude Code, or codex with --codex
+    launch_claude_code "$session_name" "$session_dir" "$is_new" "$force_flag" "$merge_feature" "$remote_mode" "$resume_flag" "$launch_unattended" "$codex_flag"
 }
 
 main "$@"

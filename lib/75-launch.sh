@@ -477,6 +477,8 @@ launch_claude_code() {
     # Set when the open runs where nobody sits (CS_UNATTENDED, which every
     # window cs opens carries): the checkout gate asks no question there.
     local launch_unattended="${8:-}"
+    # Set for `cs <name> --codex`: codex runs in claude's place.
+    local codex="${9:-}"
 
     # The spawn token (see the seed consumer below) proves THIS window to
     # THIS session only. Taken into a plain variable and dropped from the
@@ -498,7 +500,7 @@ launch_claude_code() {
     fi
 
     # Acquire session lock before anything else
-    acquire_session_lock "$session_dir/.cs" "$force" "$session_name" "${remote_mode:+remote}" "$resume_flag"
+    acquire_session_lock "$session_dir/.cs" "$force" "$session_name" "${remote_mode:+remote}" "$resume_flag" "$codex"
     # A force chosen at the collision menu is equivalent to --force for the
     # rest of the launch.
     [ "${CS_COLLISION_FORCE:-}" = "1" ] && force="true"
@@ -727,6 +729,19 @@ launch_claude_code() {
             || warn "A spawn seed is staged for $session_name; it stays staged for the next cs $session_name, since claude remote-control takes no prompt to start it with."
         _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended" "" "" "$remote_mode"
         _serve_remote "$session_name" "$session_dir" "$remote_mode"
+    fi
+
+    # --codex runs codex in claude's place, under the lock, the traps and the
+    # exports above. A staged spawn seed stays staged for a claude, as above.
+    if [ -n "$codex" ]; then
+        [ ! -f "$SESSIONS_ROOT/.spawn/$session_name.seed" ] \
+            || warn "A spawn seed is staged for $session_name; it stays staged for the next cs $session_name, since its tasks are for Claude Code."
+        # Again under the lock: a run or a fenced take can have begun, or a
+        # group been made, while the update question or the pre-open command
+        # held up the open.
+        _codex_refuse "$session_name" "$session_dir" "" "" ""
+        _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended"
+        _run_codex "$session_name" "$session_dir" "$resume_flag"
     fi
 
     # Spawn seed: tasks and a brief staged by cs -spawn for this session.

@@ -358,8 +358,11 @@ aliases: $aliases
 EOF
 }
 
-create_session_structure() {
-    local session_dir="$1"
+# The id recorded here is the one claude's first launch gets. A session that
+# opens in Codex gets none: it would name a conversation that never was, and
+# the next open in claude would ask to continue it.
+create_session_structure() {  # session_dir, [codex]
+    local session_dir="$1" codex="${2:-}"
     local claude_session_id claude_session_color
     claude_session_id=$(_alloc_uuid)
     claude_session_color=$(_alloc_random_color)
@@ -368,7 +371,7 @@ create_session_structure() {
     _harden_session_meta "$session_dir"
 
     # Machine-local values go to .cs/local/state, never the git-synced README.
-    _set_local_state "$session_dir/.cs/local/state" claude_session_id "$claude_session_id"
+    [ -n "$codex" ] || _set_local_state "$session_dir/.cs/local/state" claude_session_id "$claude_session_id"
     _set_local_state "$session_dir/.cs/local/state" claude_session_color "$claude_session_color"
 
     # Create README.md with YAML frontmatter for structured queries. A brand
