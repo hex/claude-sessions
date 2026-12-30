@@ -2667,4 +2667,91 @@ test_mail_to_a_name_in_other_letter_case_is_addressed_to_the_session_on_disk() {
 
 run_test test_mail_to_a_name_in_other_letter_case_is_addressed_to_the_session_on_disk
 
+# A request the sender's Codex has: its record, as cs -msg --codex writes it.
+_codex_request() {  # id, conversation, turn or ""
+    mkdir -p "$CLAUDE_SESSION_META_DIR/local/codex-requests"
+    jq -nc --arg id "$1" --arg conversation "$2" --arg turn "$3" \
+        '{id: $id, thread: "a1b2c3", conversation: $conversation, turn: (if $turn == "" then null else $turn end)}' \
+        > "$CLAUDE_SESSION_META_DIR/local/codex-requests/$1.json"
+}
+
+# The ids whose records are left, on one line.
+_open_requests() {
+    local f
+    for f in "$CLAUDE_SESSION_META_DIR"/local/codex-requests/*.json; do
+        [ -f "$f" ] && basename "$f" .json
+    done | tr '\n' ' '
+}
+
+_requests() {  # function of lib/02-shared.sh, args after the meta folder...
+    (
+        # shellcheck source=../lib/02-shared.sh
+        source "$SCRIPT_DIR/../lib/02-shared.sh"
+        "$1" "$CLAUDE_SESSION_META_DIR" "${@:2}"
+    )
+}
+
+# The mail in the sender's own mailbox, a line each, without its times and ids.
+_answers() {
+    local f
+    for f in "$CLAUDE_SESSION_META_DIR"/local/mail/new/*.json; do
+        [ -f "$f" ] && jq -r '[.from, .to, .kind, .thread, .in_reply_to, .body] | join("|")' "$f"
+    done
+}
+
+# Which turn a request belongs to decides whose words are sent as its answer.
+test_a_codex_request_belongs_to_the_turn_that_takes_it() {
+    _codex_request 1-1-1 conv-a ""
+    _codex_request 1-1-2 conv-a ""
+    _codex_request 1-1-3 conv-a turn-0
+    _codex_request 1-1-4 conv-b ""
+    assert_eq "1-1-3" "$(_requests cs_codex_requests_bind conv-a turn-1 "do it
+
+[cs request 1-1-1] and [cs request 1-1-4] and [cs request ../state]")" "the request of an earlier turn was cut short" || return 1
+    assert_eq "1-1-1" "$(_requests cs_codex_requests_of conv-a turn-1)" "one request is this turn's" || return 1
+    assert_eq "$(printf '1-1-1\n1-1-2\n1-1-3')" "$(_requests cs_codex_requests_of conv-a)" "the conversation's requests" || return 1
+    assert_eq "" "$(_requests cs_codex_requests_of conv-b turn-1)" "another conversation's is left alone" || return 1
+}
+
+# Each request ends once, with one mail in Claude's own mailbox.
+test_codex_answers_a_request_once() {
+    _codex_request 1-1-1 conv-a turn-1
+    _codex_request 1-1-2 conv-a turn-1
+    _codex_request 1-1-3 conv-a ""
+    assert_eq "" "$(printf 'done\nand dusted\n' | "$CS_BIN" -msg --codex-answer 1-1-1 2>&1)" "nothing is printed" || return 1
+    assert_eq "codex:sender|sender|result|a1b2c3|1-1-1|done
+and dusted" "$(_answers)" "the answer" || return 1
+    assert_eq "0:" "$(printf 'again' | "$CS_BIN" -msg --codex-answer 1-1-1 2>&1; echo "$?:")" "a second answer is nothing to do" || return 1
+    rm "$CLAUDE_SESSION_META_DIR"/local/mail/new/*.json
+    "$CS_BIN" -msg --codex-answer 1-1-2 --interrupted || return 1
+    assert_eq "codex:sender|sender|notify|a1b2c3|1-1-2|Codex was interrupted before it answered this request." "$(_answers | sed 's/request\. .*/request./')" "an interrupted turn" || return 1
+    assert_eq "1-1-3 " "$(_open_requests)" "the ended requests are gone" || return 1
+    rm "$CLAUDE_SESSION_META_DIR"/local/mail/new/*.json
+    "$CS_BIN" -msg --codex-answer 1-1-3 --closed && "$CS_BIN" -msg --codex-answer 1-1-3 --closed || return 1
+    assert_eq "codex:sender|sender|notify|a1b2c3|1-1-3|Codex closed before it took up this request." "$(_answers | sed 's/request\. .*/request./')" "told once" || return 1
+    assert_eq "1-1-3 " "$(_open_requests)" "a request that waits keeps its record" || return 1
+    printf 'late' | "$CS_BIN" -msg --codex-answer 1-1-3 || return 1
+    assert_eq "" "$(_open_requests)" "and is answered when it runs" || return 1
+}
+
+# Nothing Codex says may leave its request open without a word.
+test_codex_answers_that_are_empty_or_too_long() {
+    local body
+    _codex_request 1-1-1 conv-a turn-1
+    _codex_request 1-1-2 conv-a turn-1
+    printf ' \n' | "$CS_BIN" -msg --codex-answer 1-1-1 || return 1
+    assert_eq "(Codex ended its turn without a last message.)" "$(jq -r .body "$CLAUDE_SESSION_META_DIR"/local/mail/new/*.json)" "an empty answer" || return 1
+    rm "$CLAUDE_SESSION_META_DIR"/local/mail/new/*.json
+    perl -e 'print "\xC3\xA9" x 40000' | "$CS_BIN" -msg --codex-answer 1-1-2 || return 1
+    body=$(jq -r .body "$CLAUDE_SESSION_META_DIR"/local/mail/new/*.json)
+    assert_eq "[cut: the answer is 80000 bytes long; all of it is in Codex's conversation]" "$(tail -1 <<< "$body")" "a cut answer says so" || return 1
+    assert_eq "$(perl -e 'print "\xC3\xA9" x 32667')" "$(head -1 <<< "$body")" "and is cut between characters" || return 1
+    assert_eq "1:Error: cs -msg --codex-answer needs the id of a request" \
+        "$(rc=0; out=$("$CS_BIN" -msg --codex-answer ../state 2>&1 < /dev/null) || rc=$?; printf '%s:%s' "$rc" "$out")" "an id that is a path" || return 1
+}
+
+run_test test_a_codex_request_belongs_to_the_turn_that_takes_it
+run_test test_codex_answers_a_request_once
+run_test test_codex_answers_that_are_empty_or_too_long
+
 report_results

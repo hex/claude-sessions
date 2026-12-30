@@ -111,6 +111,34 @@ EOF
     printf '%s\037%s' "$peer" "$parent"
 }
 
+# The body in stdin as one mail document. The body never becomes an argument:
+# `cs -msg <target> -` exists precisely so a multi-KB handoff need not go
+# through argv. It is read with --rawfile /dev/stdin rather than -R: jq 1.7.1's
+# -R splits a multibyte character at its 4096-byte read buffer and stores a
+# replacement character in its place, while --rawfile reads the whole input
+# byte for byte. No temporary file holds it, so a body bound for an encrypted
+# session's vault is never written in plaintext outside it.
+_mail_compose() {  # id, epoch, thread, id it answers or "", to, from, kind
+    jq -cn --rawfile body /dev/stdin --arg id "$1" --argjson ts "$2" \
+        --arg thread "$3" --arg parent "$4" --arg to "$5" --arg from "$6" \
+        --arg actor "$(cs_actor_slug)" --arg kind "$7" --arg job "$_MAIL_JOB_ID" \
+        '{id:$id, ts:$ts, thread:$thread,
+          in_reply_to:(if $parent == "" then null else $parent end),
+          to:$to, from:$from, actor:$actor, kind:$kind, body:$body}
+         + (if $job == "" then {} else {job:$job} end)'
+}
+
+# Puts a mail document into a mailbox's new/, whole or not at all. The name
+# starts with the zero-padded epoch, which keeps lexical order aligned with
+# time order; NOT a monotonic clock (same-second order is by unpadded pid, and
+# the wall clock can go backwards) — nothing may treat name order as arrival
+# order.
+_mail_deliver() {  # maildir, document, file name
+    printf '%s\n' "$2" > "$1/tmp/$3" && mv "$1/tmp/$3" "$1/new/$3" && return 0
+    rm -f "$1/tmp/$3"
+    return 1
+}
+
 # The job a group's job-send mails (architecture 5.7): set only by
 # job-send in this process, never by an argument or the environment, and
 # read by the jq call below alone. _MAIL_SENT_ID is the id of the mail
@@ -242,32 +270,10 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         fi
         thread="$(_mail_new_thread "$roots")"
     fi
-    # The body rides on stdin, never as an --arg: `cs -msg <target> -` exists
-    # precisely so a multi-KB handoff need not go through argv. It is read with
-    # --rawfile /dev/stdin rather than -R: jq 1.7.1's -R splits a multibyte
-    # character at its 4096-byte read buffer and stores a replacement character
-    # in its place, while --rawfile reads the whole input byte for byte. No
-    # temporary file holds it, so a body bound for an encrypted session's vault
-    # is never written in plaintext outside it. printf adds nothing to it.
-    if ! line=$(printf '%s' "$body" | jq -cn --rawfile body /dev/stdin --arg id "$id" --argjson ts "$now" \
-        --arg thread "$thread" --arg to "$target" --arg parent "$reply_parent" \
-        --arg from "$sender" --arg actor "$(cs_actor_slug)" \
-        --arg kind "$kind" --arg job "$_MAIL_JOB_ID" \
-        '{id:$id, ts:$ts, thread:$thread,
-          in_reply_to:(if $parent == "" then null else $parent end),
-          to:$to, from:$from, actor:$actor, kind:$kind, body:$body}
-         + (if $job == "" then {} else {job:$job} end)'); then
-        error "Failed to compose the message for $target"
-    fi
-    # Zero-padded epoch keeps lexical order aligned with time order; NOT a
-    # monotonic clock (same-second order is by unpadded pid, and the wall
-    # clock can go backwards) — nothing may treat name order as arrival order.
+    line=$(printf '%s' "$body" | _mail_compose "$id" "$now" "$thread" "$reply_parent" "$target" "$sender" "$kind") \
+        || error "Failed to compose the message for $target"
     fname="$(printf '%010d' "$now")-${id}.json"
-    if ! { printf '%s\n' "$line" > "$maildir/tmp/$fname" \
-            && mv "$maildir/tmp/$fname" "$maildir/new/$fname"; }; then
-        rm -f "$maildir/tmp/$fname"
-        error "Failed to write to ${target}'s mailbox"
-    fi
+    _mail_deliver "$maildir" "$line" "$fname" || error "Failed to write to ${target}'s mailbox"
     _mail_keep_sent "$line" "$fname"
     _MAIL_SENT_ID="$id"
     if [ "$kind" = "task" ]; then
@@ -518,6 +524,79 @@ EOF
     fi
 }
 
+# cs -msg --codex-answer <id> [--interrupted|--closed]: hidden; Codex's hook
+# and the end of a --codex open run it, with the session's variables set. Ends
+# the request <id> of .cs/local/codex-requests (cs_codex_requests_of in
+# lib/02-shared.sh) with one mail in this session's own mailbox, from
+# "codex:<session>", in the request's thread and naming the request in
+# in_reply_to, and removes the record:
+#   (no option)     kind result: the body on stdin, Codex's last message. An
+#                   empty one says so; one past MAIL_BODY_MAX is cut and says so
+#   --interrupted   kind notify: the turn was interrupted before it answered
+#   --closed        kind notify: Codex closed before it answered. A request no
+#                   turn had taken still waits in its conversation, so its
+#                   record stays, marked closed, and is told once
+# Prints nothing. Exit 0, also for an id with no record (answered already) and
+# for a second --closed of one that waits; 1 with a message on stderr for an
+# id that is not digits and dashes, a wrong option, no session, or mail that
+# could not be written, and then the record stays.
+_mail_codex_answer() {  # request id, [--interrupted|--closed]
+    local id="${1:-}" ending="${2:-}" body="" bytes
+    case "$id" in ''|*[!0-9-]*) error "cs -msg --codex-answer needs the id of a request" ;; esac
+    case "$#:$ending" in
+        1:)
+            body=$(cat)
+            body=$(_trim "$body")
+            [ -n "$body" ] || body="(Codex ended its turn without a last message.)"
+            bytes=$(printf '%s' "$body" | wc -c | tr -d '[:space:]')
+            # A cut keeps whole characters: the last one goes when it is of
+            # more than one byte, since the cut can have split it.
+            if [ "$bytes" -gt "$MAIL_BODY_MAX" ]; then
+                body=$(printf '%s' "$body" | perl -e 'local $/; $_ = substr(<STDIN>, 0, $ARGV[0]); s/[\xC0-\xFF][\x80-\xBF]*\z//; print' "$((MAIL_BODY_MAX - 200))") \
+                    || error "could not cut Codex's answer of $bytes bytes"
+                body="$body"$'\n'"[cut: the answer is $bytes bytes long; all of it is in Codex's conversation]"
+            fi
+            ;;
+        2:--interrupted | 2:--closed) ;;
+        *) error "Usage: cs -msg --codex-answer <id> [--interrupted|--closed]" ;;
+    esac
+    [ -n "${CLAUDE_SESSION_META_DIR:-}" ] && [ -n "${CLAUDE_SESSION_NAME:-}" ] \
+        || error "cs -msg --codex-answer answers a request of the current session; run it inside a session"
+    _cs_with_state_lock "$CLAUDE_SESSION_META_DIR/local/codex-requests" _mail_codex_end "$id" "$ending" "$body"
+}
+
+# _mail_codex_answer's work, under the lock of the requests, so that two
+# endings of one request make one mail.
+_mail_codex_end() {  # request id, "" or --interrupted or --closed, body
+    local id="$1" body="$3" kind=notify record="$CLAUDE_SESSION_META_DIR/local/codex-requests/$1.json"
+    local thread turn closed maildir me now line answer
+    [ -f "$record" ] || return 0
+    IFS=$'\037' read -r thread turn closed <<< "$(jq -r '[.thread // "", .turn // "", .closed // false | tostring] | join("\u001f")' "$record")" || true
+    [ -n "$thread" ] || error "$record names no thread to answer in"
+    case "$2:$turn" in
+        :*) kind=result ;;
+        --interrupted:*) body="Codex was interrupted before it answered this request. What it did until then is in the folder; send the request again if you still need it." ;;
+        --closed:?*) body="Codex closed before it answered this request. What it did until then is in the folder; send the request again if you still need it." ;;
+        --closed:)
+            [ "$closed" != true ] || return 0
+            body="Codex closed before it took up this request. The request waits in that conversation: it runs when cs $CLAUDE_SESSION_NAME --codex continues it, and the answer then comes to you."
+            ;;
+    esac
+    maildir=$(_mail_own_dir) || exit 1
+    _mail_ensure_maildir "$maildir" 2>/dev/null || error "Failed to open this session's mailbox"
+    me=$(_on_disk_session_name "$CLAUDE_SESSION_NAME")
+    now=$(date +%s)
+    answer="$now-$$-$RANDOM"
+    line=$(printf '%s' "$body" | _mail_compose "$answer" "$now" "$thread" "$id" "$me" "codex:$me" "$kind") \
+        || error "Failed to compose Codex's answer to $id"
+    _mail_deliver "$maildir" "$line" "$(printf '%010d' "$now")-$answer.json" || error "Failed to write Codex's answer to $id into this session's mailbox"
+    if [ "$2:$turn" = --closed: ]; then
+        cs_write_atomic "$record" jq -c '.closed = true' "$record" || error "Could not mark request $id in $record"
+    else
+        rm -f "$record" || error "Could not remove $record"
+    fi
+}
+
 # Dispatcher. Reserved first words name a command, not a target session —
 # without this table `cs -msg thread a3f9c1` fails with "No such session:
 # thread". A body that genuinely starts with a reserved word is still sendable
@@ -532,6 +611,9 @@ run_mail() {
             shift
             [ -n "${CLAUDE_SESSION_META_DIR:-}" ] || error "cs -msg thread reads the current session's mail; run it inside a session"
             _mail_thread "${1:-}";;
+        --codex-answer)
+            shift
+            _mail_codex_answer "$@";;
         --reply|-r)
             # No target stated: it comes from the thread. The flag stays in the
             # stream so one parser handles both this and the explicit form.

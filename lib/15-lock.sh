@@ -166,7 +166,7 @@ _take_session_lock() {  # meta_dir
             _CS_LOCK_LIVE_PID="$lock_pid"
             return 1
         fi
-        lock_pid="$(read_lock_pid "$meta_dir")"
+        lock_pid="$(read_lock_pid "$meta_dir" claude)"
 
         if [ "$attempt" -ge 5 ]; then
             _cs_unlock "$mutex"

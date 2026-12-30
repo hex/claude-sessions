@@ -1393,4 +1393,75 @@ run_test test_collision_menu_force_proceeds
 run_test test_collision_menu_force_bypasses_live_duplicate_guard
 run_test test_collision_menu_on_worktree_session_offers_no_new_task
 
+# Runs one function of lib/02-shared.sh and prints what it prints. The text
+# cs_seat_news leaves in its variables follows, in brackets, when it left any.
+_shared() {  # function, args...
+    (
+        # shellcheck source=../lib/02-shared.sh
+        source "$SCRIPT_DIR/../lib/02-shared.sh"
+        "$@"
+        [ -z "${CS_SEAT_NEWS:-}" ] || printf '[%s] %s\n' "$CS_SEAT_NEWS_PID" "$CS_SEAT_NEWS"
+    )
+}
+
+# Two processes that live until teardown, for the locks to name.
+_two_live_pids() {
+    sleep 300 &
+    CLAUDE_HOLDER=$!
+    sleep 300 &
+    CODEX_HOLDER=$!
+}
+
+# A codex's lock never reads as claude's, nor the other way round, and the
+# question for either seat finds the live one behind the other's dead lock.
+test_each_seat_has_a_lock_of_its_own() {
+    create_lock_test_session seats
+    _two_live_pids
+    local meta="$CS_SESSIONS_ROOT/seats/.cs" row claude codex want
+    for row in "||::" "$CLAUDE_HOLDER||$CLAUDE_HOLDER::$CLAUDE_HOLDER" "|$CODEX_HOLDER|:$CODEX_HOLDER:$CODEX_HOLDER" \
+        "99999999|$CODEX_HOLDER|:$CODEX_HOLDER:$CODEX_HOLDER" "$CLAUDE_HOLDER|99999999|$CLAUDE_HOLDER::$CLAUDE_HOLDER" \
+        "$CLAUDE_HOLDER|$CODEX_HOLDER|$CLAUDE_HOLDER:$CODEX_HOLDER:$CLAUDE_HOLDER"; do
+        IFS='|' read -r claude codex want <<< "$row"
+        rm -f "$meta/session.lock" "$meta/local/codex.lock"
+        [ -z "$claude" ] || echo "$claude" > "$meta/session.lock"
+        [ -z "$codex" ] || echo "$codex" > "$meta/local/codex.lock"
+        assert_eq "$want" "$(_shared cs_seat_pid "$meta" claude):$(_shared cs_seat_pid "$meta" codex):$(_shared live_lock_pid "$meta")" \
+            "claude's seat, codex's seat and either, with locks '$claude' and '$codex'" || return 1
+    done
+    assert_eq "cs_seat_file: no such seat: pi" "$(_shared cs_seat_pid "$meta" pi 2>&1)" "a seat that does not exist" || return 1
+}
+
+# Each agent hears once that the other came or went, and hears it again in a
+# new conversation only when the other is there. What was said is recorded
+# after it was said, so an unrecorded word is repeated.
+test_an_agent_hears_who_joined_and_left() {
+    create_lock_test_session heard
+    _two_live_pids
+    local meta="$CS_SESSIONS_ROOT/heard/.cs" lock
+    lock="$meta/local/codex.lock"
+    local joined="[$CODEX_HOLDER] Codex has this session open beside you, in the same folder."
+    _heard() { _shared cs_seat_news "$meta" claude "$1" | sed 's/folder\. .*/folder./'; }
+    assert_eq "" "$(_heard conv-1)" "nobody beside a new conversation" || return 1
+    echo "$CODEX_HOLDER" > "$lock"
+    assert_eq "$joined" "$(_heard conv-1)" "Codex joined" || return 1
+    assert_eq "$joined" "$(_heard conv-1)" "and is told again until it is recorded" || return 1
+    _shared cs_seat_news_told "$meta" claude conv-1 "$CODEX_HOLDER"
+    assert_eq "conv-1 $CODEX_HOLDER" "$(cat "$meta/local/seat-told.claude")" "the record" || return 1
+    assert_eq "" "$(_heard conv-1)" "said once" || return 1
+    assert_eq "$joined" "$(_heard conv-2)" "a new conversation has not heard it" || return 1
+    echo "$CLAUDE_HOLDER" > "$lock"
+    assert_eq "[$CLAUDE_HOLDER] Codex has this session open beside you, in the same folder." "$(_heard conv-1)" "another codex" || return 1
+    rm "$lock"
+    assert_eq "[0] Codex has closed this session. What it changed and did not commit is still in the folder." "$(_heard conv-1)" "Codex left" || return 1
+    assert_eq "" "$(_heard conv-2)" "a new conversation hears of nobody who left" || return 1
+    _shared cs_seat_news_told "$meta" claude conv-1 0
+    assert_eq "" "$(_heard conv-1)" "said once too" || return 1
+    echo "$CLAUDE_HOLDER" > "$meta/session.lock"
+    assert_eq "[$CLAUDE_HOLDER] Claude Code has this session open beside you, in the same folder." \
+        "$(_shared cs_seat_news "$meta" codex conv-9 | sed 's/folder\. .*/folder./')" "Codex's side" || return 1
+}
+
+run_test test_each_seat_has_a_lock_of_its_own
+run_test test_an_agent_hears_who_joined_and_left
+
 report_results

@@ -184,7 +184,7 @@ _remote_refuse_live() {  # session_name, meta_dir, lock_pid, [remote]
 _remote_open_window() {  # session_name, permission_mode
     local name="$1" mode="$2" meta="$SESSIONS_ROOT/$1/.cs"
     if session_is_live "$meta"; then
-        _remote_refuse_live "$name" "$meta" "$(read_lock_pid "$meta")" remote
+        _remote_refuse_live "$name" "$meta" "$(read_lock_pid "$meta" claude)" remote
     fi
     _spawn_precheck "$name" "remote:$name" "cs --remote"
     _cs_tmux_window "remote:$name" \

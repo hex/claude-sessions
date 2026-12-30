@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# ABOUTME: Tests for the guard that keeps Claude and Codex off each other's uncommitted files
+# ABOUTME: in one session: cs_edit_claim in lib/02-shared.sh and hooks/edit-guard.sh.
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+source "$SCRIPT_DIR/test_lib.sh"
+
+teardown() {
+    jobs -p 2>/dev/null | xargs kill 2>/dev/null || true
+    wait 2>/dev/null || true
+    [ -z "${TEST_TMPDIR:-}" ] || rm -rf "$TEST_TMPDIR"
+}
+
+# A session both agents have open: its folder in $DIR, physical, with a.txt and
+# b.txt committed, and its .cs in $META.
+_shared_session() {
+    DIR=$(create_test_session_with_git both) || return 1
+    DIR=$(cd "$DIR" && pwd -P)
+    META="$DIR/.cs"
+    printf 'one\n' > "$DIR/a.txt"
+    printf 'one\n' > "$DIR/b.txt"
+    git -C "$DIR" add a.txt b.txt && git -C "$DIR" commit -qm files || return 1
+    sleep 300 &
+    echo $! > "$META/session.lock"
+    sleep 300 &
+    echo $! > "$META/local/codex.lock"
+}
+
+# What cs_edit_claim answers, as "<status>:<first line of its output>".
+_claim() {  # seat, path...
+    local out rc=0
+    out=$(
+        # shellcheck source=../lib/02-shared.sh
+        source "$SCRIPT_DIR/../lib/02-shared.sh"
+        cs_edit_claim "$META" "$@"
+    ) || rc=$?
+    printf '%s:%s\n' "$rc" "${out%%$'\n'*}"
+}
+
+# The path is the other's from its first edit until a commit, a revert or the
+# other's leaving, and an owner is never refused its own file.
+test_a_changed_file_is_its_owners_until_it_is_committed() {
+    _shared_session || return 1
+    assert_eq "0:" "$(_claim codex "$DIR/a.txt")" "Codex takes a clean file" || return 1
+    assert_eq "0:" "$(_claim claude "$DIR/a.txt")" "a claim no edit followed protects nothing" || return 1
+    assert_eq "0:" "$(_claim codex "$DIR/a.txt")" "so Codex takes it again" || return 1
+    printf 'two\n' >> "$DIR/a.txt"
+    assert_eq "1:Codex has changed and not committed:" "$(_claim claude "$DIR/a.txt")" "Claude is refused" || return 1
+    assert_eq "0:" "$(_claim codex "$DIR/a.txt")" "Codex goes on" || return 1
+    git -C "$DIR" commit -qm two -- a.txt || return 1
+    assert_eq "0:" "$(_claim claude "$DIR/a.txt")" "a committed file is free" || return 1
+    printf 'three\n' >> "$DIR/a.txt"
+    assert_eq "1:Claude Code has changed and not committed:" "$(_claim codex "$DIR/a.txt")" "now it is Claude's" || return 1
+    git -C "$DIR" checkout -q -- a.txt || return 1
+    assert_eq "0:" "$(_claim codex "$DIR/a.txt")" "a reverted file is free" || return 1
+    printf 'four\n' >> "$DIR/a.txt"
+    rm "$META/local/codex.lock"
+    assert_eq "0:" "$(_claim claude "$DIR/a.txt")" "and so is one whose owner has left" || return 1
+}
+
+# One path of a call that is the other's refuses the call, and the paths
+# beside it are not claimed: the edit they were for is not made.
+test_a_refused_edit_claims_nothing() {
+    _shared_session || return 1
+    _claim codex "$DIR/a.txt" > /dev/null
+    printf 'two\n' >> "$DIR/a.txt"
+    cp "$META/local/edits" "$TEST_TMPDIR/before"
+    assert_eq "1:Codex has changed and not committed:" "$(_claim claude "$DIR/b.txt" "$DIR/a.txt")" "refused for a.txt" || return 1
+    cmp "$TEST_TMPDIR/before" "$META/local/edits" || { echo "  FAIL: a claim was made"; return 1; }
+}
+
+# The two agents spell one file in their own ways, and a new file has no blob.
+test_every_spelling_of_a_file_is_one_file() {
+    _shared_session || return 1
+    git -C "$DIR" config status.showUntrackedFiles no
+    mkdir -p "$DIR/sub dir"
+    ln -s "$DIR" "$TEST_TMPDIR/link"
+    assert_eq "0:" "$(_claim codex "$DIR/sub dir/../sub dir/new.txt" "$DIR/not/yet/there.txt")" "Codex claims two new files" || return 1
+    printf 'x\n' > "$DIR/sub dir/new.txt"
+    mkdir -p "$DIR/not/yet"
+    printf 'x\n' > "$DIR/not/yet/there.txt"
+    assert_eq "1:Codex has changed and not committed:" "$(_claim claude "$TEST_TMPDIR/link/sub dir/new.txt")" "through a link" || return 1
+    assert_eq "1:Codex has changed and not committed:" "$(_claim claude "$DIR/not/yet/there.txt")" "in a folder made since" || return 1
+}
+
+# What the guard leaves alone, and what it cannot judge: both let the edit
+# through, by different statuses.
+test_what_needs_no_claim_and_what_it_cannot_tell() {
+    _shared_session || return 1
+    mkdir "$TEST_TMPDIR/plain"
+    assert_eq "0:" "$(_claim codex "$META/README.md" "$TEST_TMPDIR/plain/x.txt")" "the session's own files, and no repository" || return 1
+    assert_not_exists "$META/local/edits" "neither is claimed" || return 1
+    assert_eq "2:" "$(_claim codex "a.txt")" "a relative path" || return 1
+    mkdir "$META/local/edits"
+    assert_eq "2:" "$(_claim codex "$DIR/a.txt")" "a log that cannot be written" || return 1
+}
+
+run_test test_a_changed_file_is_its_owners_until_it_is_committed
+run_test test_a_refused_edit_claims_nothing
+run_test test_every_spelling_of_a_file_is_one_file
+run_test test_what_needs_no_claim_and_what_it_cannot_tell
+
+report_results
