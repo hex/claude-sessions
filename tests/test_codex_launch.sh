@@ -205,6 +205,68 @@ test_codex_starts_fresh_when_it_does_not_know_the_id() {
     assert_eq "Codex has no conversation $UUID_A. Starting fresh..." "$(grep "$UUID_A" <<< "$OUT")" "one line names the id" || return 1
 }
 
+# cs -rm --force can remove the session under a running codex: cs then ends
+# with codex's status, starts nothing and does not build the folder again.
+test_codex_leaves_when_its_session_was_removed() {
+    _codex_machine
+    local dir
+    dir=$(create_test_session_with_git removed)
+    echo "codex_session_id: $UUID_A" > "$dir/.cs/local/state"
+    echo 'rm -rf "$CLAUDE_SESSION_DIR"; exit 1' > "$FAKE_CODEX/then"
+    _cs removed --codex --resume < /dev/null
+    assert_eq "resume" "$(_run_file 1 args | head -1)" "the resume was tried" || return 1
+    assert_eq "1:" "$RC:$(_run_file 2 args)" "no fresh start in a folder that is gone" || return 1
+    assert_not_exists "$dir" "the session stays removed" || return 1
+}
+
+# A conversation that ended well has no crash to recover, so its snapshot goes,
+# as Claude's SessionEnd hook drops its own. A table of what the refs of two
+# conversations, a (recorded before the open) and b, come to.
+test_codex_drops_the_snapshot_of_the_conversation_that_ended_well() {
+    _codex_machine
+    local dir row what key id status want got
+    dir=$(create_test_session_with_git shadow)
+    echo '[ -z "$NEW_ID" ] || printf "codex_session_id: %s\n" "$NEW_ID" > .cs/local/state; exit "$STATUS"' > "$FAKE_CODEX/then"
+    for row in "a resumed conversation|y||0|b" "a resumed one that failed|y||2|a b" \
+        "a resumed one left with /new|y|$UUID_B|0|a" "a fresh one|n|$UUID_B|0|a" \
+        "a fresh one that failed|n|$UUID_B|1|a b" "a fresh one nobody typed in|n||0|a b"; do
+        IFS='|' read -r what key id status want <<< "$row"
+        echo "codex_session_id: $UUID_A" > "$dir/.cs/local/state"
+        git -C "$dir" update-ref "refs/worktree/cs/session/$UUID_A" HEAD || return 1
+        git -C "$dir" update-ref "refs/worktree/cs/session/$UUID_B" HEAD || return 1
+        printf '%s' "$key" > "$TEST_TMPDIR/keys"
+        NEW_ID="$id" STATUS="$status" _cs shadow --codex < "$TEST_TMPDIR/keys"
+        got=$(git -C "$dir" for-each-ref --format='%(refname)' refs/worktree/cs/session/ \
+            | sed 's|.*/\(.\).*|\1|' | tr '\n' ' ')
+        assert_eq "$status:$want" "$RC:${got% }" "status and refs after $what" || { printf '%s\n' "$OUT"; return 1; }
+    done
+}
+
+# A session with a Claude conversation and an armed rotation in it: the
+# recorded id, its transcript, the handoff and the marker. Copies go to
+# $TEST_TMPDIR/before for _claude_side_unchanged.
+_session_mid_rotation() {  # name
+    local dir proj
+    dir=$(create_test_session_with_git "$1")
+    proj="$CS_TRANSCRIPTS_DIR/$(_encode_cwd_for_claude_test "$dir")"
+    mkdir -p "$dir/.cs/handoffs" "$proj" "$TEST_TMPDIR/before"
+    printf -- '---\nparent: %s\ncreated: 2026-07-16T10:00:00Z\npurpose: test rotation\nstatus: unconsumed\n---\n\n## 7. Next Step\nContinue.\n' \
+        "$UUID_A" > "$dir/.cs/handoffs/2026-07-16-test.md"
+    printf '2026-07-16-test.md\n' > "$dir/.cs/local/pending-handoff"
+    printf '{"type":"user","message":{"role":"user","content":"start"}}\n' > "$proj/$UUID_A.jsonl"
+    printf 'claude_session_id: %s\n' "$UUID_A" > "$dir/.cs/local/state"
+    cp "$dir/.cs/handoffs/2026-07-16-test.md" "$dir/.cs/local/pending-handoff" "$proj/$UUID_A.jsonl" "$TEST_TMPDIR/before/"
+}
+
+_claude_side_unchanged() {  # name
+    local dir="$CS_SESSIONS_ROOT/$1" before="$TEST_TMPDIR/before"
+    assert_eq "$UUID_A" "$(_state "$dir" claude_session_id)" "the recorded Claude conversation" || return 1
+    cmp "$before/2026-07-16-test.md" "$dir/.cs/handoffs/2026-07-16-test.md" || { echo "  FAIL: the handoff changed"; return 1; }
+    cmp "$before/pending-handoff" "$dir/.cs/local/pending-handoff" || { echo "  FAIL: the marker changed"; return 1; }
+    cmp "$before/$UUID_A.jsonl" "$CS_TRANSCRIPTS_DIR/$(_encode_cwd_for_claude_test "$dir")/$UUID_A.jsonl" \
+        || { echo "  FAIL: the transcript changed"; return 1; }
+}
+
 run_test test_codex_gets_the_session_as_toml_values
 run_test test_codex_opens_a_session_it_creates
 run_test test_codex_opens_a_feature_it_creates
@@ -212,5 +274,7 @@ run_test test_codex_resumes_the_conversation_its_hook_recorded
 run_test test_codex_asks_before_it_resumes
 run_test test_codex_ignores_an_id_that_is_no_uuid
 run_test test_codex_starts_fresh_when_it_does_not_know_the_id
+run_test test_codex_leaves_when_its_session_was_removed
+run_test test_codex_drops_the_snapshot_of_the_conversation_that_ended_well
 
 report_results

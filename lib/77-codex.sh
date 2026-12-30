@@ -11,8 +11,12 @@
 # id it has no conversation for, codex resume ends with status 1 at once, and
 # a fresh one starts. Status and time are all cs goes by: codex draws on the
 # whole terminal, so its output is never captured.
+# After a clean end the conversation's autosave snapshot goes, as Claude's
+# SessionEnd hook drops its own. The id is read again then, since /new
+# changes it. After a fresh start it can still be the one from before: nobody
+# sent a prompt, and the snapshot is the earlier conversation's.
 _run_codex() {  # session_name, session_dir, [resume]
-    local name="$1" dir="$2" var value resume_id response rc=0
+    local name="$1" dir="$2" state="$2/.cs/local/state" var value recorded resume_id response ended rc=0
     # It says itself why it cannot write the profile.
     _codex_profile_ensure || exit 1
     export CS_AGENT=codex
@@ -30,7 +34,8 @@ _run_codex() {  # session_name, session_dir, [resume]
     done
     set_tab_title "cs: $name" "$name"
     cd -- "$dir" || error "could not enter $dir"
-    resume_id=$(_read_local_state "$dir/.cs/local/state" codex_session_id)
+    recorded=$(_read_local_state "$state" codex_session_id)
+    resume_id="$recorded"
     if [ -n "$resume_id" ] && ! _is_uuid "$resume_id"; then
         warn "ignoring codex_session_id in .cs/local/state: not a UUID, so it names no conversation"
         resume_id=""
@@ -47,7 +52,9 @@ _run_codex() {  # session_name, session_dir, [resume]
     if [ -n "$resume_id" ]; then
         SECONDS=0
         codex resume "${args[@]}" "$resume_id" || rc=$?
-        if [ "$rc" = 1 ] && [ "$SECONDS" -lt 3 ]; then
+        # With .cs gone the session was removed under codex (cs -rm --force),
+        # and there is nothing to start afresh in.
+        if [ "$rc" = 1 ] && [ "$SECONDS" -lt 3 ] && [ -d "$dir/.cs" ]; then
             printf "${DIM}Codex has no conversation %s. Starting fresh...${NC}\n" "$resume_id"
             resume_id="" rc=0
         fi
@@ -55,5 +62,10 @@ _run_codex() {  # session_name, session_dir, [resume]
     if [ -z "$resume_id" ]; then
         codex "${args[@]}" || rc=$?
     fi
-    exit "$rc"
+    [ "$rc" = 0 ] || exit "$rc"
+    ended=$(_read_local_state "$state" codex_session_id)
+    if _is_uuid "$ended" && { [ -n "$resume_id" ] || [ "$ended" != "$recorded" ]; }; then
+        git -C "$dir" update-ref -d "refs/worktree/cs/session/$ended" 2>/dev/null || true
+    fi
+    exit 0
 }
