@@ -4,8 +4,8 @@
 # Refuses cs <name> --codex where the session needs what only Claude Code has:
 # remote-control, a group's window and members, /finish, a run's rails, a fence
 # or a conversation kept in the vault. Called before the open creates,
-# migrates, mounts, locks or asks anything, and directly, never in $(...), so
-# the error ends cs.
+# migrates, mounts, locks or asks anything, and once more under the lock.
+# Called directly, never in $(...), so the error ends cs.
 _codex_refuse() {  # session_name, session_dir, remote flag, panes flag, feature to finish
     local name="$1" dir="$2" fenced
     [ -z "$3" ] || error "--codex cannot be used with --remote: claude remote-control serves Claude Code alone."

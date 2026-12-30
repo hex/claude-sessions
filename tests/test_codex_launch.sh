@@ -156,6 +156,7 @@ THEN
     assert_eq "resume
 $(_options seam "$dir")
 $id" "$(_run_file 2 args)" "the next open resumes it" || { printf '%s\n' "$OUT"; return 1; }
+    assert_eq "" "$(_state "$dir" claude_session_id)" "still no Claude conversation" || return 1
 }
 
 # The ask takes the keys the one before a Claude conversation takes.
