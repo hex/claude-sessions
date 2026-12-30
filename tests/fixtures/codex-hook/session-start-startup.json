@@ -1,0 +1,9 @@
+{
+  "session_id": "01a2c63b-51cd-7163-83fc-d038c6ce70fe",
+  "transcript_path": "/home/dev/.codex/sessions/2026/12/30/rollout-2026-12-30T11-15-06-01a2c63b-51cd-7163-83fc-d038c6ce70fe.jsonl",
+  "cwd": "/work/session/A",
+  "hook_event_name": "SessionStart",
+  "model": "gpt-6.3-astra",
+  "permission_mode": "default",
+  "source": "startup"
+}

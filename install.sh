@@ -191,6 +191,7 @@ CS_HOOKS=(
 # system prompt file the launch hands that run's claude; unattended-check.sh
 # runs a run's checks, started by stop-blocks.sh in a session of its own.
 CS_HOOK_LIBS=(
+    codex-hook.sh
     cs-resolve.sh
     cs-shared.sh
     cs-config.sh
@@ -1810,10 +1811,11 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "78f635091ed53c138630e2388d239268996b2b8018ecd222d0bb83bf7fdcba73  bin/cs"
+    "32e8ccde02d4418712497ef14671c6add4ad1ff18b17066089e1d72becc43e30  bin/cs"
     "bfc5430e763286af86640f384d3be60a3a9949fc74d5a01b6af89c0dd49c71a2  bin/cs-secrets"
     "84bfb03d8fbb623128b9c0094e59cf155f7c62ff7d91ea0032071bf539a1ec84  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
+    "7c1756caa21b750320c04f206909fd5f4fca7315560e92f8ff508830be89644a  hooks/codex-hook.sh"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
     "4f1521de3276e7706e234cb2eb66869ad3a51a147dea2568c613b57a1798635e  hooks/cs-shared.sh"
     "d36ce0fea3a23b36b45ce388b94353f6c1cb8d37d00414714cac645be98e8733  hooks/cs-config.sh"

@@ -55,6 +55,7 @@ CS_HOOKS=(
 # system prompt file the launch hands that run's claude; unattended-check.sh
 # runs a run's checks, started by stop-blocks.sh in a session of its own.
 CS_HOOK_LIBS=(
+    codex-hook.sh
     cs-resolve.sh
     cs-shared.sh
     cs-config.sh

@@ -1,0 +1,16 @@
+{
+  "session_id": "01a2c63b-51cd-7163-83fc-d038c6ce70fe",
+  "turn_id": "01a2c63e-e3e0-7562-a7ec-1bfc1ac82ca6",
+  "transcript_path": "/home/dev/.codex/sessions/2026/12/30/rollout-2026-12-30T11-15-06-01a2c63b-51cd-7163-83fc-d038c6ce70fe.jsonl",
+  "cwd": "/work/session/A",
+  "hook_event_name": "PostToolUse",
+  "model": "gpt-6.3-astra",
+  "permission_mode": "default",
+  "tool_name": "apply_patch",
+  "tool_input": {
+    "command": "*** Begin Patch\n*** Update File: .cs/memory/notes.md\n@@\n # Notes\n+- probe line\n*** End Patch"
+  },
+  "tool_response": "Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess. Updated the following files:\nM .cs/memory/notes.md\n",
+  "tool_use_id": "exec-1d868d8d-45b6-4f6b-8d2d-2d8d9962e478",
+  "tool_target_is_remote": false
+}
