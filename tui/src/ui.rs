@@ -1312,11 +1312,10 @@ fn render_confirm_force_open(app: &App, frame: &mut Frame) {
         None => return,
     };
 
-    let pid_text = session
-        .liveness
-        .lock_pid()
-        .map(|pid| format!(" (PID {})", pid))
-        .unwrap_or_default();
+    let pid_text = match session.liveness {
+        crate::session::Liveness::Shared { claude, codex, .. } => format!("\n(Claude pid {claude}, Codex pid {codex})"),
+        state => state.lock_pid().map(|pid| format!(" (PID {pid})")).unwrap_or_default(),
+    };
 
     let msg = format!(
         "Session '{}' is live{}.\nForce open?",
@@ -1741,13 +1740,21 @@ fn render_preview_pane(app: &App, frame: &mut Frame, area: Rect) {
         .as_deref()
         .map(|s| format!(" \u{b7} {s}"))
         .unwrap_or_default();
-    let (state_value, state_color, state_dot) = if let crate::session::Liveness::Served { server, .. } = session.liveness {
+    let (state_value, state_color, state_dot) = if let crate::session::Liveness::Shared { claude, server, .. } = session.liveness {
+        let holder = match server {
+            Some(pid) => format!("Claude remote {pid}"),
+            None => format!("Claude pid {claude}"),
+        };
+        (format!("■ live · {holder}{agent}"), p.teal, None)
+    } else if let crate::session::Liveness::Served { server, .. } = session.liveness {
         // Served by `cs <name> --remote`: the pid worth showing is the server's.
         (
             format!("\u{25a0} live \u{b7} remote {}{}", server, agent),
             p.teal,
             None,
         )
+    } else if let crate::session::Liveness::Codex(pid) = session.liveness {
+        (format!("■ live · Codex pid {pid}"), p.teal, None)
     } else if let Some(pid) = session.liveness.lock_pid() {
         (
             format!("\u{25a0} live \u{b7} pid {}{}", pid, agent),
@@ -1772,8 +1779,11 @@ fn render_preview_pane(app: &App, frame: &mut Frame, area: Rect) {
         ("created", session.created.clone().unwrap_or_else(|| "\u{2014}".into()), p.ink, None),
         ("modified", session.modified.clone().unwrap_or_else(|| "\u{2014}".into()), p.ink, None),
         ("state", state_value, state_color, state_dot),
-        ("repo", repo_value(app, session), p.ink, None),
     ];
+    if let crate::session::Liveness::Shared { codex, .. } = session.liveness {
+        meta.push(("", format!("         Codex pid {codex}"), p.teal, None));
+    }
+    meta.push(("repo", repo_value(app, session), p.ink, None));
     // Worktree lineage: a task session names its base; a base session lists
     // its feature worktrees.
     if let Some((base, task)) = crate::session::worktree_parts(&session.name) {
@@ -4336,6 +4346,32 @@ mod tests {
         let text = render_wide(&mut app);
         assert!(!text.contains(" enc"), "no marker on a plain session:\n{text}");
         assert!(!text.contains("vault"), "no vault row on a plain session:\n{text}");
+    }
+
+    #[test]
+    fn preview_names_codex_when_it_holds_the_only_seat() {
+        let mut app = preview_test_app();
+        app.sessions[0].liveness = Liveness::Codex(4242);
+        assert!(render_wide(&mut app).contains("live · Codex pid 4242"), "preview identifies Codex");
+    }
+
+    #[test]
+    fn preview_and_force_prompt_name_both_seats() {
+        let pid = std::process::id();
+        let root = std::env::temp_dir().join(format!("cs-seat-preview-{pid}"));
+        let meta = root.join("busy/.cs");
+        std::fs::create_dir_all(meta.join("local")).unwrap();
+        std::fs::write(meta.join("session.lock"), pid.to_string()).unwrap();
+        std::fs::write(meta.join("local/codex.lock"), pid.to_string()).unwrap();
+        let mut app = preview_test_app();
+        app.sessions[0].liveness = crate::session::scan_sessions_in(&root)[0].liveness;
+        std::fs::remove_dir_all(root).unwrap();
+        let preview = render_wide(&mut app);
+        app.mode = Mode::ConfirmForceOpen;
+        let prompt = render_wide(&mut app);
+        assert!(prompt.contains(&format!("Claude pid {pid}, Codex pid {pid}")), "force prompt names both seats");
+        assert!(preview.contains(&format!("Claude pid {pid}")) && preview.contains(&format!("Codex pid {pid}")),
+            "preview names both seats");
     }
 
     #[test]
