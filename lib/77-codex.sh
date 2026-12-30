@@ -1,6 +1,18 @@
 # ABOUTME: cs <name> --codex: opens a session with codex in claude's place.
 # ABOUTME: Codex's own hook (hooks/codex-hook.sh) records the conversation; cs only reads its id.
 
+# True when the next open in Claude Code offers a rotation handoff: an
+# unconsumed one with a plain name, as that open looks for it.
+_codex_handoff_waits() {  # meta_dir
+    local dir file
+    dir=$(cs_handoff_dir "$1") || return 1
+    for file in "$dir"/*.md; do
+        [ -f "$file" ] && _cs_is_plain_name "${file##*/}" && _handoff_is_unconsumed "$file" || continue
+        return 0
+    done
+    return 1
+}
+
 # Runs codex for the session launch_claude_code has opened. codex is a child
 # of cs, never run in its place: cs holds the session lock while it runs and
 # clears up after it, since Codex has no hook for its end. Never returns; cs
@@ -23,17 +35,27 @@ _run_codex() {  # session_name, session_dir, [resume]
     # They name the claude cs was run from and this session's Claude
     # conversation, never the one that starts here.
     unset CLAUDE_PID CLAUDE_CODE_SESSION_ID CS_CLAUDE_SESSION_ID
+    # No claude leads this launch. With the claim on offer, a claude -p from
+    # Codex's shell would take it, and with it the recorded conversation, an
+    # armed rotation and the session lock. Without it the hooks know every
+    # claude under this launch for a guest.
+    unset CS_LEAD_CLAIM
     # A user's Codex config can keep all but a few core variables from its
     # shell commands, so the ones cs and its hooks go by are set there by
-    # name. Codex reads the value as TOML, whose strings take JSON's escapes.
+    # name. CS_LEAD_PID is one: without it the hooks take a claude -p from that
+    # shell for one a person started here, and give it a pending rotation.
+    # Codex reads the value as TOML, whose strings take JSON's escapes.
     local args=(--profile cs)
-    for var in CS_AGENT CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR CS_SECRETS_SESSION; do
+    for var in CS_AGENT CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR CS_SECRETS_SESSION CS_LEAD_PID; do
         [ -n "${!var:-}" ] || continue
         value=$(jq -nr --arg value "${!var}" '$value | @json') || error "jq could not encode $var for codex"
         args+=(-c "shell_environment_policy.set.$var=$value")
     done
     set_tab_title "cs: $name" "$name"
     cd -- "$dir" || error "could not enter $dir"
+    if _codex_handoff_waits "$dir/.cs"; then
+        printf "${DIM}A rotation handoff is pending. It waits for the next open in Claude Code: cs %s${NC}\n" "$name"
+    fi
     recorded=$(_read_local_state "$state" codex_session_id)
     resume_id="$recorded"
     if [ -n "$resume_id" ] && ! _is_uuid "$resume_id"; then

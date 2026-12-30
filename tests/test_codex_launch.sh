@@ -46,9 +46,13 @@ _cs() {  # cs args...
     OUT=$(sed $'s/\033\\[[0-9;]*m//g' <<< "$OUT")
 }
 
-# What the fake recorded in its <n>th run, nothing when it had none.
+# What the fake recorded in its <n>th run, nothing when it had none. cs's pid
+# is another at every run: where the arguments name codex's own parent, they
+# read PARENT.
 _run_file() {  # n, args|vars|cwd|lock
-    cat "$FAKE_CODEX/$1/$2" 2>/dev/null || true
+    local parent=""
+    [ ! -f "$FAKE_CODEX/$1/lock" ] || read -r parent _ < "$FAKE_CODEX/$1/lock"
+    sed "s/CS_LEAD_PID=\"$parent\"/CS_LEAD_PID=\"PARENT\"/" "$FAKE_CODEX/$1/$2" 2>/dev/null || true
 }
 
 # The value of a -c option is TOML: a quote or a backslash of the session's
@@ -70,7 +74,9 @@ shell_environment_policy.set.CLAUDE_SESSION_NAME=\"odd\"
 -c
 shell_environment_policy.set.CLAUDE_SESSION_DIR=\"$root/my \\\"odd\\\" c\\\\d\"
 -c
-shell_environment_policy.set.CLAUDE_SESSION_META_DIR=\"$root/my \\\"odd\\\" c\\\\d/.cs\"" \
+shell_environment_policy.set.CLAUDE_SESSION_META_DIR=\"$root/my \\\"odd\\\" c\\\\d/.cs\"
+-c
+shell_environment_policy.set.CS_LEAD_PID=\"PARENT\"" \
         "$(_run_file 1 args)" "codex's arguments" || { printf '%s\n' "$OUT"; return 1; }
 }
 
@@ -88,6 +94,7 @@ _options() {  # name, dir, [base]
     _set_option CLAUDE_SESSION_DIR "$2"
     _set_option CLAUDE_SESSION_META_DIR "$2/.cs"
     [ -z "${3:-}" ] || _set_option CS_SECRETS_SESSION "$3"
+    _set_option CS_LEAD_PID PARENT
 }
 
 # The value of a key in a session's machine-local state, empty without one.
@@ -267,6 +274,52 @@ _claude_side_unchanged() {  # name
         || { echo "  FAIL: the transcript changed"; return 1; }
 }
 
+test_codex_leaves_a_pending_rotation_to_claude() {
+    _codex_machine
+    _session_mid_rotation both
+    _cs both --codex < /dev/null
+    assert_eq "$(_options both "$CS_SESSIONS_ROOT/both")" "$(_run_file 1 args)" "a fresh Codex conversation, unasked" || return 1
+    _claude_side_unchanged both || return 1
+    assert_eq "A rotation handoff is pending. It waits for the next open in Claude Code: cs both" \
+        "$(grep handoff <<< "$OUT")" "one line says it waits" || return 1
+}
+
+# A claude Codex's shell starts (claude -p) runs cs's hooks with the variables
+# it inherits: all of cs's, or those of the -c options alone when the user's
+# Codex config keeps the rest from its shell. Under either it is a guest: it
+# takes neither the recorded conversation, nor the rotation, nor the lock.
+test_a_claude_started_by_codex_is_a_guest() {
+    _codex_machine
+    local shell dir="$CS_SESSIONS_ROOT/guest"
+    cat > "$FAKE_CODEX/then" <<'THEN'
+shell=(env)
+if [ "$SHELL_KEEPS" = core ]; then
+    shell=(env -i "HOME=$HOME" "PATH=$PATH" "CS_TEST_SYNC=1")
+    for word in "$@"; do
+        case "$word" in
+            shell_environment_policy.set.*)
+                word="${word#shell_environment_policy.set.}"
+                shell+=("${word%%=*}=$(jq -r . <<< "${word#*=}")")
+                ;;
+        esac
+    done
+fi
+payload() { jq -nc --arg id "$GUEST" --arg cwd "$PWD" --arg event "$1" '{session_id: $id, cwd: $cwd, hook_event_name: $event, source: "startup", reason: "other"}'; }
+payload SessionStart | "${shell[@]}" CLAUDE_PID=$$ "$HOOKS/session-start.sh" > "$run/start"
+payload SessionEnd | "${shell[@]}" CLAUDE_PID=$$ "$HOOKS/session-end.sh" > "$run/end"
+cat .cs/session.lock > "$run/lock-after"
+THEN
+    _session_mid_rotation guest
+    for shell in all core; do
+        rm -rf "$FAKE_CODEX/1"
+        SHELL_KEEPS="$shell" GUEST="$UUID_B" HOOKS="$SCRIPT_DIR/../hooks" _cs guest --codex < /dev/null
+        assert_output_contains "$(cat "$dir/.cs/local/session.log")" "Session started (source: startup, ID: $UUID_B)" \
+            "the guest's hook ran in the session ($shell)" || return 1
+        _claude_side_unchanged guest || { echo "    with SHELL_KEEPS=$shell"; return 1; }
+        assert_eq "$(cut -d' ' -f1 "$FAKE_CODEX/1/lock")" "$(_run_file 1 lock-after)" "cs still holds the lock ($shell)" || return 1
+    done
+}
+
 run_test test_codex_gets_the_session_as_toml_values
 run_test test_codex_opens_a_session_it_creates
 run_test test_codex_opens_a_feature_it_creates
@@ -276,5 +329,7 @@ run_test test_codex_ignores_an_id_that_is_no_uuid
 run_test test_codex_starts_fresh_when_it_does_not_know_the_id
 run_test test_codex_leaves_when_its_session_was_removed
 run_test test_codex_drops_the_snapshot_of_the_conversation_that_ended_well
+run_test test_codex_leaves_a_pending_rotation_to_claude
+run_test test_a_claude_started_by_codex_is_a_guest
 
 report_results
