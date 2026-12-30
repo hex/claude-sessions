@@ -1035,6 +1035,7 @@ else
     # its additionalContext reaches the model with the next prompt.
     _register_cs_hooks() {
         _merge_cs_hook SessionStart       session-start.sh       30
+        _merge_cs_hook PreToolUse         edit-guard.sh          10 "Write|Edit|MultiEdit|NotebookEdit"
         _merge_cs_hook PostToolUse        autosave-commits.sh    10 "Write|Edit" true
         _merge_cs_hook PostToolUse        session-history-mirror.sh 10 "*"
         _merge_cs_hook Stop               stop-blocks.sh         30

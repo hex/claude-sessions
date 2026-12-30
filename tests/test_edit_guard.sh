@@ -95,6 +95,78 @@ test_what_needs_no_claim_and_what_it_cannot_tell() {
     assert_eq "2:" "$(_claim codex "$DIR/a.txt")" "a log that cannot be written" || return 1
 }
 
+# What the hook answers a tool call of Claude's: the decision and the first
+# line of its reason, nothing when it lets the call through. Its status shows
+# when it is not 0. HOOK_DIR names another copy of the hooks.
+_hook() {  # tool, path [env...]
+    local tool="$1" path="$2" input out rc=0
+    shift 2
+    input=$(jq -nc --arg tool "$tool" --arg path "$path" --arg cwd "$DIR" \
+        '{tool_name: $tool, cwd: $cwd, tool_input: (if $tool == "NotebookEdit" then {notebook_path: $path} else {file_path: $path} end)}')
+    # Not a pipe: the hook can end before it reads its input.
+    out=$(env CLAUDE_SESSION_META_DIR="$META" CODEX_HOME="$TEST_TMPDIR/codex" "$@" \
+        bash "${HOOK_DIR:-$SCRIPT_DIR/../hooks}/edit-guard.sh" 2>&1 <<< "$input") || rc=$?
+    [ "$rc" = 0 ] || printf 'status %s ' "$rc"
+    [ -z "$out" ] || printf '%s' "$out" | jq -r '.hookSpecificOutput | "\(.hookEventName) \(.permissionDecision): \(.permissionDecisionReason)"' 2>&1 | head -1
+}
+
+test_the_hook_refuses_claude_what_codex_has_changed() {
+    _shared_session || return 1
+    mkdir "$TEST_TMPDIR/codex" && touch "$TEST_TMPDIR/codex/cs.config.toml"
+    _claim codex "$DIR/a.txt" > /dev/null
+    printf 'two\n' >> "$DIR/a.txt"
+    local tool refused="PreToolUse deny: Codex has changed and not committed:"
+    for tool in Write Edit MultiEdit NotebookEdit; do
+        assert_eq "$refused" "$(_hook "$tool" "$DIR/a.txt")" "$tool" || return 1
+    done
+    assert_eq "$refused" "$(_hook Edit a.txt)" "a path in the folder the call names" || return 1
+    assert_eq "" "$(_hook Edit "$DIR/a.txt" CS_AGENT=codex)" "a claude that Codex started" || return 1
+    assert_eq "" "$(_hook Edit "$DIR/b.txt")" "a file nobody changed" || return 1
+    printf 'two\n' >> "$DIR/b.txt"
+    assert_eq "1:Claude Code has changed and not committed:" "$(_claim codex "$DIR/b.txt")" "is Claude's from there on" || return 1
+}
+
+# A guard that breaks lets the edit through, and says nothing.
+test_the_hook_never_stops_an_edit_by_accident() {
+    _shared_session || return 1
+    mkdir "$TEST_TMPDIR/codex"
+    _claim codex "$DIR/a.txt" > /dev/null
+    printf 'two\n' >> "$DIR/a.txt"
+    assert_eq "" "$(_hook Edit "$DIR/a.txt")" "no codex was ever opened by cs here" || return 1
+    touch "$TEST_TMPDIR/codex/cs.config.toml"
+    assert_eq "" "$(_hook Edit "$DIR/a.txt" CLAUDE_SESSION_META_DIR=)" "outside a session" || return 1
+    assert_eq "" "$(_hook Edit "")" "a call with no path" || return 1
+    mkdir "$TEST_TMPDIR/hooks" && cp "$SCRIPT_DIR/../hooks/edit-guard.sh" "$TEST_TMPDIR/hooks/"
+    assert_eq "" "$(HOOK_DIR="$TEST_TMPDIR/hooks" _hook Edit "$DIR/a.txt")" "no library" || return 1
+    echo 'if' > "$TEST_TMPDIR/hooks/cs-shared.sh"
+    assert_eq "" "$(HOOK_DIR="$TEST_TMPDIR/hooks" _hook Edit "$DIR/a.txt")" "a library cut short" || return 1
+    echo 'cs_edit_claim() { exit 2; }' > "$TEST_TMPDIR/hooks/cs-shared.sh"
+    assert_eq "" "$(HOOK_DIR="$TEST_TMPDIR/hooks" _hook Edit "$DIR/a.txt")" "a claim that fails" || return 1
+    printf '#!/bin/sh\nexit 2\n' > "$TEST_TMPDIR/git" && chmod +x "$TEST_TMPDIR/git"
+    assert_eq "" "$(_hook Edit "$DIR/a.txt" PATH="$TEST_TMPDIR:$PATH")" "a git that fails" || return 1
+}
+
+# The log of claims grows with every edit. An open drops it only when no line
+# of it can matter: the other agent gone and each file in it as committed.
+test_an_open_drops_the_claims_that_are_settled() {
+    _shared_session || return 1
+    rm "$META/session.lock"
+    _claim codex "$DIR/a.txt" "$DIR/b.txt" > /dev/null
+    export CLAUDE_CODE_BIN=true
+    "$CS_BIN" both < /dev/null > /dev/null 2>&1
+    assert_exists "$META/local/edits" "kept beside a live Codex" || return 1
+    rm "$META/local/codex.lock"
+    printf 'two\n' >> "$DIR/b.txt"
+    "$CS_BIN" both < /dev/null > /dev/null 2>&1
+    assert_exists "$META/local/edits" "kept while a file in it is changed" || return 1
+    git -C "$DIR" checkout -q -- b.txt || return 1
+    "$CS_BIN" both < /dev/null > /dev/null 2>&1
+    assert_not_exists "$META/local/edits" "dropped when all is settled" || return 1
+}
+
+run_test test_the_hook_refuses_claude_what_codex_has_changed
+run_test test_the_hook_never_stops_an_edit_by_accident
+run_test test_an_open_drops_the_claims_that_are_settled
 run_test test_a_changed_file_is_its_owners_until_it_is_committed
 run_test test_a_refused_edit_claims_nothing
 run_test test_every_spelling_of_a_file_is_one_file

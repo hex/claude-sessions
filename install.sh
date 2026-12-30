@@ -177,6 +177,7 @@ CS_HOOKS=(
     session-auto-approve.sh
     scope-prompt.sh
     session-history-mirror.sh
+    edit-guard.sh
 )
 
 # Files under hooks/ that the hooks source, or that cs points other tools at,
@@ -420,6 +421,7 @@ CS_COMPLETION_FILES=(
 # shellcheck disable=SC2034  # read by install.sh
 CS_HOOK_EVENTS=(
     SessionStart
+    PreToolUse
     PostToolUse
     Stop
     SessionEnd
@@ -1811,7 +1813,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "63006ff1f9d4cf26b99b12de935100ffd912b1e5227aba59d55ae2839a1567a0  bin/cs"
+    "7276d9708cba23d21644402904e67748eb0dc9cbb6272c259c14bd7014a41b5a  bin/cs"
     "bf6d2713171b17151ea2480bb09be1747638ae022827d9e8d290d659b8e01222  bin/cs-secrets"
     "84bfb03d8fbb623128b9c0094e59cf155f7c62ff7d91ea0032071bf539a1ec84  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
@@ -1840,6 +1842,7 @@ CS_PAYLOAD_SHA256=(
     "2736fd914673827102dd9e1ec60b1c385d8cfef56bac3b8579fde953d22fdbcb  hooks/session-auto-approve.sh"
     "d5f130d55a1f55126544b9c749b4f339d3a5ae213dfde389f4cc9be51bfeaf2b  hooks/scope-prompt.sh"
     "216948bb2f857258ee53ae78e60e9d7df32ab01f6207aa149688afa9cc3f3806  hooks/session-history-mirror.sh"
+    "cf23aae255e7ee23f863a9fe69133e9419fded788b3a18ed2db1ca4056273bc0  hooks/edit-guard.sh"
     "9e06eaa16960dff49881234c8a479c2f8d2dd8d672283056e1591c4528e755ab  commands/checkpoint.md"
     "5e2d95e69e5a6fe849ec7301f0f4c5844a308f14564af6089e25cb49763390cb  commands/wrap.md"
     "08f416f3d67c183d466d02f3909c79f8cc00da9b9a396d3cafd77c438f33e898  skills/store-secret/SKILL.md"
@@ -2788,6 +2791,7 @@ else
     # its additionalContext reaches the model with the next prompt.
     _register_cs_hooks() {
         _merge_cs_hook SessionStart       session-start.sh       30
+        _merge_cs_hook PreToolUse         edit-guard.sh          10 "Write|Edit|MultiEdit|NotebookEdit"
         _merge_cs_hook PostToolUse        autosave-commits.sh    10 "Write|Edit" true
         _merge_cs_hook PostToolUse        session-history-mirror.sh 10 "*"
         _merge_cs_hook Stop               stop-blocks.sh         30

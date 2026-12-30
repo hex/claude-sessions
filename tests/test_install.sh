@@ -1348,8 +1348,8 @@ EOF
     assert_file_not_exists "$home/.claude/hooks/cs/bash-logger.sh" "the deployed bash-logger is removed" || return 1
     assert_eq "0" "$(jq '[.hooks[][] | .hooks[]?.command | select(test("bash-logger"))] | length' "$s")" \
         "no bash-logger registration survives" || return 1
-    assert_eq '[{"matcher":"Bash","hooks":[{"type":"command","command":"~/bin/my-own-hook.sh","timeout":5}]}]' \
-        "$(jq -c '.hooks.PreToolUse' "$s")" "the user's own hook is all PreToolUse holds" || return 1
+    assert_eq '[{"matcher":"Bash","hooks":[{"type":"command","command":"~/bin/my-own-hook.sh","timeout":5}]},{"matcher":"Write|Edit|MultiEdit|NotebookEdit","hooks":[{"type":"command","command":"~/.claude/hooks/cs/edit-guard.sh","timeout":10}]}]' \
+        "$(jq -c '.hooks.PreToolUse' "$s")" "PreToolUse holds the user's own hook, then cs's edit guard" || return 1
 }
 
 # The sync Stop hook shipped as narrative-reminder.sh before it took the name
@@ -1923,14 +1923,14 @@ test_install_and_uninstall_keep_a_hooks_string_entry() {
 }
 
 # Every shape together, in an event cs registers its own hook under (Stop)
-# and in one it does not (PreToolUse): the entries keep their order and their
+# and in one it does not (SubagentStop): the entries keep their order and their
 # keys' order.
 test_install_and_uninstall_keep_every_hooks_shape_in_order() {
     _install_and_uninstall_keep_hook_entries shapes-stop Stop "$USER_HOOK_SHAPES" "$STOP_REGISTRATION"
 }
 
 test_install_and_uninstall_keep_every_hooks_shape_in_an_event_cs_registers_nothing_under() {
-    _install_and_uninstall_keep_hook_entries shapes-pretooluse PreToolUse "$USER_HOOK_SHAPES" ""
+    _install_and_uninstall_keep_hook_entries shapes-subagentstop SubagentStop "$USER_HOOK_SHAPES" ""
 }
 
 # A hooks list may hold elements that are not objects (a string, a number,
@@ -1981,7 +1981,7 @@ test_uninstall_strips_cs_beside_entries_that_are_not_objects() {
 }
 
 # The value of an event is the user's when it is not a list. Install adds its
-# own hook to ten events and cannot add it to a value like that, so it stops
+# own hook to eleven events and cannot add it to a value like that, so it stops
 # before it deploys anything, naming the event, whichever of its events holds
 # the value and whatever the value is.
 test_install_refuses_an_event_cs_registers_that_is_not_a_list() {
@@ -2007,14 +2007,14 @@ test_install_refuses_an_event_cs_registers_that_is_not_a_list() {
 # are, whatever their value: an object, false, a string, a number or null.
 test_install_and_uninstall_keep_events_that_are_not_lists() {
     local home="$TEST_TMPDIR/event-values-home" s rc=0 hooks
-    hooks='{"PreCompact":{"custom":{"hooks":[{"type":"command","command":"user-pc"}]}},"Notification":false,"PreToolUse":"notify","SubagentStop":7,"PostCompact":null}'
+    hooks='{"PreCompact":{"custom":{"hooks":[{"type":"command","command":"user-pc"}]}},"Notification":false,"TeammateIdle":"notify","SubagentStop":7,"PostCompact":null}'
     s="$home/.claude/settings.json"
     mkdir -p "$home/.claude"
     jq -n --argjson hooks "$hooks" '{hooks: $hooks}' > "$s"
     cp "$s" "$TEST_TMPDIR/event-values.before"
     HOME="$home" bash "$INSTALL_SH" > "$TEST_TMPDIR/event-values.out" 2>&1 < /dev/null || rc=$?
     assert_eq "0" "$rc" "install exit status" || { cat "$TEST_TMPDIR/event-values.out"; return 1; }
-    assert_eq "$hooks" "$(jq -c '.hooks | with_entries(select(.key | IN("PreCompact", "Notification", "PreToolUse", "SubagentStop", "PostCompact")))' "$s")" \
+    assert_eq "$hooks" "$(jq -c '.hooks | with_entries(select(.key | IN("PreCompact", "Notification", "TeammateIdle", "SubagentStop", "PostCompact")))' "$s")" \
         "install keeps the five events as they are" || return 1
     assert_eq "$SESSION_START_REGISTRATION" "$(jq -c '.hooks.SessionStart[]' "$s")" "install registers cs's hooks beside them" || return 1
     printf 'y\n' | HOME="$home" "$CS_BIN" -uninstall > "$TEST_TMPDIR/event-values.un" 2>&1 || rc=$?

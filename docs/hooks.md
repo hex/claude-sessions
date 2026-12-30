@@ -361,6 +361,15 @@ When you quit Codex, SessionEnd deletes the autosave ref of each conversation
 from that run, including any you left with `/new`. If the terminal closes or
 Codex crashes, the refs stay.
 
+## edit-guard.sh (PreToolUse on Write/Edit/NotebookEdit)
+
+Keeps Claude off a file that this session's Codex changed and hasn't committed, while both have [the session open](commands.md#codex):
+- Refuses the edit with a `deny` that names the file and says what to do. Codex's hook refuses Codex the same way
+- Claims each file it lets through, in `.cs/local/edits`. The claim counts once the file differs from `HEAD`, and until a commit or a revert
+- Runs only in a session `cs` opened. On a machine that has no `cs.config.toml` in Codex's folder, where `cs <name> --codex` never ran, it ends before it starts any process
+- Lets the edit through, with exit status 0, on any error of its own
+- Counts a `claude` started from Codex's shell as Codex
+
 ## session-history-mirror.sh (PostToolUse)
 
 The `*` matcher runs the hook after every tool call. It checks context on each call in the lead conversation. Only Grep and Bash can trigger a search of earlier conversations.
@@ -2088,6 +2097,9 @@ The hooks are configured in `~/.claude/settings.json`:
   "hooks": {
     "SessionStart": [
       { "hooks": [{ "type": "command", "command": "~/.claude/hooks/cs/session-start.sh", "timeout": 30 }] }
+    ],
+    "PreToolUse": [
+      { "matcher": "Write|Edit|MultiEdit|NotebookEdit", "hooks": [{ "type": "command", "command": "~/.claude/hooks/cs/edit-guard.sh", "timeout": 10 }] }
     ],
     "PostToolUse": [
       { "matcher": "Write|Edit", "hooks": [{ "type": "command", "command": "~/.claude/hooks/cs/autosave-commits.sh", "timeout": 10, "async": true }] },

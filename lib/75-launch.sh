@@ -469,6 +469,19 @@ _open_beside() {  # meta_dir, set for a --codex open
     [ -n "$(cs_seat_pid "$1" "$other")" ]
 }
 
+# Empties the log of the files each agent claimed (cs_edit_claim) at an open
+# that finds the other agent gone and none of those files changed: no line of
+# it can refuse an edit then. When git cannot tell, the log stays.
+_drop_settled_edits() {  # session_dir, set for a --codex open
+    local log="$1/.cs/local/edits" path paths=() changed
+    [ -s "$log" ] && ! _open_beside "$1/.cs" "$2" || return 0
+    while IFS= read -r path; do
+        paths+=("$path")
+    done <<< "$(awk '{ sub(/^[^\t]*\t[^\t]*\t/, "") } !seen[$0]++' "$log")"
+    changed=$(git -C "$1" --no-optional-locks --literal-pathspecs status --porcelain --untracked-files=normal -- "${paths[@]}" 2>/dev/null) || return 0
+    [ -n "$changed" ] || rm -f "$log"
+}
+
 launch_claude_code() {
     local session_name="$1"
     local session_dir="$2"
@@ -526,6 +539,8 @@ launch_claude_code() {
     # release_session_lock skip (one _cs_lock at a time); the lock left names
     # a dead pid and the next open reclaims it. Decided; do not re-fix.
     trap 'reset_tab_title; release_session_lock "$_CS_LOCK_META_DIR"; exit 130' INT TERM
+
+    _drop_settled_edits "$session_dir" "$codex"
 
     # Opening an archived session revives it. Placed after lock acquisition so
     # a cancelled collision menu leaves the marker in place; the removal is
