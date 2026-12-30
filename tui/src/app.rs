@@ -1797,7 +1797,7 @@ impl App {
                 // Same liveness guard as Delete: this rewrites the narrative
                 // and commits inside a checkout a live conversation is still
                 // appending to, and nothing downstream refuses.
-                if let Some(refusal) = self.locked_selection_refusal() {
+                if let Some(refusal) = self.live_selection_refusal_now() {
                     self.set_status(refusal, StatusLevel::Error);
                 } else if self.selected_session().is_some() {
                     self.mode = Mode::ConfirmRotate;
@@ -2218,38 +2218,20 @@ impl App {
         self.apply_filter_and_sort();
     }
 
-    /// Why the selected session may not be deleted, when it may not be.
-    ///
-    /// `cs -rm` refuses a lock-held session without `--force`, and the TUI
-    /// reaches the same removal. Lock, not heartbeat: the shell's
-    /// `session_is_live` reads the lock pid and `kill(0)`s it, and so does
-    /// this, now: the row's pid was read at the last scan and its process
-    /// may have exited since.
-    fn locked_selection_refusal(&self) -> Option<String> {
+    /// Rename and rotate refuse a live lock, not a heartbeat.
+    fn live_selection_refusal_now(&self) -> Option<String> {
         let name = &self.selected_session()?.name;
         let pid = self.live_lock_pid(name)?;
         Some(session::live_refusal(name, pid))
     }
 
-    /// The pid holding `name`'s lock as its row was scanned, when that
-    /// process is alive now.
+    /// Rescans wait while a modal is open. Check disk for either seat
+    /// and keep protecting a scanned holder while its process lives.
     fn live_lock_pid(&self, name: &str) -> Option<u32> {
-        self.sessions
-            .iter()
-            .find(|s| s.name == name)
-            .and_then(|s| s.liveness.lock_pid())
-            .filter(|&pid| session::is_pid_alive(pid))
-    }
-
-    /// `locked_selection_refusal`, then the selected session's lock read
-    /// again from disk, as delete's removal reads it: rescans wait while a
-    /// modal is open, so the session may have opened since its row was
-    /// scanned. Rename and rotate ask this when they act.
-    fn live_selection_refusal_now(&self) -> Option<String> {
-        self.locked_selection_refusal().or_else(|| {
-            let session = self.selected_session()?;
-            let pid = session::read_lock_pid(&self.sessions_root.join(&session.name).join(".cs"))?;
-            Some(session::live_refusal(&session.name, pid))
+        session::read_lock_pid(&self.sessions_root.join(name).join(".cs")).or_else(|| {
+            self.sessions.iter().find(|s| s.name == name)
+                .and_then(|s| s.liveness.lock_pid())
+                .filter(|&pid| session::is_pid_alive(pid))
         })
     }
 
@@ -4241,6 +4223,37 @@ mod tests {
         let pos = app.filtered.iter().position(|&i| app.sessions[i].name == select).unwrap();
         app.table_state.select(Some(pos));
         app
+    }
+
+    #[test]
+    fn codex_alone_marks_the_row_and_requires_force_to_delete() {
+        let pid = std::process::id();
+        let root = std::env::temp_dir().join(format!("cs-seat-delete-{pid}"));
+        std::fs::create_dir_all(root.join("busy/.cs/local")).unwrap();
+        std::fs::write(root.join("busy/.cs/local/codex.lock"), pid.to_string()).unwrap();
+        let _guard = session::test_root::scoped(root.clone());
+        let mut app = app_on(&root, "busy");
+        let state = app.selected_session().unwrap().liveness;
+        app.handle_key(KeyEvent::from(KeyCode::Char('d')));
+        let offers = open_confirm(&mut app).offers;
+        let result = session::remove_session_path(&root, "busy", &root.join("busy"), Default::default());
+        std::fs::remove_dir_all(root).unwrap();
+        assert!(state.is_live() && state.is_locked(), "Codex holds the row live");
+        assert!(offers.past_live_lock);
+        assert_eq!(result.unwrap_err().to_string(), format!("busy is live (pid {pid}) — close it first"));
+    }
+
+    #[test]
+    fn delete_confirm_checks_for_codex_after_the_row_was_scanned() {
+        let pid = std::process::id();
+        let root = std::env::temp_dir().join(format!("cs-seat-late-{pid}"));
+        std::fs::create_dir_all(root.join("busy/.cs/local")).unwrap();
+        let _guard = session::test_root::scoped(root.clone());
+        let mut app = app_on(&root, "busy");
+        std::fs::write(root.join("busy/.cs/local/codex.lock"), pid.to_string()).unwrap();
+        app.handle_key(KeyEvent::from(KeyCode::Char('d')));
+        std::fs::remove_dir_all(root).unwrap();
+        assert!(open_confirm(&mut app).offers.past_live_lock, "a late Codex lock requires F");
     }
 
     #[test]
