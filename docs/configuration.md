@@ -30,15 +30,15 @@ See [hook and mod behavior](hooks.md) and [rotate and wrap keys](#rotate-and-wra
 
 ### Codex profile
 
-The first `cs <name> --codex` writes two hooks to
+The first `cs <name> --codex` writes three hooks to
 `$CODEX_HOME/cs.config.toml`. With `CODEX_HOME` unset or empty, the file
 is `~/.codex/cs.config.toml`. The directory must already exist. The
 installer leaves it alone. If cs can't write the file, it says why and
 stops before it creates or changes the session.
 
-Review both hooks in `/hooks`. Codex saves project trust under `projects`
+Review all three in `/hooks`. Codex saves project trust under `projects`
 and hook trust under `hooks.state` in the same file. `cs -doctor` checks
-for both entries and the executable script. Only Codex checks the hashes.
+for the three entries and the executable script. Only Codex checks the hashes.
 
 The `cs` profile runs Codex in its own process. `claude-errands` can only
 reach sessions on the shared server, so it cannot send jobs to this one.

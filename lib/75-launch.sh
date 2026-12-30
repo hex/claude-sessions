@@ -741,7 +741,7 @@ launch_claude_code() {
         # held up the open.
         _codex_refuse "$session_name" "$session_dir" "" "" ""
         _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended"
-        _run_codex "$session_name" "$session_dir" "$resume_flag" "$force"
+        _run_codex "$session_name" "$session_dir" "$resume_flag"
     fi
 
     # Spawn seed: tasks and a brief staged by cs -spawn for this session.

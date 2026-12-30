@@ -611,12 +611,12 @@ _doctor_check_checkouts() {
 }
 
 _doctor_check_codex_profile() {
-    local file script prefix line event="" start="" post="" untrusted=""
+    local file script folder prefix line event="" trusted="" entry untrusted=""
     file=$(_codex_profile_file)
     [ -e "$file" ] || [ -L "$file" ] || return 0
     script=$(_codex_hook_file)
     if ! _codex_profile check 2>/dev/null; then
-        _doctor_warn "Codex profile: missing or changed cs hooks in $file. Delete any codex-hook.sh definition there, open the session with --codex and trust both hooks in /hooks."
+        _doctor_warn "Codex profile: missing or changed cs hooks in $file. Delete any codex-hook.sh definition there, open the session with --codex and trust all three hooks in /hooks."
         return
     fi
     if [ ! -f "$script" ] || [ ! -x "$script" ]; then
@@ -625,9 +625,11 @@ _doctor_check_codex_profile() {
     fi
     # Codex numbers the groups within each event. Other hooks may precede
     # ours, so report the presence of entries without claiming a hash match.
-    prefix=$(jq -nr --arg file "$file" '$file | @json') || return 1
+    # An entry names the file by its real path, also when CODEX_HOME is a link.
+    folder=$(cd -- "${file%/*}" && pwd -P) || return 1
+    prefix=$(jq -nr --arg file "$folder/${file##*/}" '$file | @json') || return 1
     prefix="[hooks.state.${prefix%\"}:"
-    local key='^(session_start|post_tool_use):[0-9]+:[0-9]+"\]$'
+    local key='^(session_start|post_tool_use|session_end):[0-9]+:[0-9]+"\]$'
     while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in
             "$prefix"*)
@@ -637,18 +639,19 @@ _doctor_check_codex_profile() {
                 fi ;;
             "["*) event="" ;;
             'trusted_hash = "'?*'"')
-                case "$event" in
-                    session_start) start=yes ;;
-                    post_tool_use) post=yes ;;
-                esac ;;
+                trusted="$trusted $event" ;;
         esac
     done < "$file"
-    [ -n "$start" ] || untrusted="SessionStart"
-    [ -n "$post" ] || untrusted="${untrusted:+$untrusted and }PostToolUse"
+    for entry in session_start:SessionStart post_tool_use:PostToolUse session_end:SessionEnd; do
+        case "$trusted " in
+            *" ${entry%%:*} "*) ;;
+            *) untrusted="${untrusted:+$untrusted, }${entry#*:}" ;;
+        esac
+    done
     if [ -n "$untrusted" ]; then
         _doctor_warn "Codex profile: no trust entry for $untrusted. Open the session with --codex and trust the hooks in /hooks."
     else
-        _doctor_ok "Codex profile: $file has both trust entries and $script is executable"
+        _doctor_ok "Codex profile: $file has all three trust entries and $script is executable"
     fi
 }
 

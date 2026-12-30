@@ -333,7 +333,7 @@ Runs after any file modification (Write or Edit), providing crash recovery for a
 - Runs in background to avoid blocking the session
 - In an unattended run's worktree, runs git on the git folders the run's first start recorded (`run/gitdir` and `run/common` in its run folder), never through the worktree's `.git` file, which the run's shell can rewrite to lead to a config naming a filter or fsmonitor program; a run whose records cs cannot trust (missing, through a link, or a `commondir` naming another folder) gets no snapshot
 
-## codex-hook.sh (SessionStart and PostToolUse)
+## codex-hook.sh (SessionStart, PostToolUse and SessionEnd)
 
 `cs <name> --codex` sets `CS_AGENT=codex` and passes the session name and
 folder to the [Codex profile](configuration.md#codex-profile). The hook
@@ -356,6 +356,10 @@ including both ends of a move. One matching file triggers one call to
 `autosave-commits.sh` for the whole session checkout. A patch confined to
 a nested worktree triggers none. When the patch touches a narrative, its
 entry goes in the session log.
+
+When you quit Codex, SessionEnd deletes the autosave ref of each conversation
+from that run, including any you left with `/new`. If the terminal closes or
+Codex crashes, the refs stay.
 
 ## session-history-mirror.sh (PostToolUse)
 

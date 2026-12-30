@@ -32,6 +32,12 @@ matcher = "apply_patch"
 type = "command"
 command = "'/work/agent'\\''s dir/hooks/cs/codex-hook.sh' post-tool-use"
 timeout = 10
+
+[[hooks.SessionEnd]]
+[[hooks.SessionEnd.hooks]]
+type = "command"
+command = "'/work/agent'\\''s dir/hooks/cs/codex-hook.sh' session-end"
+timeout = 3
 BLOCK
     assert_eq "" "$(diff -u "$TEST_TMPDIR/expected" "$file")" "trusted hook bytes" || return 1
     assert_eq 600 "$(_profile_mode "$file")" || return 1

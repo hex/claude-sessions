@@ -231,8 +231,9 @@ test_codex_ignores_an_id_that_is_no_uuid() {
     assert_eq "$(_options odd-id "$dir")" "$(_run_file 1 args)" "a fresh start" || return 1
 }
 
-# codex resume ends with 1 at once for an id it has no conversation for. Any
-# other status, and a 1 that took longer, is the conversation's own end.
+# codex resume ends with 1 within seconds for an id it has no conversation for,
+# four of them on a busy machine. Any other status, and a 1 that took ten, is
+# the conversation's own end.
 test_codex_starts_fresh_when_it_does_not_know_the_id() {
     _codex_machine
     local dir
@@ -244,12 +245,12 @@ test_codex_starts_fresh_when_it_does_not_know_the_id() {
     _cs gone --codex --resume < /dev/null
     assert_eq "2:" "$RC:$(_run_file 2 args)" "status 2 is cs's own, and nothing starts after it" || return 1
     rm -rf "$FAKE_CODEX/1"
-    echo 3 > "$FAKE_CODEX/wait"
+    echo 10 > "$FAKE_CODEX/wait"
     echo 1 > "$FAKE_CODEX/status"
     _cs gone --codex --resume < /dev/null
-    assert_eq "1:" "$RC:$(_run_file 2 args)" "status 1 after three seconds is cs's own too" || return 1
+    assert_eq "1:" "$RC:$(_run_file 2 args)" "status 1 after ten seconds is cs's own too" || return 1
     rm -rf "$FAKE_CODEX/1"
-    echo 0 > "$FAKE_CODEX/wait"
+    echo 4 > "$FAKE_CODEX/wait"
     echo 1 > "$FAKE_CODEX/status"
     _cs gone --codex --resume < /dev/null
     assert_eq "resume" "$(_run_file 1 args | head -1)" "the resume was tried" || return 1
@@ -269,63 +270,6 @@ test_codex_leaves_when_its_session_was_removed() {
     assert_eq "resume" "$(_run_file 1 args | head -1)" "the resume was tried" || return 1
     assert_eq "1:" "$RC:$(_run_file 2 args)" "no fresh start in a folder that is gone" || return 1
     assert_not_exists "$dir" "the session stays removed" || return 1
-}
-
-# A conversation that ended well has no crash to recover, so its snapshot goes,
-# as Claude's SessionEnd hook drops its own. A table of what the refs of two
-# conversations, a (recorded before the open) and b, come to.
-test_codex_drops_the_snapshot_of_the_conversation_that_ended_well() {
-    _codex_machine
-    local dir row what key id status want taker flag got
-    dir=$(create_test_session_with_git shadow)
-    cat > "$FAKE_CODEX/then" <<'THEN'
-[ -z "$NEW_ID" ] || printf 'codex_session_id: %s\n' "$NEW_ID" > .cs/local/state
-[ -z "$TAKER" ] || echo "$TAKER" > .cs/session.lock
-exit "$STATUS"
-THEN
-    for row in "a resumed conversation|y||0|b" "a resumed one that failed|y||2|a b" \
-        "a resumed one left with /new|y|$UUID_B|0|a" "a fresh one|n|$UUID_B|0|a" \
-        "a fresh one that failed|n|$UUID_B|1|a b" "a fresh one nobody typed in|n||0|a b" \
-        "one that a --force open took the session from|y|$UUID_B|0|a b|$$" \
-        "one opened with --force, beside one that may be live|n|$UUID_B|0|a b||--force"; do
-        IFS='|' read -r what key id status want taker flag <<< "$row"
-        echo "codex_session_id: $UUID_A" > "$dir/.cs/local/state"
-        git -C "$dir" update-ref "refs/worktree/cs/session/$UUID_A" HEAD || return 1
-        git -C "$dir" update-ref "refs/worktree/cs/session/$UUID_B" HEAD || return 1
-        printf '%s' "$key" > "$TEST_TMPDIR/keys"
-        NEW_ID="$id" STATUS="$status" TAKER="$taker" _cs shadow --codex ${flag:+"$flag"} < "$TEST_TMPDIR/keys"
-        got=$(git -C "$dir" for-each-ref --format='%(refname)' refs/worktree/cs/session/ \
-            | sed 's|.*/\(.\).*|\1|' | tr '\n' ' ')
-        assert_eq "$status:$want" "$RC:${got% }" "status and refs after $what" || { printf '%s\n' "$OUT"; return 1; }
-    done
-}
-
-# A --force open can take the session while cs clears up, and its conversation b
-# is then the recorded one. The cat here stands for that open: it begins right
-# after cs has read the lock.
-test_codex_keeps_the_snapshot_of_an_open_that_began_as_it_cleared_up() {
-    _codex_machine
-    local dir
-    dir=$(create_test_session_with_git overtaken)
-    echo "codex_session_id: $UUID_A" > "$dir/.cs/local/state"
-    git -C "$dir" update-ref "refs/worktree/cs/session/$UUID_A" HEAD || return 1
-    git -C "$dir" update-ref "refs/worktree/cs/session/$UUID_B" HEAD || return 1
-    echo ': > "$FAKE_CODEX/ended"' > "$FAKE_CODEX/then"
-    cat > "$TEST_TMPDIR/cat" <<'CAT'
-#!/bin/sh
-/bin/cat "$@" || exit
-case "$*" in
-    */session.lock) [ ! -f "$FAKE_CODEX/ended" ] || echo "codex_session_id: $UUID_B" > "${1%/*}/local/state" ;;
-esac
-CAT
-    chmod +x "$TEST_TMPDIR/cat"
-    mv "$TEST_TMPDIR/cat" "$TEST_TMPDIR/bin/cat"
-    export UUID_B
-    _cs overtaken --codex --resume < /dev/null
-    assert_eq "$UUID_B" "$(_state "$dir" codex_session_id)" "the other open's conversation is recorded" \
-        || { printf '%s\n' "$OUT"; return 1; }
-    assert_eq "refs/worktree/cs/session/$UUID_B" \
-        "$(git -C "$dir" for-each-ref --format='%(refname)' refs/worktree/cs/session/)" "its snapshot stays, the ended one's goes" || return 1
 }
 
 # A session with a Claude conversation and an armed rotation in it: the
@@ -549,7 +493,7 @@ test_codex_refuses_a_checkout_a_job_took_during_the_open() {
 # The machine's own ps looks, so the name is one no other run of this has.
 test_a_codex_without_its_lock_still_holds_the_session() {
     _codex_machine
-    local name="held-$$" inner
+    local name="held-$$" inner live
     export OTHER_ROOT="$TEST_TMPDIR/other-root"
     mkdir "$OTHER_ROOT"
     create_test_session_with_git "$name" > /dev/null
@@ -557,25 +501,29 @@ test_a_codex_without_its_lock_still_holds_the_session() {
     cat > "$FAKE_CODEX/then" <<'THEN'
 [ "$n" = 1 ] || exit 0
 rm .cs/session.lock
-for flags in --codex "" "--codex --force"; do
+open_again() {
     rc=0
-    "$CS_BIN" "$CLAUDE_SESSION_NAME" $flags < /dev/null > "$run/out" 2>&1 || rc=$?
-    printf '%s:%s:%s\n' "$flags" "$rc" "$(tail -1 "$run/out" | sed $'s/\033\\[[0-9;]*m//g')" >> "$run/inner"
-done
-CS_SESSIONS_ROOT="$OTHER_ROOT" "$CS_BIN" "$CLAUDE_SESSION_NAME" --codex < /dev/null > "$run/other" 2>&1 || true
+    "$CS_BIN" "$CLAUDE_SESSION_NAME" "$@" < /dev/null > "$run/out" 2>&1 || rc=$?
+    printf '%s:%s\n' "$rc" "$(tail -1 "$run/out" | sed $'s/\033\\[[0-9;]*m//g')" >> "$run/inner"
+}
+open_again --codex
+open_again
+CS_SESSIONS_ROOT="$CS_SESSIONS_ROOT/" open_again --codex
+open_again --codex --force
+CS_SESSIONS_ROOT="$OTHER_ROOT" open_again --codex
 THEN
     export CS_BIN
     printf '#!/bin/sh\n' > "$TEST_TMPDIR/bin/claude"
     chmod +x "$TEST_TMPDIR/bin/claude"
     CS_PS_BIN=ps CLAUDE_CODE_BIN="$TEST_TMPDIR/bin/claude" _cs "$name" --codex < /dev/null
     inner=$(cat "$FAKE_CODEX/1/inner")
-    assert_eq "--codex:1:Error: Session $name is live elsewhere. Use --force to override.
-:1:Error: Session $name is live elsewhere. Use --force to override." "$(head -2 <<< "$inner")" \
-        "neither a second codex nor a claude opens" || { printf '%s\n' "$OUT"; return 1; }
-    assert_eq "--codex --force:0" "$(tail -1 <<< "$inner" | cut -d: -f1,2)" "--force still opens" || return 1
+    live="1:Error: Session $name is live elsewhere. Use --force to override."
+    assert_eq "$live"$'\n'"$live"$'\n'"$live" "$(head -3 <<< "$inner")" \
+        "neither a second codex nor a claude opens, nor one under the root spelled with a slash" || { printf '%s\n' "$OUT"; return 1; }
+    assert_eq "0"$'\n'"0" "$(tail -n 2 <<< "$inner" | cut -d: -f1)" "--force and the other root still open" || return 1
     assert_eq "$(_options "$name" "$CS_SESSIONS_ROOT/$name")" "$(_run_file 2 args)" "one more codex, the forced one" || return 1
     assert_eq "$OTHER_ROOT/$name" "$(_run_file 3 cwd)" "a session of that name under another root opens" \
-        || { cat "$FAKE_CODEX/1/other"; return 1; }
+        || { cat "$FAKE_CODEX/1/out"; return 1; }
     assert_not_exists "$FAKE_CODEX/4" "and no other" || return 1
 }
 
@@ -662,8 +610,6 @@ run_test test_codex_asks_before_it_resumes
 run_test test_codex_ignores_an_id_that_is_no_uuid
 run_test test_codex_starts_fresh_when_it_does_not_know_the_id
 run_test test_codex_leaves_when_its_session_was_removed
-run_test test_codex_drops_the_snapshot_of_the_conversation_that_ended_well
-run_test test_codex_keeps_the_snapshot_of_an_open_that_began_as_it_cleared_up
 run_test test_codex_leaves_a_pending_rotation_to_claude
 run_test test_a_claude_started_by_codex_is_a_guest
 run_test test_codex_refuses_what_only_claude_can_open

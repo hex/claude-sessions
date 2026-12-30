@@ -2766,9 +2766,11 @@ test_doctor_codex_shadow() {
 test_doctor_codex_profile() {
     local output file
     export CODEX_HOME="$TEST_TMPDIR/codex"
-    mkdir -p "$CODEX_HOME" "$CS_CLAUDE_DIR/hooks/cs"
+    mkdir -p "$TEST_TMPDIR/dotfiles/codex" "$CS_CLAUDE_DIR/hooks/cs"
+    ln -s "$TEST_TMPDIR/dotfiles/codex" "$CODEX_HOME"
     source "$SCRIPT_DIR/../lib/76-codex-profile.sh"
-    file="$CODEX_HOME/cs.config.toml"
+    # Codex names the profile by its real path in the trust entries.
+    file="$(cd "$CODEX_HOME" && pwd -P)/cs.config.toml"
     echo '# personal settings' > "$file"
     output=$("$CS_BIN" -doctor 2>&1) || true
     assert_output_contains "$output" 'Codex profile.*--codex' 'missing profile repair advice' || return 1
@@ -2778,10 +2780,11 @@ test_doctor_codex_profile() {
     cp "$SCRIPT_DIR/../hooks/codex-hook.sh" "$CS_CLAUDE_DIR/hooks/cs/"
     printf '[hooks.state."%s:session_start:0:0"]\ntrusted_hash = "sha256:example"\n' "$file" >> "$file"
     output=$("$CS_BIN" -doctor 2>&1) || true
-    assert_output_contains "$output" 'Codex profile.*PostToolUse.*/hooks' || return 1
+    assert_output_contains "$output" 'Codex profile: no trust entry for PostToolUse, SessionEnd\. .*/hooks' || return 1
     printf '[hooks.state."%s:post_tool_use:2:0"]\ntrusted_hash = "sha256:example"\n' "$file" >> "$file"
+    printf '[hooks.state."%s:session_end:0:0"]\ntrusted_hash = "sha256:example"\n' "$file" >> "$file"
     output=$("$CS_BIN" -doctor 2>&1) || true
-    assert_output_contains "$output" 'OK.*Codex profile.*both trust entries' || return 1
+    assert_output_contains "$output" 'OK.*Codex profile.*all three trust entries' || return 1
 }
 
 run_test test_doctor_codex_shadow

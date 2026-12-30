@@ -319,7 +319,7 @@ _session_lock_unreadable() {  # meta_dir
 # builtin substring test runs entirely in-process and never exposes
 # the UUID as a subprocess argv.
 _cs_session_process_running() {  # session_name, uuid ("" when unbound), [ps output]
-    local session_name="$1" uuid="$2" ps_out claude_name flag codex_name dir
+    local session_name="$1" uuid="$2" ps_out claude_name flag codex_name line dir
     if [ "$#" -ge 3 ]; then
         ps_out="$3"
     else
@@ -355,13 +355,19 @@ _cs_session_process_running() {  # session_name, uuid ("" when unbound), [ps out
         || [[ "$ps_out" == *"--name $session_name"$'\n'* ]]; then
         return 0
     fi
-    # codex also names the session's folder, in the option after the name, so a
-    # session of that name under another sessions root is not taken for this one.
-    codex_name="shell_environment_policy.set.CLAUDE_SESSION_NAME=\"$session_name\""
+    # codex names the session's folder too, in the option after the name: another
+    # sessions root can hold a session of that name, and two opens can spell one
+    # root in two ways. A folder that cannot be read out of the line counts as
+    # this session's.
+    codex_name="shell_environment_policy.set.CLAUDE_SESSION_NAME=\"$session_name\" -c shell_environment_policy.set.CLAUDE_SESSION_DIR="
     [[ "$ps_out" == *"$codex_name"* ]] || return 1
-    dir=$(jq -nr --arg dir "$(_resolve_session_dir "$session_name")" '$dir | @json') \
-        || error "jq could not encode the folder of $session_name"
-    [[ "$ps_out" == *"$codex_name -c shell_environment_policy.set.CLAUDE_SESSION_DIR=$dir"* ]]
+    while IFS= read -r line; do
+        [[ "$line" == *"$codex_name"* ]] || continue
+        line="${line#*"$codex_name"}"
+        dir=$(jq -r . <<< "${line%%" -c shell_environment_policy.set."*}" 2>/dev/null) || return 0
+        [ ! "$dir" -ef "$(_resolve_session_dir "$session_name")" ] || return 0
+    done <<< "$ps_out"
+    return 1
 }
 
 # True when session <name> runs: live_lock_pid names a pid, or

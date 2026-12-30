@@ -71,7 +71,14 @@ save_patch() {
         '{session_id:$id,tool_name:"Edit",tool_input:{file_path:$path}}' | "$hooks/autosave-commits.sh"
 }
 
+# A conversation that ended well has no crash to recover from. Codex reports each
+# one of its run by its own id, one left with /new included.
+end_session() {
+    git -C "$session" update-ref -d "refs/worktree/cs/session/$id"
+}
+
 case "${1:-}" in
     session-start) start_session ;;
     post-tool-use) save_patch ;;
+    session-end) end_session ;;
 esac

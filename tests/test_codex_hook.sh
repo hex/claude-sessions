@@ -73,7 +73,24 @@ test_codex_checkout_snapshots() {
     assert_output_contains "$(cat "$session/.cs/local/session.log")" 'Autosave: Finding$' || return 1
 }
 
+# Codex ends each conversation of a run by its own id, one left with /new
+# included, and that one can have been in another folder.
+test_codex_end_drops_its_own_snapshot() {
+    _codex_session || return 1
+    local id=01a2c63b-51cd-7163-83fc-d038c6ce70fe other=01a2c63b-0000-7000-8000-000000000000 refs
+    git -C "$session" update-ref "refs/worktree/cs/session/$id" HEAD || return 1
+    git -C "$session" update-ref "refs/worktree/cs/session/$other" HEAD || return 1
+    CS_AGENT='' "$hook" session-end < "$fixtures/session-end.json" || return 1
+    refs=$(git -C "$session" for-each-ref --format='%(refname:lstrip=4)' refs/worktree/cs/session/)
+    assert_eq "$other"$'\n'"$id" "$refs" "plain launch" || return 1
+    "$hook" session-end < "$fixtures/session-end.json" || return 1
+    refs=$(git -C "$session" for-each-ref --format='%(refname:lstrip=4)' refs/worktree/cs/session/)
+    assert_eq "$other" "$refs" "the other conversation's stays" || return 1
+    assert_eq 'claude_session_id: keep' "$(cat "$state")" || return 1
+}
+
 run_test test_codex_binding
 run_test test_codex_unwritable_state
 run_test test_codex_checkout_snapshots
+run_test test_codex_end_drops_its_own_snapshot
 report_results
