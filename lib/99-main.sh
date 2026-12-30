@@ -437,7 +437,7 @@ main() {
         # rather than opening claude here: no launch folder for either.
         if [ -n "$launch_dir_only" ]; then
             case "$1" in
-                --force|--resume|-finish|--no-panes) ;;
+                --force|--resume|--codex|-finish|--no-panes) ;;
                 *) return 0 ;;
             esac
         fi
@@ -705,6 +705,10 @@ main() {
     if [ -L "$session_dir" ] && [ ! -e "$session_dir" ]; then
         error "Session '$session_name' links to $(readlink "$session_dir"), which does not exist. Restore the project there, or remove the link: rm $(_sq "$session_dir")"
     fi
+    # Before the update offer below, the launch folder of the shell function and
+    # a group's window, none of which a refused open gets.
+    [ -z "$codex_flag" ] \
+        || _codex_refuse "$session_name" "$session_dir" "$remote_flag" "$panes_flag" "$merge_feature"
     # -finish lands a feature in a session that exists: refused here, before
     # any question, rather than after creating the session.
     if [ -n "$merge_feature" ] && [ ! -d "$session_dir" ]; then

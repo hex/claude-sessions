@@ -1,6 +1,32 @@
 # ABOUTME: cs <name> --codex: opens a session with codex in claude's place.
 # ABOUTME: Codex's own hook (hooks/codex-hook.sh) records the conversation; cs only reads its id.
 
+# Refuses cs <name> --codex where the session needs what only Claude Code has:
+# remote-control, a group's window and members, /finish, a run's rails, a fence
+# or a conversation kept in the vault. Called before the open creates,
+# migrates, mounts, locks or asks anything, and directly, never in $(...), so
+# the error ends cs.
+_codex_refuse() {  # session_name, session_dir, remote flag, panes flag, feature to finish
+    local name="$1" dir="$2" fenced
+    [ -z "$3" ] || error "--codex cannot be used with --remote: claude remote-control serves Claude Code alone."
+    [ "$4" != on ] || error "--codex cannot be used with --panes: a group's panes open in Claude Code."
+    [ -z "$5" ] || error "--codex cannot be used with -finish: /finish is a command of Claude Code."
+    ! _group_members "$dir" > /dev/null \
+        || error "$name is a group: its lead works with the members through Claude Code. Open it with: cs $name"
+    ! _unattended_rails_on "$name" \
+        || error "an unattended run is going in $name, and codex would work there without the run's rails. Open it with: cs $name"
+    # Any damaged taker token makes the answer for a name with no folder
+    # unknown, and a session yet to be created has taken no job.
+    if [ -d "$dir" ]; then
+        fenced=$(_claim_fenced_job_of "$name") || error "cannot verify the fenced take of $name; it cannot start"
+        [ -z "$fenced" ] \
+            || error "fenced job $fenced is taken by $name, and codex would work there without its fence. Open it with: cs $name"
+    fi
+    if _unattended_session_encrypted "$dir" || [ -e "$dir/.cs/claude-config" ]; then
+        error "$name is encrypted, and Codex keeps its conversations outside the vault. Open it with: cs $name"
+    fi
+}
+
 # True when the next open in Claude Code offers a rotation handoff: an
 # unconsumed one with a plain name, as that open looks for it.
 _codex_handoff_waits() {  # meta_dir

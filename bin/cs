@@ -34842,6 +34842,32 @@ _serve_remote() {  # session_name, session_dir, permission_mode
     info "Serving $name through claude remote-control (permission mode $mode). Ctrl-C or closing the window stops it."
     exec "$_CS_REMOTE_BIN" remote-control --name "$(cs_claude_name "$name")" --permission-mode "$mode" --spawn=same-dir
 }
+# Refuses cs <name> --codex where the session needs what only Claude Code has:
+# remote-control, a group's window and members, /finish, a run's rails, a fence
+# or a conversation kept in the vault. Called before the open creates,
+# migrates, mounts, locks or asks anything, and directly, never in $(...), so
+# the error ends cs.
+_codex_refuse() {  # session_name, session_dir, remote flag, panes flag, feature to finish
+    local name="$1" dir="$2" fenced
+    [ -z "$3" ] || error "--codex cannot be used with --remote: claude remote-control serves Claude Code alone."
+    [ "$4" != on ] || error "--codex cannot be used with --panes: a group's panes open in Claude Code."
+    [ -z "$5" ] || error "--codex cannot be used with -finish: /finish is a command of Claude Code."
+    ! _group_members "$dir" > /dev/null \
+        || error "$name is a group: its lead works with the members through Claude Code. Open it with: cs $name"
+    ! _unattended_rails_on "$name" \
+        || error "an unattended run is going in $name, and codex would work there without the run's rails. Open it with: cs $name"
+    # Any damaged taker token makes the answer for a name with no folder
+    # unknown, and a session yet to be created has taken no job.
+    if [ -d "$dir" ]; then
+        fenced=$(_claim_fenced_job_of "$name") || error "cannot verify the fenced take of $name; it cannot start"
+        [ -z "$fenced" ] \
+            || error "fenced job $fenced is taken by $name, and codex would work there without its fence. Open it with: cs $name"
+    fi
+    if _unattended_session_encrypted "$dir" || [ -e "$dir/.cs/claude-config" ]; then
+        error "$name is encrypted, and Codex keeps its conversations outside the vault. Open it with: cs $name"
+    fi
+}
+
 # True when the next open in Claude Code offers a rotation handoff: an
 # unconsumed one with a plain name, as that open looks for it.
 _codex_handoff_waits() {  # meta_dir
@@ -36671,7 +36697,7 @@ main() {
         # rather than opening claude here: no launch folder for either.
         if [ -n "$launch_dir_only" ]; then
             case "$1" in
-                --force|--resume|-finish|--no-panes) ;;
+                --force|--resume|--codex|-finish|--no-panes) ;;
                 *) return 0 ;;
             esac
         fi
@@ -36939,6 +36965,10 @@ main() {
     if [ -L "$session_dir" ] && [ ! -e "$session_dir" ]; then
         error "Session '$session_name' links to $(readlink "$session_dir"), which does not exist. Restore the project there, or remove the link: rm $(_sq "$session_dir")"
     fi
+    # Before the update offer below, the launch folder of the shell function and
+    # a group's window, none of which a refused open gets.
+    [ -z "$codex_flag" ] \
+        || _codex_refuse "$session_name" "$session_dir" "$remote_flag" "$panes_flag" "$merge_feature"
     # -finish lands a feature in a session that exists: refused here, before
     # any question, rather than after creating the session.
     if [ -n "$merge_feature" ] && [ ! -d "$session_dir" ]; then

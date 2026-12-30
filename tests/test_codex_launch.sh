@@ -320,6 +320,102 @@ THEN
     done
 }
 
+# Job studio/paint, fenced to paint/, taken by session game: made with cs's
+# own writers, as a spawned job's launch makes it.
+_fenced_job_taken_by_game() (
+    local folder key ref generation
+    error() { printf 'fixture: %s\n' "$1" >&2; exit 1; }
+    warn() { printf '%s\n' "$1" >&2; }
+    cs_session_running() { return 1; }
+    SESSIONS_ROOT="$CS_SESSIONS_ROOT"
+    source "$SCRIPT_DIR/../lib/02-shared.sh" || return 1
+    source "$SCRIPT_DIR/../lib/25-deps.sh" || return 1
+    source "$SCRIPT_DIR/../lib/54-groups.sh" || return 1
+    source "$SCRIPT_DIR/../lib/54-checkouts.sh" || return 1
+    folder=$(create_test_session_with_git game) || return 1
+    mkdir -p "$SESSIONS_ROOT/studio/.cs/local/jobs/paint"
+    key=$(cs_checkout_key "$folder") || return 1
+    key="${key%%$'\037'*}"
+    printf 'paint/\0' > "$TEST_TMPDIR/grant"
+    ( _claim_publish "$key" "$folder" studio paint game --fenced "$TEST_TMPDIR/grant" ) || return 1
+    ref="$key/fenced/studio@paint"
+    generation=$(_claim_generation "$SESSIONS_ROOT/.checkouts/$ref") || return 1
+    ( _claim_take "$ref" studio paint spawn game "$generation" )
+)
+
+# Every path under the sessions root, and the checksum of every file.
+_sessions_tree() {
+    ( cd "$CS_SESSIONS_ROOT" && find . | sort && find . -type f -exec cksum {} + | sort )
+}
+
+# One refused open: status 1, its message, no codex and nothing written.
+# Names the open when one of them is off, and leaves the table to go on.
+_expect_refused() {  # message, cs args...
+    local want="$1" what
+    shift
+    what="cs $*${CS_GROUP_PANES:+ with CS_GROUP_PANES=$CS_GROUP_PANES}"
+    _sessions_tree > "$TEST_TMPDIR/tree"
+    rm -rf "$FAKE_CODEX/1"
+    _cs "$@" < /dev/null
+    assert_eq "1: Error: $want" "$RC: $(tail -1 <<< "$OUT")" "$what" || return 1
+    assert_not_exists "$FAKE_CODEX/1" "$what must not start codex" || return 1
+    assert_eq "" "$(_sessions_tree | diff "$TEST_TMPDIR/tree" - | head -5)" "$what must write nothing" || return 1
+}
+
+test_codex_refuses_what_only_claude_can_open() {
+    _codex_machine
+    local dir failed=""
+    for dir in plain team going sealed vaulted configured unsure; do
+        create_test_session_with_git "$dir" > /dev/null || return 1
+    done
+    _fenced_job_taken_by_game || { echo "  FAIL: no fenced job to test with"; return 1; }
+    mkdir -p "$CS_SESSIONS_ROOT/team/.cs/local/group" "$CS_SESSIONS_ROOT/.unattended/going"
+    echo plain > "$CS_SESSIONS_ROOT/team/.cs/local/group/members"
+    echo running > "$CS_SESSIONS_ROOT/.unattended/going/state"
+    echo damaged > "$CS_SESSIONS_ROOT/.checkouts/.takers/unsure"
+    # The pre-open command of sealed is what would mount its vault.
+    ln -s vault-mnt/private "$CS_SESSIONS_ROOT/sealed/.cs/private"
+    printf '#!/bin/sh\ntouch pre-open-ran\n' > "$CS_SESSIONS_ROOT/sealed/.cs/local/pre-open"
+    chmod +x "$CS_SESSIONS_ROOT/sealed/.cs/local/pre-open"
+    echo "backend: age" > "$CS_SESSIONS_ROOT/vaulted/.cs/local/vault"
+    mkdir "$CS_SESSIONS_ROOT/configured/.cs/claude-config"
+
+    _expect_refused "--codex cannot be used with --remote: claude remote-control serves Claude Code alone." \
+        plain --codex --remote || failed=1
+    _expect_refused "--codex cannot be used with --panes: a group's panes open in Claude Code." \
+        plain --codex --panes || failed=1
+    _expect_refused "--codex cannot be used with -finish: /finish is a command of Claude Code." \
+        plain --codex -finish fix || failed=1
+    _expect_refused "team is a group: its lead works with the members through Claude Code. Open it with: cs team" \
+        team --codex || failed=1
+    CS_GROUP_PANES=all _expect_refused "team is a group: its lead works with the members through Claude Code. Open it with: cs team" \
+        team --codex || failed=1
+    _expect_refused "an unattended run is going in going, and codex would work there without the run's rails. Open it with: cs going" \
+        going --codex || failed=1
+    _expect_refused "fenced job studio/paint is taken by game, and codex would work there without its fence. Open it with: cs game" \
+        game --codex || failed=1
+    _expect_refused "cannot verify the fenced take of unsure; it cannot start" \
+        unsure --codex || failed=1
+    for dir in sealed vaulted configured; do
+        _expect_refused "$dir is encrypted, and Codex keeps its conversations outside the vault. Open it with: cs $dir" \
+            "$dir" --codex || failed=1
+    done
+    [ -z "$failed" ]
+}
+
+# The shell function of cs -shell-init moves the shell to the folder cs
+# -launch-dir names: the session's for a --codex open too, none for one cs
+# refuses.
+test_the_shell_follows_a_codex_open() {
+    _codex_machine
+    local dir
+    dir=$(create_test_session_with_git walked)
+    _cs -launch-dir walked --codex --resume < /dev/null
+    assert_eq "0:$dir" "$RC:$OUT" "the folder of a --codex open" || return 1
+    mkdir "$dir/.cs/claude-config"
+    assert_eq "" "$("$CS_BIN" -launch-dir walked --codex 2>/dev/null < /dev/null)" "no folder for a refused open" || return 1
+}
+
 run_test test_codex_gets_the_session_as_toml_values
 run_test test_codex_opens_a_session_it_creates
 run_test test_codex_opens_a_feature_it_creates
@@ -331,5 +427,7 @@ run_test test_codex_leaves_when_its_session_was_removed
 run_test test_codex_drops_the_snapshot_of_the_conversation_that_ended_well
 run_test test_codex_leaves_a_pending_rotation_to_claude
 run_test test_a_claude_started_by_codex_is_a_guest
+run_test test_codex_refuses_what_only_claude_can_open
+run_test test_the_shell_follows_a_codex_open
 
 report_results
