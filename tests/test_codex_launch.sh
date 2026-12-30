@@ -76,7 +76,9 @@ shell_environment_policy.set.CLAUDE_SESSION_DIR=\"$root/my \\\"odd\\\" c\\\\d\"
 -c
 shell_environment_policy.set.CLAUDE_SESSION_META_DIR=\"$root/my \\\"odd\\\" c\\\\d/.cs\"
 -c
-shell_environment_policy.set.CS_LEAD_PID=\"PARENT\"" \
+shell_environment_policy.set.CS_LEAD_PID=\"PARENT\"
+-c
+shell_environment_policy.set.CS_SESSIONS_ROOT=\"$CS_SESSIONS_ROOT\"" \
         "$(_run_file 1 args)" "codex's arguments" || { printf '%s\n' "$OUT"; return 1; }
 }
 
@@ -95,6 +97,7 @@ _options() {  # name, dir, [base]
     _set_option CLAUDE_SESSION_META_DIR "$2/.cs"
     [ -z "${3:-}" ] || _set_option CS_SECRETS_SESSION "$3"
     _set_option CS_LEAD_PID PARENT
+    _set_option CS_SESSIONS_ROOT "$CS_SESSIONS_ROOT"
 }
 
 # The value of a key in a session's machine-local state, empty without one.

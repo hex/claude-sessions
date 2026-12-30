@@ -70,9 +70,11 @@ _run_codex() {  # session_name, session_dir, [resume]
     # shell commands, so the ones cs and its hooks go by are set there by
     # name. CS_LEAD_PID is one: without it the hooks take a claude -p from that
     # shell for one a person started here, and give it a pending rotation.
+    # CS_SESSIONS_ROOT is another, where one is set: a cs typed there would look
+    # for its sessions under the default root.
     # Codex reads the value as TOML, whose strings take JSON's escapes.
     local args=(--profile cs)
-    for var in CS_AGENT CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR CS_SECRETS_SESSION CS_LEAD_PID; do
+    for var in CS_AGENT CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR CS_SECRETS_SESSION CS_LEAD_PID CS_SESSIONS_ROOT; do
         [ -n "${!var:-}" ] || continue
         value=$(jq -nr --arg value "${!var}" '$value | @json') || error "jq could not encode $var for codex"
         args+=(-c "shell_environment_policy.set.$var=$value")
