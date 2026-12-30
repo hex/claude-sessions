@@ -131,4 +131,24 @@ test_codex_seat_news() {
 }
 
 run_test test_codex_seat_news
+
+test_codex_stop_answers_only_its_turn_once() {
+    _codex_session || return 1
+    export CS_BIN
+    local dir="$session/.cs/local" input turn output
+    input=$(jq --arg dir "$session" '.cwd=$dir' "$fixtures/stop-answer.json") || return 1
+    turn=$(jq -r .turn_id <<< "$input") || return 1
+    _request 1-1-1 "$turn" || return 1
+    _request 1-1-2 "$turn" || return 1
+    _request 1-1-3 another || return 1
+    output=$("$hook" stop <<< "$input") || return 1
+    assert_eq "" "$output" "stop printed a decision" || return 1
+    output=$("$hook" stop <<< "$input") || return 1
+    assert_eq "" "$output" "repeated stop printed a decision" || return 1
+    assert_eq '["1-1-1","1-1-2"]' "$(jq -cs 'map(.in_reply_to)|sort' "$dir"/mail/new/*.json)" "stop lost or repeated an answer" || return 1
+    assert_eq true "$(jq -s 'all(.[]; .body=="Done.\n\nSecond line with \"quotes\" and $text.")' "$dir"/mail/new/*.json)" "answer changed" || return 1
+    assert_file_exists "$dir/codex-requests/1-1-3.json" "another turn lost its request" || return 1
+}
+
+run_test test_codex_stop_answers_only_its_turn_once
 report_results

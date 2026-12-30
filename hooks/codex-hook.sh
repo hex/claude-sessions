@@ -79,6 +79,20 @@ user_prompt() {
     cs_seat_news_told "$meta" codex "$id" "$CS_SEAT_NEWS_PID" || true
 }
 
+stop_turn() {
+    local turn request requests
+    command -v cs_codex_requests_of >/dev/null && [ -n "${CS_BIN:-}" ] || return 0
+    turn=$(jq -er '.turn_id | strings | select(length>0)' <<< "$input") || return 0
+    requests=$(cs_codex_requests_of "$meta" "$id" "$turn") || return 0
+    while IFS= read -r request; do
+        [ -n "$request" ] || continue
+        # Stream the answer so trailing newlines survive and its size is not
+        # limited by the shell's argument list. cs consumes the request once.
+        jq -j '.last_assistant_message // ""' <<< "$input" |
+            "$CS_BIN" -msg --codex-answer "$request" >/dev/null || true
+    done <<< "$requests"
+}
+
 save_patch() {
     local patch top line path parent root first=""
     patch=$(jq -er 'select(.tool_name=="apply_patch" and .tool_target_is_remote!=true)
@@ -118,6 +132,7 @@ end_session() {
 case "${1:-}" in
     session-start) start_session ;;
     user-prompt) user_prompt ;;
+    stop) stop_turn 2>/dev/null ;;
     post-tool-use) save_patch ;;
     session-end) end_session ;;
 esac
