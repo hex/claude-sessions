@@ -39,6 +39,23 @@ _codex_handoff_waits() {  # meta_dir
     return 1
 }
 
+# The last word on each request this open's codex was sent and never answered,
+# so its sender hears that nothing is coming. Codex's own hook says it at a
+# normal end; this covers a codex that was killed. Runs from cs's EXIT trap,
+# after the seat is let go: a cs -msg --codex that put its record down before
+# that is answered here, and one that did it later finds the seat empty and
+# says it itself. With another codex in the seat by then (--force) the
+# requests can be its own.
+_codex_close_requests() {
+    local meta="$_CS_LOCK_META_DIR" file
+    [ -n "${_CS_CODEX_RAN:-}" ] && [ -z "$(cs_seat_pid "$meta" codex)" ] || return 0
+    for file in "$meta"/local/codex-requests/*.json; do
+        [ -f "$file" ] && [ ! -L "$file" ] || continue
+        file=${file##*/}
+        ( _mail_codex_answer "${file%.json}" --closed ) || true
+    done
+}
+
 # Runs codex for the session launch_claude_code has opened. codex is a child
 # of cs, never run in its place: cs holds the session lock while it runs and
 # starts a fresh conversation when a resume finds none. Never returns; cs ends
@@ -50,8 +67,11 @@ _codex_handoff_waits() {  # meta_dir
 # three seconds, more on a busy machine, and a fresh one starts. Status and
 # time are all cs goes by: codex draws on the whole terminal, so its output is
 # never captured, and the line cs prints names no reason.
+# The conversation resumed is on record for cs -msg --codex before codex
+# starts, since its hook first runs at a prompt. A fresh one has no id until
+# then, so the one on record is removed.
 _run_codex() {  # session_name, session_dir, [resume]
-    local name="$1" dir="$2" state="$2/.cs/local/state" var value resume_id response rc=0
+    local name="$1" dir="$2" state="$2/.cs/local/state" talk="$2/.cs/local/codex-conversation" var value resume_id response rc=0
     export CS_AGENT=codex
     # They name the claude cs was run from and this session's Claude
     # conversation, never the one that starts here.
@@ -61,6 +81,7 @@ _run_codex() {  # session_name, session_dir, [resume]
     # armed rotation and the session lock. Without it the hooks know every
     # claude under this launch for a guest.
     unset CS_LEAD_CLAIM
+    _CS_CODEX_RAN=1
     # A user's Codex config can keep all but a few core variables from its
     # shell commands, so the ones cs and its hooks go by are set there by
     # name. CS_LEAD_PID is one: without it the hooks take a claude -p from that
@@ -97,6 +118,8 @@ _run_codex() {  # session_name, session_dir, [resume]
         esac
     fi
     if [ -n "$resume_id" ]; then
+        cs_write_atomic "$talk" printf '%s %s\n' "$$" "$resume_id" \
+            || warn "could not write $talk; cs -msg --codex works from the first prompt on"
         SECONDS=0
         codex resume "${args[@]}" "$resume_id" || rc=$?
         # With .cs gone the session was removed under codex (cs -rm --force),
@@ -107,6 +130,7 @@ _run_codex() {  # session_name, session_dir, [resume]
         fi
     fi
     if [ -z "$resume_id" ]; then
+        rm -f "$talk"
         codex "${args[@]}" || rc=$?
     fi
     exit "$rc"

@@ -517,6 +517,9 @@ main() {
                     thread)
                         error "cs $session_name -msg is send-only; to read a thread, run 'cs -msg thread ${2:-<id>}' inside that session"
                         ;;
+                    --codex)
+                        error "cs $session_name -msg sends mail to $session_name; its Codex takes work from its own Claude Code alone, with 'cs -msg --codex' inside that session"
+                        ;;
                 esac
                 run_mail "$session_name" "$@"
                 return 0

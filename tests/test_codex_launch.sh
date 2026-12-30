@@ -267,6 +267,29 @@ test_codex_starts_fresh_when_it_does_not_know_the_id() {
     assert_eq "Codex could not resume conversation $UUID_A. Starting fresh..." "$(grep "$UUID_A" <<< "$OUT")" "one line names the id" || return 1
 }
 
+# cs -msg --codex goes by the conversation on record. A resume is one from its
+# start; a fresh conversation has no id until its first prompt. A codex that
+# ends without a word, as a killed one does, leaves its requests to cs.
+test_cs_records_the_conversation_and_ends_its_requests() {
+    _codex_machine
+    local dir parent
+    dir=$(create_test_session_with_git talk)
+    echo "codex_session_id: $UUID_A" > "$dir/.cs/local/state"
+    cat > "$FAKE_CODEX/then" <<'THEN'
+cat .cs/local/codex-conversation > "$run/talk" 2>/dev/null || echo none > "$run/talk"
+[ "$1" != resume ] || exit 1
+mkdir -p .cs/local/codex-requests
+printf '{"id":"1-1-1","thread":"a1b2c3","conversation":"c","turn":"t","closed":false}\n' > .cs/local/codex-requests/1-1-1.json
+THEN
+    _cs talk --codex --resume < /dev/null
+    read -r parent _ < "$FAKE_CODEX/1/lock"
+    assert_eq "$parent $UUID_A" "$(_run_file 1 talk)" "the conversation resumed" || { printf '%s\n' "$OUT"; return 1; }
+    assert_eq none "$(_run_file 2 talk)" "a fresh conversation has none" || return 1
+    assert_eq "codex:talk|talk|a1b2c3|Codex closed before it answered this request." \
+        "$(jq -r '[.from, .to, .thread, .body] | join("|")' "$dir"/.cs/local/mail/new/*.json | sed 's/request\. .*/request./')" "Claude is told" || return 1
+    assert_eq "" "$(ls "$dir/.cs/local/codex-requests")" "the request is over" || return 1
+}
+
 # cs -rm --force can remove the session under a running codex: cs then ends
 # with codex's status, starts nothing and does not build the folder again.
 test_codex_leaves_when_its_session_was_removed() {
@@ -748,6 +771,7 @@ run_test test_codex_resumes_the_conversation_its_hook_recorded
 run_test test_codex_asks_before_it_resumes
 run_test test_codex_ignores_an_id_that_is_no_uuid
 run_test test_codex_starts_fresh_when_it_does_not_know_the_id
+run_test test_cs_records_the_conversation_and_ends_its_requests
 run_test test_codex_leaves_when_its_session_was_removed
 run_test test_codex_leaves_a_pending_rotation_to_claude
 run_test test_a_claude_started_by_codex_is_a_guest

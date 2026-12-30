@@ -183,57 +183,58 @@ _CS_LOCAL_NAMES='
  redact_keys redact_values ref references refs refusal refuse refused
  regenerable registered rel relative releases_url relpath rem remaining
  remedy remote remote_flag remote_in_window remote_mode remote_version remove remove_err
- removed repair replay reply reply_parent reply_thread repo repo_name
- request requests rerun reserve reset reset_epoch resolved response
- rest restore result results resume resume_flag resume_id retired
- review_id reviewer revocation_args rewrite rewritten rg rgb rgbs
- ro role root root_known root_p root_seen roots roster
- rot_id rotate rotations rounds route row rows rpath
- rule rules run run_file runner runs s said
- salt salt_tmp same sample samples saved sb scope
- script script_dir scrub sdir sealed search_files search_globs seat
- sec second secret_count secret_counts secret_indicator secret_word secrets secrets_json
- secrets_script secs section sections seed seen seen_names seen_vars
- seg segments segs selected self self_bin self_id sender
- sent sentence sep seq service service_word session session_color
- session_dir session_link session_name session_real session_reals sessions sessions_root set
- sets settings settings_file settings_lock settled sha sha7 shadow
- shadow_sha shared shell shell_config shift should_store shown sid
- sig_tmp since size sizes skill skills_dir skip skipped
- slabel slot slrc slug snap snapshot snapshot_dir sorted
- source source_backend sources space span spare spawn spawn_args
- spawn_dir spawn_kick spawner spec spelled spid split split_line
- sq src src_dev src_space src_version srclog srv stage
- staged staged_digest staging stale stale_record stalls stamp stamped
- start start5 started startgone startref startw state state_file
- statements states status status_icon status_text statuses stayed staying
- stem step steps stop stops store store_real stored
- stored_names stores strip_name stripped stuck sub subbin subfolder
- submodules subrc suffix sum sums switched system sz
- t tab table tag tag_filter tags tail taken
- taken_ref taker tampered tarball target target_backend target_dir target_files
- targets task task_args task_branch task_count tasks text tgroup
- theirs them theme thread through tid tier timeline
- timeline_branch timeline_file timeout timer tip tips_rc title tjob
- tkey tlaunch tmember tmp tmpdir to todo tok
- token token_id tokens toks told tool tools top
- total tracked tracked_tree_is_ours trailers transcript transcripts transport trash_cmd
- trash_err trash_paths trashed tree tries trimmed trip trusted
- try ts tty tui_bin tui_flags tui_output turn typed
- unattended unchanged uncopied unpinned unpinned_files unread unreadable unresolved
- unruled unsigned untargeted until untracked untracked_count untracked_listing untrusted
- unusable_age up update_arg update_cache_dir updated upper upto url
- usage use_age used user users_copies utf8_rc uuid v
- v1 v2 val value value_max valued var var_name
- vault vault_locked ver verb verdict version via via_tmux
- w w1 w2 w3 w5 wait waited wakes
- want warn warning was weight what when where
- who wholesale why wid width win window with_sig
- within witness witness_file wk woke word words wrap_w
- wrapper wrc writer writes written wt wt_base wt_base_dir
- wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty wt_json wt_listing
- wt_name wt_real wt_root wt_shown wt_task wt_them wt_top wt_untracked
- x xy y y1 y2 yes zsh_completion_dirs zsh_dir
+ removed repair replay reply reply_parent reply_peer reply_thread repo
+ repo_name request requests rerun reserve reset reset_epoch resolved
+ response rest restore result results resume resume_flag resume_id
+ retired review_id reviewer revocation_args rewrite rewritten rg rgb
+ rgbs ro role root root_known root_p root_seen roots
+ roster rot_id rotate rotations rounds route row rows
+ rpath rule rules run run_file runner runs s
+ said salt salt_tmp same sample samples saved sb
+ scope script script_dir scrub sdir sealed search_files search_globs
+ seat sec second secret_count secret_counts secret_indicator secret_word secrets
+ secrets_json secrets_script secs section sections seed seen seen_names
+ seen_vars seg segments segs selected self self_bin self_id
+ sender sent sentence sep seq service service_word session
+ session_color session_dir session_link session_name session_real session_reals sessions sessions_root
+ set sets settings settings_file settings_lock settled sha sha7
+ shadow shadow_sha shared shell shell_config shift should_store shown
+ sid sig_tmp since size sizes skill skills_dir skip
+ skipped slabel slot slrc slug snap snapshot snapshot_dir
+ sorted source source_backend sources space span spare spawn
+ spawn_args spawn_dir spawn_kick spawner spec spelled spid split
+ split_line sq src src_dev src_space src_version srclog srv
+ stage staged staged_digest staging stale stale_record stalls stamp
+ stamped start start5 started startgone startref startw state
+ state_file statements states status status_icon status_text statuses stayed
+ staying stem step steps stop stops store store_real
+ stored stored_names stores strip_name stripped stuck sub subbin
+ subfolder submodules subrc suffix sum sums switched system
+ sz t tab table tag tag_filter tags tail
+ taken taken_ref taker talk tampered tarball target target_backend
+ target_dir target_files targets task task_args task_branch task_count tasks
+ text tgroup theirs them theme thread through tid
+ tier timeline timeline_branch timeline_file timeout timer tip tips_rc
+ title tjob tkey tlaunch tmember tmp tmpdir to
+ todo tok token token_id tokens toks told tool
+ tools top total tracked tracked_tree_is_ours trailers transcript transcripts
+ transport trash_cmd trash_err trash_paths trashed tree tries trimmed
+ trip trusted try ts tty tui_bin tui_flags tui_output
+ turn typed unattended unchanged uncopied unpinned unpinned_files unread
+ unreadable unresolved unruled unsigned untargeted until untracked untracked_count
+ untracked_listing untrusted unusable_age up update_arg update_cache_dir updated upper
+ upto url usage use_age used user users_copies utf8_rc
+ uuid v v1 v2 val value value_max valued
+ var var_name vault vault_locked ver verb verdict version
+ via via_tmux w w1 w2 w3 w5 wait
+ waited wakes want warn warning was weight what
+ when where who wholesale why wid width win
+ window with_sig within witness witness_file wk woke word
+ words wrap_w wrapper wrc writer writes written wt
+ wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty
+ wt_json wt_listing wt_name wt_real wt_root wt_shown wt_task wt_them
+ wt_top wt_untracked x xy y y1 y2 yes
+ zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -17579,10 +17580,13 @@ EOF
             *)                peer="$from" ;;
         esac
         # Old mail can spell the same peer differently on each side.
-        if [ -n "$peer" ]; then
-            validate_session_ref "$peer"
-            peer=$(_on_disk_session_name "$peer")
-        fi
+        case "$peer" in
+            # This session's Codex, which is no session (_mail_codex_send).
+            '' | codex:*) ;;
+            *)
+                validate_session_ref "$peer"
+                peer=$(_on_disk_session_name "$peer") ;;
+        esac
         # Six hex digits repeat eventually — a mailbox accumulates roots without
         # bound — and a repeat would merge two unrelated transcripts. Refusing
         # beats guessing: a misrouted reply lands in a stranger's conversation.
@@ -17657,9 +17661,27 @@ _mail_parse() {
     fi
 }
 
+# The correspondent and the message answered in <thread>, for --reply, left in
+# the caller's reply_peer and reply_parent. Called directly, so the error ends
+# cs.
+_mail_resolve_reply() {  # thread
+    [ -n "${CLAUDE_SESSION_META_DIR:-}" ] \
+        || error "cs -msg --reply resolves the thread from a session's mailbox; run it inside a session"
+    local pair rc=0 mine
+    mine=$(_mail_own_dir) || exit 1
+    pair=$(_mail_reply_peer "$mine" "$1") || rc=$?
+    case "$rc" in
+        0) : ;;
+        2) error "thread $1 names more than one correspondent; it is not a single conversation" ;;
+        3) error "No such thread: $1 (cs -msg log lists them)" ;;
+        *) exit "$rc" ;;  # The peer validation already reported the error.
+    esac
+    IFS=$'\037' read -r reply_peer reply_parent <<< "$pair"
+}
+
 _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
     local target="$1"; shift
-    local kind="text" body="" reply_thread="" reply_parent=""
+    local kind="text" body="" reply_thread="" reply_parent="" reply_peer=""
     # A worker report has one literal argument, even for "-" or "--reply".
     # Typed group sends also carry a literal body.
     if [ -n "${_MAIL_GROUP_LITERAL:-}" ]; then
@@ -17674,26 +17696,21 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         target=$(_on_disk_session_name "$target")
     fi
     if [ -n "$reply_thread" ]; then
-        [ -n "${CLAUDE_SESSION_META_DIR:-}" ] \
-            || error "cs -msg --reply resolves the thread from a session's mailbox; run it inside a session"
-        local pair derived rc=0 mine
-        mine=$(_mail_own_dir) || exit 1
-        pair=$(_mail_reply_peer "$mine" "$reply_thread") || rc=$?
-        case "$rc" in
-            0) : ;;
-            2) error "thread $reply_thread names more than one correspondent; it is not a single conversation" ;;
-            3) error "No such thread: $reply_thread (cs -msg log lists them)" ;;
-            *) exit "$rc" ;;  # The peer validation already reported the error.
-        esac
-        IFS=$'\037' read -r derived reply_parent <<< "$pair"
+        _mail_resolve_reply "$reply_thread"
         # An explicit target must EQUAL the derived peer. Accepting a different
         # one silently misroutes the reply on a typo, records the wrong peer in
         # out/, and poisons every later derivation in the thread.
-        if [ -n "$derived" ]; then
-            if [ -n "$target" ] && [ "$target" != "$derived" ]; then
-                error "thread $reply_thread is with $derived, not $target"
+        if [ -n "$reply_peer" ]; then
+            if [ -n "$target" ] && [ "$target" != "$reply_peer" ]; then
+                error "thread $reply_thread is with $reply_peer, not $target"
             fi
-            target="$derived"
+            case "$reply_peer" in
+                codex:*)
+                    [ "$kind" = text ] || error "Codex takes requests of no other kind than text; send it without --kind"
+                    _mail_codex_send "$reply_thread" "$reply_parent" "$body"
+                    return ;;
+            esac
+            target="$reply_peer"
         elif [ -z "$target" ]; then
             # Reachable: 'from' is empty on mail sent from outside a session.
             error "cannot tell who thread $reply_thread is with; name the target: cs -msg <session> --reply $reply_thread ..."
@@ -17884,6 +17901,12 @@ _mail_read() {
     else
         _mail_print_files "${files[@]}"
     fi
+    # The mailbox is the session's claude's, answers of its Codex included. A
+    # codex reads it too, and what it clears its claude would never hear of.
+    if [ "${CS_AGENT:-}" = codex ]; then
+        echo "Still unread: this session's mail is Claude Code's to clear."
+        return 0
+    fi
     # Unprintable files retire too, so they cannot keep the mailbox awake.
     # Exactly what was printed moves to cur/; a message landing between the
     # glob and here stays unread for the next read. One mv for the batch:
@@ -18015,6 +18038,86 @@ EOF
     fi
 }
 
+# cs -msg --codex [--reply <thread>] <text, or - for stdin>: work for the codex
+# in this session's other seat, from its claude alone. The text is queued in
+# Codex's conversation (codex queue), where it is the next prompt, and the
+# answer comes back as mail in the same thread (_mail_codex_answer). Nothing is
+# sent when no codex is there, or while cs does not know its conversation:
+# .cs/local/codex-conversation, one line "<pid in codex's lock> <conversation
+# id>", is written by Codex's hook at each prompt and by cs before a resume.
+_mail_codex_cli() {  # [--reply THREAD] body
+    local kind="" body="" reply_thread="" reply_parent="" reply_peer=""
+    _mail_parse "$@"
+    [ -z "$kind" ] || error "cs -msg --codex takes no --kind"
+    if [ -n "$reply_thread" ]; then
+        _mail_resolve_reply "$reply_thread"
+        case "$reply_peer" in
+            codex:*) ;;
+            *) error "thread $reply_thread is with ${reply_peer:-someone outside any session}, not Codex" ;;
+        esac
+    fi
+    _mail_codex_send "$reply_thread" "$reply_parent" "$body"
+}
+
+_mail_codex_send() {  # thread or "", id of the message it answers or "", body
+    local thread="$1" parent="$2" body="$3" meta="${CLAUDE_SESSION_META_DIR:-}"
+    local me pid owner="" conversation="" bytes mine now id line record out
+    [ "${CS_AGENT:-}" != codex ] \
+        || error "cs -msg --codex is how Claude Code sends Codex work, and this is Codex. Your last message of a turn that a [cs request started goes back by itself."
+    [ -n "$meta" ] && [ -n "${CLAUDE_SESSION_NAME:-}" ] \
+        || error "cs -msg --codex sends work to the Codex of the current session; run it inside a session"
+    me=$(_on_disk_session_name "$CLAUDE_SESSION_NAME")
+    [ -n "$body" ] || error "cs -msg needs a non-empty body"
+    bytes=$(printf '%s' "$body" | wc -c | tr -d '[:space:]')
+    [ "$bytes" -le "$MAIL_BODY_MAX" ] || error "Message body exceeds ${MAIL_BODY_MAX} bytes"
+    command -v jq > /dev/null 2>&1 || error "jq is required for cs -msg"
+    command -v codex > /dev/null 2>&1 || error "codex is not on PATH, so nothing was sent"
+    pid=$(cs_seat_pid "$meta" codex)
+    [ -n "$pid" ] || error "Codex does not have this session open, so nothing was sent. The user opens it beside you, in another terminal, with: cs $me --codex"
+    [ ! -f "$meta/local/codex-conversation" ] || read -r owner conversation < "$meta/local/codex-conversation" || true
+    [ "$owner" = "$pid" ] && _is_uuid "$conversation" \
+        || error "Codex has this session open but has taken no prompt yet, so cs does not know its conversation and nothing was sent. Once the user has typed one there, send this again."
+    mine=$(_mail_own_dir) || exit 1
+    now=$(date +%s)
+    id="$now-$$-$RANDOM"
+    [ -n "$thread" ] || thread=$(_mail_new_thread "$mine")
+    line=$(printf '%s' "$body" | _mail_compose "$id" "$now" "$thread" "$parent" "codex:$me" "$me" text) \
+        || error "Failed to compose the message for Codex"
+    # The record is there before Codex can take the prompt, and answer it.
+    record="$meta/local/codex-requests/$id.json"
+    cs_mkdir_inside "$meta/local/codex-requests" \
+        && cs_write_atomic "$record" jq -nc --arg id "$id" --arg thread "$thread" --arg conversation "$conversation" \
+            '{id: $id, thread: $thread, conversation: $conversation, turn: null, closed: false}' \
+        || error "Could not write $record, so nothing was sent"
+    # codex queue takes the text as an argument alone. With = one that starts
+    # with a dash is still the message.
+    if ! out=$(codex queue --thread "$conversation" --message="$body"$'\n\n'"[cs request $id] Claude Code sent this from the same session. Your last message of this turn goes back to it by itself." 2>&1 < /dev/null); then
+        rm -f "$record"
+        error "codex queue did not take the message, so nothing was sent: $(printf '%s' "$out" | _scrub_controls | tail -n 3)"
+    fi
+    _mail_keep_sent "$line" "$(printf '%010d' "$now")-$id.json"
+    info "sent to Codex (thread $thread); its answer comes to you as mail when it ends that turn"
+    # cs tells Claude of what an ending codex leaves unanswered, and one that
+    # ended just now may have looked before the record was there.
+    [ -n "$(cs_seat_pid "$meta" codex)" ] || _mail_codex_answer "$id" --closed
+    _mail_codex_wake_note "$mine"
+}
+
+# Says so when the answer will start no turn here: mail wakes an idle claude
+# as often as _mail_apply_silencers of hooks/stop-blocks.sh lets it.
+_mail_codex_wake_note() {  # maildir
+    local max="${CS_MAIL_WAKE_MAX:-}" seen=""
+    if [ -n "${CS_NO_MAIL_WAKE:-}" ]; then
+        info "CS_NO_MAIL_WAKE is set, so the answer starts no turn here: it waits for the user's next prompt, or for cs -msg"
+        return 0
+    fi
+    case "$max" in '' | *[!0-9]*) max=5 ;; esac
+    [ ! -f "$1/wakes" ] || seen=$(tr -d '[:space:]' < "$1/wakes") || seen=""
+    case "$seen" in '' | *[!0-9]*) seen=0 ;; esac
+    [ "$seen" -lt "$max" ] \
+        || info "mail has started $seen turns here since the user's last prompt, all that CS_MAIL_WAKE_MAX allows, so the answer starts none: it waits for the user's next prompt, or for cs -msg"
+}
+
 # cs -msg --codex-answer <id> [--interrupted|--closed]: hidden; Codex's hook
 # and the end of a --codex open run it, with the session's variables set. Ends
 # the request <id> of .cs/local/codex-requests (cs_codex_requests_of in
@@ -18105,6 +18208,10 @@ run_mail() {
         --codex-answer)
             shift
             _mail_codex_answer "$@";;
+        # The name Codex's answers come from is an address too.
+        --codex|"codex:${CLAUDE_SESSION_NAME:-}")
+            shift
+            _mail_codex_cli "$@";;
         --reply|-r)
             # No target stated: it comes from the thread. The flag stays in the
             # stream so one parser handles both this and the explicit form.
@@ -33689,7 +33796,7 @@ launch_claude_code() {
     # step that fails under errexit (a write to a terminal hung up under
     # cs) would otherwise end the trap, leaving a run unparked and the
     # session locked.
-    trap 'reset_tab_title || true; _unattended_refused_start || true; _spawn_put_back_claim || true; release_session_lock "$_CS_LOCK_META_DIR" || true; _detach_opened_vault' EXIT
+    trap 'reset_tab_title || true; _unattended_refused_start || true; _spawn_put_back_claim || true; release_session_lock "$_CS_LOCK_META_DIR" || true; _codex_close_requests || true; _detach_opened_vault' EXIT
     # An INT that lands while cs_tmux_title_window holds the title lock makes
     # release_session_lock skip (one _cs_lock at a time); the lock left names
     # a dead pid and the next open reclaims it. Decided; do not re-fix.
@@ -35365,6 +35472,23 @@ _codex_handoff_waits() {  # meta_dir
     return 1
 }
 
+# The last word on each request this open's codex was sent and never answered,
+# so its sender hears that nothing is coming. Codex's own hook says it at a
+# normal end; this covers a codex that was killed. Runs from cs's EXIT trap,
+# after the seat is let go: a cs -msg --codex that put its record down before
+# that is answered here, and one that did it later finds the seat empty and
+# says it itself. With another codex in the seat by then (--force) the
+# requests can be its own.
+_codex_close_requests() {
+    local meta="$_CS_LOCK_META_DIR" file
+    [ -n "${_CS_CODEX_RAN:-}" ] && [ -z "$(cs_seat_pid "$meta" codex)" ] || return 0
+    for file in "$meta"/local/codex-requests/*.json; do
+        [ -f "$file" ] && [ ! -L "$file" ] || continue
+        file=${file##*/}
+        ( _mail_codex_answer "${file%.json}" --closed ) || true
+    done
+}
+
 # Runs codex for the session launch_claude_code has opened. codex is a child
 # of cs, never run in its place: cs holds the session lock while it runs and
 # starts a fresh conversation when a resume finds none. Never returns; cs ends
@@ -35376,8 +35500,11 @@ _codex_handoff_waits() {  # meta_dir
 # three seconds, more on a busy machine, and a fresh one starts. Status and
 # time are all cs goes by: codex draws on the whole terminal, so its output is
 # never captured, and the line cs prints names no reason.
+# The conversation resumed is on record for cs -msg --codex before codex
+# starts, since its hook first runs at a prompt. A fresh one has no id until
+# then, so the one on record is removed.
 _run_codex() {  # session_name, session_dir, [resume]
-    local name="$1" dir="$2" state="$2/.cs/local/state" var value resume_id response rc=0
+    local name="$1" dir="$2" state="$2/.cs/local/state" talk="$2/.cs/local/codex-conversation" var value resume_id response rc=0
     export CS_AGENT=codex
     # They name the claude cs was run from and this session's Claude
     # conversation, never the one that starts here.
@@ -35387,6 +35514,7 @@ _run_codex() {  # session_name, session_dir, [resume]
     # armed rotation and the session lock. Without it the hooks know every
     # claude under this launch for a guest.
     unset CS_LEAD_CLAIM
+    _CS_CODEX_RAN=1
     # A user's Codex config can keep all but a few core variables from its
     # shell commands, so the ones cs and its hooks go by are set there by
     # name. CS_LEAD_PID is one: without it the hooks take a claude -p from that
@@ -35423,6 +35551,8 @@ _run_codex() {  # session_name, session_dir, [resume]
         esac
     fi
     if [ -n "$resume_id" ]; then
+        cs_write_atomic "$talk" printf '%s %s\n' "$$" "$resume_id" \
+            || warn "could not write $talk; cs -msg --codex works from the first prompt on"
         SECONDS=0
         codex resume "${args[@]}" "$resume_id" || rc=$?
         # With .cs gone the session was removed under codex (cs -rm --force),
@@ -35433,6 +35563,7 @@ _run_codex() {  # session_name, session_dir, [resume]
         fi
     fi
     if [ -z "$resume_id" ]; then
+        rm -f "$talk"
         codex "${args[@]}" || rc=$?
     fi
     exit "$rc"
@@ -37255,6 +37386,9 @@ main() {
                 case "${1:-}" in
                     thread)
                         error "cs $session_name -msg is send-only; to read a thread, run 'cs -msg thread ${2:-<id>}' inside that session"
+                        ;;
+                    --codex)
+                        error "cs $session_name -msg sends mail to $session_name; its Codex takes work from its own Claude Code alone, with 'cs -msg --codex' inside that session"
                         ;;
                 esac
                 run_mail "$session_name" "$@"

@@ -16,7 +16,10 @@ setup() {
     create_test_session sender >/dev/null
     create_test_session receiver >/dev/null
 }
+HOLDER=""
 teardown() {
+    [ -z "$HOLDER" ] || { kill "$HOLDER"; wait "$HOLDER"; } 2>/dev/null || true
+    HOLDER=""
     [ -n "${TEST_TMPDIR:-}" ] && [ -d "$TEST_TMPDIR" ] && rm -rf "$TEST_TMPDIR"
     unset CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR 2>/dev/null || true
 }
@@ -2750,7 +2753,95 @@ test_codex_answers_that_are_empty_or_too_long() {
         "$(rc=0; out=$("$CS_BIN" -msg --codex-answer ../state 2>&1 < /dev/null) || rc=$?; printf '%s:%s' "$rc" "$out")" "an id that is a path" || return 1
 }
 
+# sender has a codex beside its claude: HOLDER is the process in codex's seat,
+# with the conversation it is in on record. The fake codex on PATH keeps the
+# arguments of its last run and ends as $FAKE_CODEX_RC says.
+CODEX_TALK=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+_codex_beside_sender() {
+    mkdir -p "$TEST_TMPDIR/bin"
+    cat > "$TEST_TMPDIR/bin/codex" <<'FAKE'
+#!/bin/bash
+[ "${FAKE_CODEX_RC:-0}" = 0 ] || { echo "no such thread"; exit "$FAKE_CODEX_RC"; }
+cp "$CLAUDE_SESSION_META_DIR"/local/codex-requests/*.json "$FAKE_CODEX_OUT.record"
+printf '%s\0' "$@" > "$FAKE_CODEX_OUT"
+FAKE
+    chmod +x "$TEST_TMPDIR/bin/codex"
+    sleep 120 > /dev/null 2>&1 &
+    HOLDER=$!
+    echo "$HOLDER" > "$CLAUDE_SESSION_META_DIR/local/codex.lock"
+    echo "$HOLDER $CODEX_TALK" > "$CLAUDE_SESSION_META_DIR/local/codex-conversation"
+}
+
+# "<status>:<output>" of a cs -msg from sender's claude.
+_msg() {
+    local rc=0 out
+    out=$(PATH="$TEST_TMPDIR/bin:$PATH" FAKE_CODEX_OUT="$TEST_TMPDIR/queued" "$CS_BIN" -msg "$@" 2>&1) || rc=$?
+    printf '%s:%s' "$rc" "$out"
+}
+
+test_claude_sends_codex_work_and_gets_the_answer_in_its_thread() {
+    _codex_beside_sender
+    local out id thread meta="$CLAUDE_SESSION_META_DIR"
+    out=$(printf -- '--fix the parser\nand test it\n' | _msg --codex -)
+    id=$(cd "$meta/local/codex-requests" && echo *.json)
+    id=${id%.json}
+    thread=$(jq -r .thread "$meta/local/codex-requests/$id.json")
+    assert_eq "0:sent to Codex (thread $thread); its answer comes to you as mail when it ends that turn" "$out" "the send" || return 1
+    assert_eq "queue|--thread|$CODEX_TALK|--message=--fix the parser
+and test it
+
+[cs request $id] Claude Code sent this from the same session. Your last message of this turn goes back to it by itself.|" \
+        "$(tr '\0' '|' < "$TEST_TMPDIR/queued")" "what Codex gets" || return 1
+    assert_eq "{\"id\":\"$id\",\"thread\":\"$thread\",\"conversation\":\"$CODEX_TALK\",\"turn\":null,\"closed\":false}" \
+        "$(cat "$TEST_TMPDIR/queued.record")" "the record is there before Codex has the text" || return 1
+    echo "parser fixed" | "$CS_BIN" -msg --codex-answer "$id" || return 1
+    out=$(CS_AGENT=codex "$CS_BIN" -msg) || return 1
+    assert_output_contains "$out" "Still unread" "Codex reads the mail without clearing it" || return 1
+    assert_output_contains "$("$CS_BIN" -msg)" "<- codex:sender  \[result\]  ($thread)  parser fixed" "so Claude still gets the answer" || return 1
+    assert_output_contains "$("$CS_BIN" -msg log)" "\-> codex:sender  \[text\]  ($thread)  --fix the parser and test it" "the log keeps what was sent" || return 1
+    assert_output_contains "$(_msg --reply "$thread" "now the lexer")" "^0:sent to Codex (thread $thread)" "a reply goes the same way" || return 1
+    assert_output_contains "$(tr '\0' '|' < "$TEST_TMPDIR/queued")" "--message=now the lexer" "to Codex's conversation" || return 1
+    assert_output_contains "$(_msg --codex --reply "$thread" "and the docs")" "^0:sent to Codex (thread $thread)" "with the target named too" || return 1
+    "$CS_BIN" -msg receiver "hello" > /dev/null 2>&1 || return 1
+    thread=$(jq -rs 'map(select(.to == "receiver"))[0].thread' "$meta"/local/mail/out/*.json)
+    assert_eq "1:Error: thread $thread is with receiver, not Codex" "$(_msg --codex --reply "$thread" x)" "another session's thread" || return 1
+}
+
+# Every way a message could go nowhere is told, and leaves no request behind.
+test_a_message_codex_cannot_take_is_refused_with_the_reason() {
+    _codex_beside_sender
+    local meta="$CLAUDE_SESSION_META_DIR"
+    assert_eq "1:Error: codex queue did not take the message, so nothing was sent: no such thread" "$(FAKE_CODEX_RC=2 _msg --codex hi)" "codex fails" || return 1
+    assert_eq "" "$(ls "$meta/local/codex-requests")" "no request is left" || return 1
+    echo "1$HOLDER $CODEX_TALK" > "$meta/local/codex-conversation"
+    assert_eq "1:Error: Codex has this session open but has taken no prompt yet, so cs does not know its conversation and nothing was sent. Once the user has typed one there, send this again." \
+        "$(_msg --codex hi)" "the conversation on record is an earlier codex's" || return 1
+    assert_output_contains "$(CS_AGENT=codex _msg --codex hi)" "^1:Error: cs -msg --codex is how Claude Code sends Codex work, and this is Codex\." "Codex to itself" || return 1
+    assert_output_contains "$(PATH="$TEST_TMPDIR/bin:$PATH" "$CS_BIN" sender -msg --codex hi 2>&1)" "its Codex takes work from its own Claude Code alone" "from outside" || return 1
+    kill "$HOLDER"
+    wait "$HOLDER" 2>/dev/null || true
+    HOLDER=""
+    assert_eq "1:Error: Codex does not have this session open, so nothing was sent. The user opens it beside you, in another terminal, with: cs sender --codex" \
+        "$(_msg --codex hi)" "no codex" || return 1
+    assert_file_not_exists "$TEST_TMPDIR/queued" "codex was handed nothing" || return 1
+}
+
+# An answer wakes an idle claude as any mail does, unless the budget is spent.
+test_the_send_says_when_the_answer_will_not_wake_claude() {
+    _codex_beside_sender
+    mkdir -p "$CLAUDE_SESSION_META_DIR/local/mail"
+    echo 4 > "$CLAUDE_SESSION_META_DIR/local/mail/wakes"
+    assert_eq 1 "$(_msg --codex hi | grep -c .)" "one wake left: only the send's line" || return 1
+    echo 5 > "$CLAUDE_SESSION_META_DIR/local/mail/wakes"
+    assert_output_contains "$(_msg --codex hi)" "^mail has started 5 turns here since the user's last prompt, all that CS_MAIL_WAKE_MAX allows" "the budget is spent" || return 1
+    assert_eq 1 "$(CS_MAIL_WAKE_MAX=6 _msg --codex hi | grep -c .)" "a larger budget" || return 1
+    assert_output_contains "$(CS_NO_MAIL_WAKE=1 _msg --codex hi)" "^CS_NO_MAIL_WAKE is set" "wakes turned off" || return 1
+}
+
 run_test test_a_codex_request_belongs_to_the_turn_that_takes_it
+run_test test_claude_sends_codex_work_and_gets_the_answer_in_its_thread
+run_test test_a_message_codex_cannot_take_is_refused_with_the_reason
+run_test test_the_send_says_when_the_answer_will_not_wake_claude
 run_test test_codex_answers_a_request_once
 run_test test_codex_answers_that_are_empty_or_too_long
 

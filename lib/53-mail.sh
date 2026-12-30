@@ -1,5 +1,5 @@
 # ABOUTME: Backs 'cs -msg', the cross-session mailbox: send a typed message to
-# ABOUTME: another session's maildir; read/log the current session's own mail.
+# ABOUTME: another session's maildir or to this session's Codex; read/log the session's own mail.
 
 # Bounds render cost, not corruption: delivery is per-message-atomic, so a
 # large body can tear nothing. Raised from 4096 only once BOTH shared-file
@@ -88,10 +88,13 @@ EOF
             *)                peer="$from" ;;
         esac
         # Old mail can spell the same peer differently on each side.
-        if [ -n "$peer" ]; then
-            validate_session_ref "$peer"
-            peer=$(_on_disk_session_name "$peer")
-        fi
+        case "$peer" in
+            # This session's Codex, which is no session (_mail_codex_send).
+            '' | codex:*) ;;
+            *)
+                validate_session_ref "$peer"
+                peer=$(_on_disk_session_name "$peer") ;;
+        esac
         # Six hex digits repeat eventually — a mailbox accumulates roots without
         # bound — and a repeat would merge two unrelated transcripts. Refusing
         # beats guessing: a misrouted reply lands in a stranger's conversation.
@@ -166,9 +169,27 @@ _mail_parse() {
     fi
 }
 
+# The correspondent and the message answered in <thread>, for --reply, left in
+# the caller's reply_peer and reply_parent. Called directly, so the error ends
+# cs.
+_mail_resolve_reply() {  # thread
+    [ -n "${CLAUDE_SESSION_META_DIR:-}" ] \
+        || error "cs -msg --reply resolves the thread from a session's mailbox; run it inside a session"
+    local pair rc=0 mine
+    mine=$(_mail_own_dir) || exit 1
+    pair=$(_mail_reply_peer "$mine" "$1") || rc=$?
+    case "$rc" in
+        0) : ;;
+        2) error "thread $1 names more than one correspondent; it is not a single conversation" ;;
+        3) error "No such thread: $1 (cs -msg log lists them)" ;;
+        *) exit "$rc" ;;  # The peer validation already reported the error.
+    esac
+    IFS=$'\037' read -r reply_peer reply_parent <<< "$pair"
+}
+
 _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
     local target="$1"; shift
-    local kind="text" body="" reply_thread="" reply_parent=""
+    local kind="text" body="" reply_thread="" reply_parent="" reply_peer=""
     # A worker report has one literal argument, even for "-" or "--reply".
     # Typed group sends also carry a literal body.
     if [ -n "${_MAIL_GROUP_LITERAL:-}" ]; then
@@ -183,26 +204,21 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         target=$(_on_disk_session_name "$target")
     fi
     if [ -n "$reply_thread" ]; then
-        [ -n "${CLAUDE_SESSION_META_DIR:-}" ] \
-            || error "cs -msg --reply resolves the thread from a session's mailbox; run it inside a session"
-        local pair derived rc=0 mine
-        mine=$(_mail_own_dir) || exit 1
-        pair=$(_mail_reply_peer "$mine" "$reply_thread") || rc=$?
-        case "$rc" in
-            0) : ;;
-            2) error "thread $reply_thread names more than one correspondent; it is not a single conversation" ;;
-            3) error "No such thread: $reply_thread (cs -msg log lists them)" ;;
-            *) exit "$rc" ;;  # The peer validation already reported the error.
-        esac
-        IFS=$'\037' read -r derived reply_parent <<< "$pair"
+        _mail_resolve_reply "$reply_thread"
         # An explicit target must EQUAL the derived peer. Accepting a different
         # one silently misroutes the reply on a typo, records the wrong peer in
         # out/, and poisons every later derivation in the thread.
-        if [ -n "$derived" ]; then
-            if [ -n "$target" ] && [ "$target" != "$derived" ]; then
-                error "thread $reply_thread is with $derived, not $target"
+        if [ -n "$reply_peer" ]; then
+            if [ -n "$target" ] && [ "$target" != "$reply_peer" ]; then
+                error "thread $reply_thread is with $reply_peer, not $target"
             fi
-            target="$derived"
+            case "$reply_peer" in
+                codex:*)
+                    [ "$kind" = text ] || error "Codex takes requests of no other kind than text; send it without --kind"
+                    _mail_codex_send "$reply_thread" "$reply_parent" "$body"
+                    return ;;
+            esac
+            target="$reply_peer"
         elif [ -z "$target" ]; then
             # Reachable: 'from' is empty on mail sent from outside a session.
             error "cannot tell who thread $reply_thread is with; name the target: cs -msg <session> --reply $reply_thread ..."
@@ -393,6 +409,12 @@ _mail_read() {
     else
         _mail_print_files "${files[@]}"
     fi
+    # The mailbox is the session's claude's, answers of its Codex included. A
+    # codex reads it too, and what it clears its claude would never hear of.
+    if [ "${CS_AGENT:-}" = codex ]; then
+        echo "Still unread: this session's mail is Claude Code's to clear."
+        return 0
+    fi
     # Unprintable files retire too, so they cannot keep the mailbox awake.
     # Exactly what was printed moves to cur/; a message landing between the
     # glob and here stays unread for the next read. One mv for the batch:
@@ -524,6 +546,86 @@ EOF
     fi
 }
 
+# cs -msg --codex [--reply <thread>] <text, or - for stdin>: work for the codex
+# in this session's other seat, from its claude alone. The text is queued in
+# Codex's conversation (codex queue), where it is the next prompt, and the
+# answer comes back as mail in the same thread (_mail_codex_answer). Nothing is
+# sent when no codex is there, or while cs does not know its conversation:
+# .cs/local/codex-conversation, one line "<pid in codex's lock> <conversation
+# id>", is written by Codex's hook at each prompt and by cs before a resume.
+_mail_codex_cli() {  # [--reply THREAD] body
+    local kind="" body="" reply_thread="" reply_parent="" reply_peer=""
+    _mail_parse "$@"
+    [ -z "$kind" ] || error "cs -msg --codex takes no --kind"
+    if [ -n "$reply_thread" ]; then
+        _mail_resolve_reply "$reply_thread"
+        case "$reply_peer" in
+            codex:*) ;;
+            *) error "thread $reply_thread is with ${reply_peer:-someone outside any session}, not Codex" ;;
+        esac
+    fi
+    _mail_codex_send "$reply_thread" "$reply_parent" "$body"
+}
+
+_mail_codex_send() {  # thread or "", id of the message it answers or "", body
+    local thread="$1" parent="$2" body="$3" meta="${CLAUDE_SESSION_META_DIR:-}"
+    local me pid owner="" conversation="" bytes mine now id line record out
+    [ "${CS_AGENT:-}" != codex ] \
+        || error "cs -msg --codex is how Claude Code sends Codex work, and this is Codex. Your last message of a turn that a [cs request started goes back by itself."
+    [ -n "$meta" ] && [ -n "${CLAUDE_SESSION_NAME:-}" ] \
+        || error "cs -msg --codex sends work to the Codex of the current session; run it inside a session"
+    me=$(_on_disk_session_name "$CLAUDE_SESSION_NAME")
+    [ -n "$body" ] || error "cs -msg needs a non-empty body"
+    bytes=$(printf '%s' "$body" | wc -c | tr -d '[:space:]')
+    [ "$bytes" -le "$MAIL_BODY_MAX" ] || error "Message body exceeds ${MAIL_BODY_MAX} bytes"
+    command -v jq > /dev/null 2>&1 || error "jq is required for cs -msg"
+    command -v codex > /dev/null 2>&1 || error "codex is not on PATH, so nothing was sent"
+    pid=$(cs_seat_pid "$meta" codex)
+    [ -n "$pid" ] || error "Codex does not have this session open, so nothing was sent. The user opens it beside you, in another terminal, with: cs $me --codex"
+    [ ! -f "$meta/local/codex-conversation" ] || read -r owner conversation < "$meta/local/codex-conversation" || true
+    [ "$owner" = "$pid" ] && _is_uuid "$conversation" \
+        || error "Codex has this session open but has taken no prompt yet, so cs does not know its conversation and nothing was sent. Once the user has typed one there, send this again."
+    mine=$(_mail_own_dir) || exit 1
+    now=$(date +%s)
+    id="$now-$$-$RANDOM"
+    [ -n "$thread" ] || thread=$(_mail_new_thread "$mine")
+    line=$(printf '%s' "$body" | _mail_compose "$id" "$now" "$thread" "$parent" "codex:$me" "$me" text) \
+        || error "Failed to compose the message for Codex"
+    # The record is there before Codex can take the prompt, and answer it.
+    record="$meta/local/codex-requests/$id.json"
+    cs_mkdir_inside "$meta/local/codex-requests" \
+        && cs_write_atomic "$record" jq -nc --arg id "$id" --arg thread "$thread" --arg conversation "$conversation" \
+            '{id: $id, thread: $thread, conversation: $conversation, turn: null, closed: false}' \
+        || error "Could not write $record, so nothing was sent"
+    # codex queue takes the text as an argument alone. With = one that starts
+    # with a dash is still the message.
+    if ! out=$(codex queue --thread "$conversation" --message="$body"$'\n\n'"[cs request $id] Claude Code sent this from the same session. Your last message of this turn goes back to it by itself." 2>&1 < /dev/null); then
+        rm -f "$record"
+        error "codex queue did not take the message, so nothing was sent: $(printf '%s' "$out" | _scrub_controls | tail -n 3)"
+    fi
+    _mail_keep_sent "$line" "$(printf '%010d' "$now")-$id.json"
+    info "sent to Codex (thread $thread); its answer comes to you as mail when it ends that turn"
+    # cs tells Claude of what an ending codex leaves unanswered, and one that
+    # ended just now may have looked before the record was there.
+    [ -n "$(cs_seat_pid "$meta" codex)" ] || _mail_codex_answer "$id" --closed
+    _mail_codex_wake_note "$mine"
+}
+
+# Says so when the answer will start no turn here: mail wakes an idle claude
+# as often as _mail_apply_silencers of hooks/stop-blocks.sh lets it.
+_mail_codex_wake_note() {  # maildir
+    local max="${CS_MAIL_WAKE_MAX:-}" seen=""
+    if [ -n "${CS_NO_MAIL_WAKE:-}" ]; then
+        info "CS_NO_MAIL_WAKE is set, so the answer starts no turn here: it waits for the user's next prompt, or for cs -msg"
+        return 0
+    fi
+    case "$max" in '' | *[!0-9]*) max=5 ;; esac
+    [ ! -f "$1/wakes" ] || seen=$(tr -d '[:space:]' < "$1/wakes") || seen=""
+    case "$seen" in '' | *[!0-9]*) seen=0 ;; esac
+    [ "$seen" -lt "$max" ] \
+        || info "mail has started $seen turns here since the user's last prompt, all that CS_MAIL_WAKE_MAX allows, so the answer starts none: it waits for the user's next prompt, or for cs -msg"
+}
+
 # cs -msg --codex-answer <id> [--interrupted|--closed]: hidden; Codex's hook
 # and the end of a --codex open run it, with the session's variables set. Ends
 # the request <id> of .cs/local/codex-requests (cs_codex_requests_of in
@@ -614,6 +716,10 @@ run_mail() {
         --codex-answer)
             shift
             _mail_codex_answer "$@";;
+        # The name Codex's answers come from is an address too.
+        --codex|"codex:${CLAUDE_SESSION_NAME:-}")
+            shift
+            _mail_codex_cli "$@";;
         --reply|-r)
             # No target stated: it comes from the thread. The flag stays in the
             # stream so one parser handles both this and the explicit form.
