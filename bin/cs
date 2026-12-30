@@ -33475,6 +33475,9 @@ launch_claude_code() {
     # --codex runs codex in claude's place, under the lock, the traps and the
     # exports above.
     if [ -n "$codex" ]; then
+        # Again under the lock: a run or a fenced take can have begun while the
+        # update question or the pre-open command held up the open.
+        _codex_refuse "$session_name" "$session_dir" "" "" ""
         _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended"
         _run_codex "$session_name" "$session_dir" "$resume_flag"
     fi

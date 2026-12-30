@@ -416,6 +416,21 @@ test_the_shell_follows_a_codex_open() {
     assert_eq "" "$("$CS_BIN" -launch-dir walked --codex 2>/dev/null < /dev/null)" "no folder for a refused open" || return 1
 }
 
+# The update question and the pre-open command can take a while, and what cs
+# refuses can begin meanwhile. cs looks again once it holds the lock.
+test_codex_refuses_a_run_that_began_during_the_open() {
+    _codex_machine
+    local dir
+    dir=$(create_test_session_with_git late)
+    printf '#!/bin/sh\nmkdir -p ../.unattended/late\necho running > ../.unattended/late/state\n' > "$dir/.cs/local/pre-open"
+    chmod +x "$dir/.cs/local/pre-open"
+    _cs late --codex < /dev/null
+    assert_eq "1: Error: an unattended run is going in late, and codex would work there without the run's rails. Open it with: cs late" \
+        "$RC: $(tail -1 <<< "$OUT")" "a run the pre-open command started" || return 1
+    assert_not_exists "$FAKE_CODEX/1" "codex must not start" || return 1
+    assert_not_exists "$dir/.cs/session.lock" "the refused open leaves no lock" || return 1
+}
+
 run_test test_codex_gets_the_session_as_toml_values
 run_test test_codex_opens_a_session_it_creates
 run_test test_codex_opens_a_feature_it_creates
@@ -429,5 +444,6 @@ run_test test_codex_leaves_a_pending_rotation_to_claude
 run_test test_a_claude_started_by_codex_is_a_guest
 run_test test_codex_refuses_what_only_claude_can_open
 run_test test_the_shell_follows_a_codex_open
+run_test test_codex_refuses_a_run_that_began_during_the_open
 
 report_results
