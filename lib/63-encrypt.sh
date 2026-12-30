@@ -9,13 +9,15 @@ _encrypt_container_path() {  # session_name
 
 # Every precondition, checked before anything is written.
 _encrypt_refuse() {  # session_name
-    local name="$1" dir meta sub container
+    local name="$1" dir meta sub container codex
     dir="$SESSIONS_ROOT/$name"
     [ -e "$dir" ] || [ -L "$dir" ] || error "No such session: $name"
     [ -L "$dir" ] && error "$name: an adopted session cannot be encrypted; its .cs/ lives in the project checkout."
     cs_interactive || error "cs -encrypt asks for the vault password; run it from a terminal."
     meta="$dir/.cs"
-    session_is_live "$meta" && error "$name: the session is live; close it, then encrypt."
+    # A codex is named: a person looks for a claude first.
+    codex=$(cs_seat_pid "$meta" codex)
+    session_is_live "$meta" && error "$name: the session is live${codex:+ ($(cs_live_seats "$meta"))}; close it, then encrypt."
     ! _group_members "$dir" > /dev/null \
         || error "$name: the session is a group (it has members); cs -encrypt does not take a group, as its members' folders lie outside any vault."
     for sub in $CS_VAULT_LINKS; do
@@ -651,7 +653,7 @@ _move_plain_conversations_under_mutex() {  # session_name, session_dir, plain_di
 
 run_encrypt() {
     [ $# -eq 1 ] || error "Usage: cs -encrypt <name>"
-    local name="$1" meta container mnt sub taken=0 password="" again="" out transcripts moved move_rc=0 stayed=""
+    local name="$1" meta container mnt sub seat taken=0 password="" again="" out transcripts moved move_rc=0 stayed=""
     [ "$(uname -s)" = "Darwin" ] || error "cs -encrypt needs macOS (diskutil); Linux is not supported yet."
     case "$name" in
         *@*) error "$name: encrypt the base session, not a feature worktree." ;;
@@ -660,26 +662,30 @@ run_encrypt() {
     name=$(_on_disk_session_name "$name")
     _encrypt_refuse "$name"
     meta="$SESSIONS_ROOT/$name/.cs"
-    # Hold the session lock while the password prompts run, so an open in
-    # another terminal meets the collision check instead of racing the moves.
-    # It is taken as an open takes it, under the openers' mutex: when an open
-    # took it after the live check above, cs -encrypt refuses and leaves it.
-    _take_session_lock "$meta" || taken=$?
-    case "$taken" in
-        0) ;;
-        1) error "$name: the session is live; close it, then encrypt." ;;
-        2) error "$name: another cs is opening this session ($meta/session.mutex.lock is held); try again in a moment." ;;
-        *) error "_take_session_lock returned $taken for $meta" ;;
-    esac
+    # .cs/local is gitignored and born on the first open, so a session cloned
+    # here and never opened has none; codex's lock, the pre-open hook and the
+    # vault record live in it. Made before anything moves, so a failure changes
+    # nothing.
+    mkdir -p "$meta/local"
     # shellcheck disable=SC2064  # the path is fixed now, on purpose
     # printf %q quotes the path for the trap's own parse, so a space, a quote,
     # $( or a newline in it stays data (checked under bash 3.2, #895). The
     # launch keeps its path in a global instead; both are safe. Do not re-fix.
     trap "release_session_lock $(printf '%q' "$meta")" EXIT
-    # .cs/local is gitignored and born on the first open, so a session cloned
-    # here and never opened has none; the pre-open hook and the vault record
-    # live in it. Made before anything moves, so a failure changes nothing.
-    mkdir -p "$meta/local"
+    # Hold both seats while the password prompts run, so an open in another
+    # terminal, in either agent, meets the collision check instead of racing
+    # the moves. They are taken as an open takes one, under the openers' mutex:
+    # when an open took one after the live check above, cs -encrypt refuses and
+    # leaves it.
+    for seat in claude codex; do
+        _take_session_lock "$meta" "$seat" || taken=$?
+        case "$taken" in
+            0) ;;
+            1) error "$name: the session is live; close it, then encrypt." ;;
+            2) error "$name: another cs is opening this session ($meta/session.mutex.lock is held); try again in a moment." ;;
+            *) error "_take_session_lock returned $taken for $meta" ;;
+        esac
+    done
     mnt="$meta/vault-mnt"
     container=$(_encrypt_container_path "$name")
 

@@ -9,11 +9,19 @@ UUID_A="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 UUID_B="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 UUID_C="cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 
+HOLDER=""
+teardown() {
+    [ -z "$HOLDER" ] || { kill "$HOLDER"; wait "$HOLDER"; } 2>/dev/null || true
+    HOLDER=""
+    [ -z "${TEST_TMPDIR:-}" ] || rm -rf "$TEST_TMPDIR"
+    unset CS_SESSIONS_ROOT CLAUDE_CODE_BIN CS_TRANSCRIPTS_DIR CS_NO_UPDATE_CHECK CS_NO_ITERM2
+}
+
 # A machine with a fake codex first on PATH, its config dir, no claude and a
 # tmux that only records its calls. The fake keeps each run in a folder of
 # its own, $FAKE_CODEX/<n>: args (one argument a line), vars (the variables
-# below that are set), cwd, and lock (its parent's pid, then the pid in the
-# session lock). Then it reads $FAKE_CODEX/then, when a test wrote one, as its
+# below that are set), cwd, and lock (its parent's pid, then the pid in
+# codex's lock). Then it reads $FAKE_CODEX/then, when a test wrote one, as its
 # own code: what happens in the conversation, and the status codex ends with.
 _codex_machine() {
     export FAKE_CODEX="$TEST_TMPDIR/codex-runs"
@@ -30,7 +38,7 @@ for name in CS_AGENT CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_
     [ -z "${!name+set}" ] || printf '%s=%s\n' "$name" "${!name}"
 done > "$run/vars"
 pwd > "$run/cwd"
-printf '%s %s\n' "$PPID" "$(cat "$CLAUDE_SESSION_META_DIR/session.lock")" > "$run/lock"
+printf '%s %s\n' "$PPID" "$(cat "$CLAUDE_SESSION_META_DIR/local/codex.lock")" > "$run/lock"
 [ ! -f "$FAKE_CODEX/then" ] || . "$FAKE_CODEX/then"
 FAKE
     printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\n' "$TEST_TMPDIR/tmux.log" > "$TEST_TMPDIR/bin/fake-tmux"
@@ -124,8 +132,9 @@ CLAUDE_SESSION_META_DIR=$dir/.cs" "$(_run_file 1 vars)" "codex's variables" || r
     assert_eq "$dir" "$(_run_file 1 cwd)" "codex's folder" || return 1
     read -r parent lock < "$FAKE_CODEX/1/lock" || return 1
     [ -n "$parent" ] || { echo "  FAIL: the fake recorded no parent"; return 1; }
-    assert_eq "$parent" "$lock" "the session lock names cs, codex's parent" || return 1
-    assert_not_exists "$dir/.cs/session.lock" "the lock goes when codex ends" || return 1
+    assert_eq "$parent" "$lock" "codex's lock names cs, codex's parent" || return 1
+    assert_not_exists "$dir/.cs/local/codex.lock" "the lock goes when codex ends" || return 1
+    assert_not_exists "$dir/.cs/session.lock" "claude's was never taken" || return 1
     assert_file_contains "$HOME/.codex/cs.config.toml" 'codex-hook.sh' "the profile holds cs's hooks" || return 1
     [ -n "$(_state "$dir" claude_session_color)" ] || { echo "  FAIL: the state holds no key this test can read"; return 1; }
     assert_eq "" "$(_state "$dir" claude_session_id)" "no Claude conversation is recorded" || return 1
@@ -332,7 +341,7 @@ payload SessionStart | "${shell[@]}" CLAUDE_PID=$$ "$HOOKS/session-start.sh" > "
 echo "start $?" > "$run/statuses"
 payload SessionEnd | "${shell[@]}" CLAUDE_PID=$$ "$HOOKS/session-end.sh" > "$run/end"
 echo "end $?" >> "$run/statuses"
-cat .cs/session.lock > "$run/lock-after"
+cat .cs/local/codex.lock > "$run/lock-after"
 THEN
     _session_mid_rotation guest
     for shell in all core; do
@@ -457,7 +466,7 @@ test_codex_refuses_what_began_during_the_open() {
     assert_eq "1: Error: an unattended run is going in late, and codex would work there without the run's rails. Open it with: cs late" \
         "$RC: $(tail -1 <<< "$OUT")" "a run the pre-open command started" || return 1
     assert_not_exists "$FAKE_CODEX/1" "codex must not start" || return 1
-    assert_not_exists "$dir/.cs/session.lock" "the refused open leaves no lock" || return 1
+    assert_not_exists "$dir/.cs/local/codex.lock" "the refused open leaves no lock" || return 1
     # The update check asks curl before cs looks for a group's window to open.
     group=$(create_test_session_with_git gathered)
     printf '#!/bin/sh\nmkdir -p "%s"\necho late > "%s/members"\nexit 22\n' \
@@ -500,15 +509,15 @@ test_a_codex_without_its_lock_still_holds_the_session() {
     CS_SESSIONS_ROOT="$OTHER_ROOT" create_test_session_with_git "$name" > /dev/null
     cat > "$FAKE_CODEX/then" <<'THEN'
 [ "$n" = 1 ] || exit 0
-rm .cs/session.lock
+rm .cs/local/codex.lock
 open_again() {
     rc=0
     "$CS_BIN" "$CLAUDE_SESSION_NAME" "$@" < /dev/null > "$run/out" 2>&1 || rc=$?
     printf '%s:%s\n' "$rc" "$(tail -1 "$run/out" | sed $'s/\033\\[[0-9;]*m//g')" >> "$run/inner"
 }
 open_again --codex
-open_again
 CS_SESSIONS_ROOT="$CS_SESSIONS_ROOT/" open_again --codex
+open_again
 open_again --codex --force
 CS_SESSIONS_ROOT="$OTHER_ROOT" open_again --codex
 THEN
@@ -518,9 +527,9 @@ THEN
     CS_PS_BIN=ps CLAUDE_CODE_BIN="$TEST_TMPDIR/bin/claude" _cs "$name" --codex < /dev/null
     inner=$(cat "$FAKE_CODEX/1/inner")
     live="1:Error: Session $name is live elsewhere. Use --force to override."
-    assert_eq "$live"$'\n'"$live"$'\n'"$live" "$(head -3 <<< "$inner")" \
-        "neither a second codex nor a claude opens, nor one under the root spelled with a slash" || { printf '%s\n' "$OUT"; return 1; }
-    assert_eq "0"$'\n'"0" "$(tail -n 2 <<< "$inner" | cut -d: -f1)" "--force and the other root still open" || return 1
+    assert_eq "$live"$'\n'"$live" "$(head -2 <<< "$inner")" \
+        "no second codex opens, nor one under the root spelled with a slash" || { printf '%s\n' "$OUT"; return 1; }
+    assert_eq "0"$'\n'"0"$'\n'"0" "$(tail -n 3 <<< "$inner" | cut -d: -f1)" "a claude, --force and the other root still open" || return 1
     assert_eq "$(_options "$name" "$CS_SESSIONS_ROOT/$name")" "$(_run_file 2 args)" "one more codex, the forced one" || return 1
     assert_eq "$OTHER_ROOT/$name" "$(_run_file 3 cwd)" "a session of that name under another root opens" \
         || { cat "$FAKE_CODEX/1/out"; return 1; }
@@ -565,7 +574,7 @@ test_a_live_session_keeps_the_codex_flag() {
     _cs busy@fix --codex < /dev/null
     sleep 300 &
     live=$!
-    echo "$live" > "$dir/.cs/session.lock"
+    echo "$live" > "$dir/.cs/local/codex.lock"
     _cs busy --codex --resume < /dev/null
     hint="$OUT"
     printf 1 > "$TEST_TMPDIR/keys"
@@ -600,6 +609,136 @@ test_a_plain_open_drops_the_codex_mark() {
     assert_eq unset "$(cat "$TEST_TMPDIR/pre-open-agent")" "the pre-open command's CS_AGENT" || return 1
 }
 
+# A session another process has open, with all an open would still change in
+# it: a pre-open command, mail in the first version's form, a transcript no
+# state records and a claude's claim. HOLDER is the process; teardown ends it.
+_session_open_elsewhere() {  # name, lock file under .cs
+    local dir proj
+    dir=$(create_test_session_with_git "$1") || return 1
+    proj="$CS_TRANSCRIPTS_DIR/$(_encode_cwd_for_claude_test "$dir")"
+    mkdir -p "$proj" "$dir/.cs/local/mail"
+    printf '{"type":"user","message":{"role":"user","content":"start"}}\n' > "$proj/$UUID_A.jsonl"
+    printf '#!/bin/sh\ntouch pre-open-ran\n' > "$dir/.cs/local/pre-open"
+    chmod +x "$dir/.cs/local/pre-open"
+    printf '{"id":"1-1-1","ts":1,"from":"x","actor":"x","kind":"text","body":"hello"}\n' > "$dir/.cs/local/mail/inbox.jsonl"
+    printf '1 2 %s\n' "$UUID_B" > "$dir/.cs/local/lead-pid"
+    : > "$dir/.cs/local/state"
+    sleep 300 > /dev/null 2>&1 &
+    HOLDER=$!
+    echo "$HOLDER" > "$dir/.cs/$2"
+}
+
+# What _session_open_elsewhere made, as it made it.
+_left_as_it_was() {  # name, lock file under .cs
+    local dir="$CS_SESSIONS_ROOT/$1"
+    assert_eq "$HOLDER" "$(cat "$dir/.cs/$2")" "the other agent's lock" || return 1
+    assert_not_exists "$dir/pre-open-ran" "no pre-open command runs" || return 1
+    assert_exists "$dir/.cs/local/mail/inbox.jsonl" "the mail is not converted" || return 1
+}
+
+# With nothing open, the same session is prepared: the check that the fixture
+# holds something an open changes.
+test_codex_opens_beside_a_live_claude() {
+    _codex_machine
+    local dir
+    _session_open_elsewhere pair session.lock || return 1
+    dir="$CS_SESSIONS_ROOT/pair"
+    _cs pair --codex < /dev/null
+    assert_eq "0:$(_options pair "$dir")" "$RC:$(_run_file 1 args)" "codex opens, unasked and unforced" || { printf '%s\n' "$OUT"; return 1; }
+    _left_as_it_was pair session.lock || return 1
+    assert_eq "" "$(_state "$dir" claude_session_id)" "no Claude conversation is bound under the claude" || return 1
+    assert_eq "1 2 $UUID_B" "$(cat "$dir/.cs/local/lead-pid")" "claude's claim on its launch" || return 1
+    assert_not_exists "$dir/.cs/local/codex.lock" "codex's own lock goes with it" || return 1
+    rm "$dir/.cs/session.lock"
+    _cs pair --codex < /dev/null
+    assert_exists "$dir/pre-open-ran" "alone, the pre-open command runs" || return 1
+    assert_not_exists "$dir/.cs/local/mail/inbox.jsonl" "and the mail is converted" || return 1
+    assert_eq "" "$(_state "$dir" claude_session_id)" "a --codex open still binds no conversation it finds" || return 1
+}
+
+test_claude_opens_beside_a_live_codex() {
+    _codex_machine
+    local dir="$CS_SESSIONS_ROOT/pair"
+    _session_open_elsewhere pair local/codex.lock || return 1
+    printf '#!/bin/sh\ncat .cs/session.lock > "%s"\n' "$TEST_TMPDIR/claude-lock" > "$TEST_TMPDIR/bin/claude"
+    chmod +x "$TEST_TMPDIR/bin/claude"
+    CLAUDE_CODE_BIN="$TEST_TMPDIR/bin/claude" _cs pair <<< y
+    assert_eq 0 "$RC" "claude opens, unforced" || { printf '%s\n' "$OUT"; return 1; }
+    [ -s "$TEST_TMPDIR/claude-lock" ] || { echo "  FAIL: claude did not start with its own lock taken: $OUT"; return 1; }
+    _left_as_it_was pair local/codex.lock || return 1
+}
+
+# Codex has neither an unattended run's rails nor a job's fence, and a run can
+# have begun while codex opened.
+test_no_unattended_claude_starts_beside_codex() {
+    _codex_machine
+    _session_open_elsewhere going local/codex.lock || return 1
+    mkdir -p "$CS_SESSIONS_ROOT/.unattended/going"
+    echo running > "$CS_SESSIONS_ROOT/.unattended/going/state"
+    printf '#!/bin/sh\ntouch "%s"\n' "$TEST_TMPDIR/claude-ran" > "$TEST_TMPDIR/bin/claude"
+    chmod +x "$TEST_TMPDIR/bin/claude"
+    CLAUDE_CODE_BIN="$TEST_TMPDIR/bin/claude" _cs going <<< y
+    assert_eq "1:Error: Codex has going open (PID $HOLDER) and would work beside an unattended run's claude without its limits. Close Codex there, then open going again." \
+        "$RC:$(tail -1 <<< "$OUT")" "the refusal" || return 1
+    assert_not_exists "$TEST_TMPDIR/claude-ran" "claude does not start" || return 1
+}
+
+# Whatever would take a session away, or start a second worker in it, stops at
+# a codex as it does at a claude; what asks for claude alone does not.
+test_a_session_codex_alone_holds_is_live() {
+    _codex_machine
+    local dir row want args
+    _session_open_elsewhere held local/codex.lock || return 1
+    dir="$CS_SESSIONS_ROOT/held"
+    create_test_session_with_git other > /dev/null
+    while IFS='|' read -r args want; do
+        [ -n "$args" ] || continue
+        # shellcheck disable=SC2086  # the row's words are cs's arguments
+        CS_ASSUME_TTY=1 _cs $args < /dev/null
+        assert_eq "1:Error: $want" "$RC:$(tail -1 <<< "$OUT")" "cs $args" || return 1
+    done <<EOF
+-rm held|Session 'held' is live (Codex pid $HOLDER); use --force to remove anyway
+-archive held|Session 'held' is live (Codex pid $HOLDER); use --force to archive anyway
+-spawn held --task t|Session held is already live
+EOF
+    CLAUDE_SESSION_NAME=other _cs -rm held --force < /dev/null
+    assert_eq "1:Error: session other cannot remove session held while it is live (Codex pid $HOLDER); --force does not override that from another session. Close held first." \
+        "$RC:$(tail -1 <<< "$OUT")" "cs -rm --force from another session" || return 1
+    printf 'v' > "$TEST_TMPDIR/value"
+    CLAUDE_SESSION_NAME=other CLAUDE_SESSION_META_DIR="$CS_SESSIONS_ROOT/other/.cs" \
+        CS_SECRETS_BACKEND=encrypted CS_SECRETS_PASSWORD=test-only _cs held -secrets set KEY < "$TEST_TMPDIR/value"
+    assert_eq "1:Error: session other cannot change the secrets of session held while it is live (Codex pid $HOLDER); --force does not override that from another session. Close held first." \
+        "$RC:$(tail -1 <<< "$OUT")" "a secret set from another session" || return 1
+    echo $$ > "$dir/.cs/session.lock"
+    _cs -archive held < /dev/null
+    assert_eq "1:Error: Session 'held' is live (Claude pid $$, Codex pid $HOLDER); use --force to archive anyway" \
+        "$RC:$(tail -1 <<< "$OUT")" "with a claude there too, both are named" || return 1
+    rm "$dir/.cs/session.lock"
+    _cs -live
+    assert_output_contains "$OUT" '^● held ' "cs -live lists it" || return 1
+    mkdir -p "$dir/.cs/local/queue"
+    echo task > "$dir/.cs/local/queue/1"
+    echo draining > "$dir/.cs/local/queue.state"
+    CLAUDE_SESSION_NAME=held CLAUDE_SESSION_DIR="$dir" CLAUDE_SESSION_META_DIR="$dir/.cs" _cs -queue start
+    assert_eq "0:armed" "$RC:$(cat "$dir/.cs/local/queue.state")" "a drain claude left is started again beside codex" || { printf '%s\n' "$OUT"; return 1; }
+    assert_dir "$dir" "the session is still there" || return 1
+}
+
+# A lock cs cannot read says nothing of who works in the session, so its
+# folder stays. root reads any file.
+test_an_unreadable_codex_lock_stops_a_removal() {
+    [ "$(id -u)" != 0 ] || return 77
+    _codex_machine
+    local lock
+    _session_open_elsewhere shut local/codex.lock || return 1
+    lock="$CS_SESSIONS_ROOT/shut/.cs/local/codex.lock"
+    chmod 000 "$lock"
+    _cs -rm shut --force < /dev/null
+    chmod 600 "$lock"
+    assert_eq "1:Error: cs -rm: cs cannot read $lock, so it cannot tell whether session shut is live; nothing was removed. Make that file readable, or delete it if shut is closed, then remove shut" \
+        "$RC:$(tail -1 <<< "$OUT")" "the refusal names codex's lock" || return 1
+}
+
 run_test test_codex_gets_the_session_as_toml_values
 run_test test_codex_opens_a_session_it_creates
 run_test test_codex_opens_a_feature_it_creates
@@ -621,5 +760,10 @@ run_test test_codex_creates_no_session_without_its_profile
 run_test test_codex_leaves_a_staged_seed_to_claude
 run_test test_a_live_session_keeps_the_codex_flag
 run_test test_a_plain_open_drops_the_codex_mark
+run_test test_codex_opens_beside_a_live_claude
+run_test test_claude_opens_beside_a_live_codex
+run_test test_no_unattended_claude_starts_beside_codex
+run_test test_a_session_codex_alone_holds_is_live
+run_test test_an_unreadable_codex_lock_stops_a_removal
 
 report_results

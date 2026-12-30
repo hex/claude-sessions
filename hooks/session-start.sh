@@ -1029,7 +1029,7 @@ if [ "$IS_LEAD" = 1 ] && [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ] \
             _cs_is_plain_name "$sibling_name" || continue
             sibling_dir="$SESSIONS_ROOT/$sibling_name"
             label=""
-            if [ -f "$sibling_dir/.cs/session.lock" ] && command -v live_lock_pid >/dev/null \
+            if command -v cs_has_lock_file >/dev/null && cs_has_lock_file "$sibling_dir/.cs" \
                 && [ -n "$(live_lock_pid "$sibling_dir/.cs")" ]; then
                 label=" (already open)"
             fi

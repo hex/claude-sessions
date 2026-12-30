@@ -5655,7 +5655,7 @@ test_session_end_clears_a_stale_lock() {
         || { echo "  FAIL: a stale lock was left behind"; return 1; }
 }
 
-# SessionEnd reads the lock by live_lock_pid's rule: "0" and "-1" name process
+# SessionEnd reads the lock by cs_seat_pid's rule: "0" and "-1" name process
 # groups and "+<pid>" is not a pid, so each is a stale lock to clear.
 test_session_end_reads_the_lock_by_the_one_lock_rule() {
     local proj="$TEST_TMPDIR/.claude-sessions/lockrule"
@@ -5673,14 +5673,14 @@ test_session_end_reads_the_lock_by_the_one_lock_rule() {
     done
 }
 
-# A cs-shared.sh from before live_lock_pid shipped in it, under a newer
+# A cs-shared.sh from before cs_seat_pid shipped in it, under a newer
 # session-end.sh, cannot tell a live lock from a stale one, so the hook
 # leaves the lock to the next open rather than remove a live session's.
 test_session_end_without_the_lock_rule_leaves_the_lock() {
     local partial="$TEST_TMPDIR/partial-hooks"
     mkdir -p "$partial"
     cp "$HOOKS_DIR"/*.sh "$partial/"
-    printf '\nunset -f live_lock_pid\n' >> "$partial/cs-shared.sh"
+    printf '\nunset -f cs_seat_pid\n' >> "$partial/cs-shared.sh"
     local proj="$TEST_TMPDIR/.claude-sessions/lockrule-old"
     mkdir -p "$proj/.cs/local"
     touch "$proj/.cs/local/session.log"

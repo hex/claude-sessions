@@ -22,7 +22,7 @@ _session_is_archived() {  # session_dir
 }
 
 run_archive() {
-    local force="" arg name live_pid
+    local force="" arg name who
     local names
     names=()
     for arg in "$@"; do
@@ -52,8 +52,8 @@ run_archive() {
             continue
         fi
         if [ -z "$force" ]; then
-            live_pid=$(live_lock_pid "$ARCHIVE_DIR/.cs")
-            [ -z "$live_pid" ] || error "Session '$name' is live (pid $live_pid); use --force to archive anyway"
+            who=$(cs_live_seats "$ARCHIVE_DIR/.cs")
+            [ -z "$who" ] || error "Session '$name' is live ($who); use --force to archive anyway"
         fi
         printf 'archived: %s by %s\n' "$(date +%Y-%m-%d)" "$(cs_actor_slug)" > "$ARCHIVE_MARKER"
         info "Archived: $name (opening it restores it; or run 'cs -unarchive $name')"

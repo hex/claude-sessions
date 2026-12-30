@@ -54,186 +54,186 @@ _CS_LOCAL_NAMES='
  _legacy_uuid _line _lineno _mark _marker _marker_dir _mod_withheld _n
  _name _new_color _newest _nf _now _origin _over _pad
  _payload _proj _qdir _queued _request_claim _request_current _request_lock _request_top
- _resume_default _retire_git_locale _ro _row _seed _seed_has_job _seed_job _seed_taken
- _seed_token _seg_ctx _seg_secrets _self_dir _shown _shown_spawner _shown_tasks _skipped
- _spawn_token _spawner _state _t _tab _take_rec _tasks _transcript
- _unattended _win _work a abandoned above accept_head accept_shared
- access account_word action active active_ok actor actor_raw actor_slug
- actual actual_sha added adds_only adopt_objective adopt_proj adopt_uuid adopted
- advice advised after again age age_bin age_dir age_err
- age_output age_state_left age_stderr age_tmp agent ahead alias aliases
- all all_flag allow allow_unsigned allowed also ancestor answer
- answer_file any apart_out apart_status append arch arch_dir arch_root
- archive archive_op archived_kb archived_only arg args argv arm
- artifacts_dir as aside ask asked asker asset assume_yes
- at attempt attempts attrs avail b b4 b64
- back backend_line backup bad_record bar_idx bar_w bare_value bars
- base base_branch base_dir base_dirty base_head base_index base_name bash_completion_dir
- beat before began behind below bg bin bin_mode
- bin_mode_from blanks blob block blocked blocks body bookkeeping
- bound branch brew brief brief_kept broken bucket budget
- build but by_hand byte bytes c cache cache_dir
- cache_fresh cache_time cached_version caller cand candidate candidate_file candidates
- cap capability capl capr caps caps_file capsgr captured
- card_w carried carried_paths carries cc5 cdir cells certified
- cfg ch chains changed changelog changes char chars
- check checked checkout checkpoint_path checkpoints_dir checksumfile child children
- chipbg chipfg choice chunk chunk_rel chunk_tmp ci_green claim
- claim_file claim_rc claims claims_rc classic claude_dir claude_links_dir claude_local
- claude_md claude_md_p9 claude_name claude_session_color claude_session_id clean cleanup close
- closed closing cmd code codes codex codex_flag codex_name
- codex_profile collisions color color_arg colours cols commands commands_bound
- commands_dir commit commit_rc commits common compact compact_body complete
- config confirm confirmed conflict conflicts consent consent_file consent_left
- container content context control_mode conversation copied copy count
- counts create_confirmed create_signal create_status created created_date creds crit
- critbg critchip critfg cs cs_base cs_bin cs_own csi
- ctop ctx ctx_crit ctx_heat ctx_pct ctx_warn cur current
- current_tokens cursor cut cwd cwds d d_real dangling
- dark dash data day_dir dead deadline declined decrypted
- default_name deferred delete_files delete_flag delete_source deleted deleted_count deleted_path
- delivered denies deny deploy_root deployed deployed_version depth derived
- desc dest dest_dev dest_space destination detail diag diagnostic
- diagrams_off die differing digest digits dim_esc dir dir_p
- direct dirs dirt disabled_all disc disc_body discard dispatch
- dispatcher do_redact dog done_len dotgit drifted drop drop_age_state
- dry_run dst dstlog due_at dump e earlier edits
- effect elapsed empty enc_dir enc_output enc_tmp encoded_path encrypt_to
- encrypted encryption_keys end ending endopts entries entry entry_real
- entry_seen env_count ep epoch err errors esc escaped
- escaping event everywhere ex except exclude exclude_note excluded
- existing existing_canon existing_content existing_link existing_name expected expected_sha explicit_mode
- exps ext extra f f1 f2 f3 f4
- fable fact facts facts_kept failed fails family feat
- feature feature_index features fenced fenced_job fetch fetched ff
- ff_err ff_status fields file file_had_secrets file_slug filename filepath
- files files_updated fill filled fillsgr filter finder fingerprint
- first first_head_line first_line first_sentinel fiveh fixed fixed_bytes flag
- flagged fmt fname fo fold fold_date folded folder
- folders footer force force_flag force_word forced foreign foreign_line
- foreign_listing fork format formatted found free from from_remote
- from_version fs full full_cache g g4 ga gap
- gaps gate gate_dirt gate_head gate_skipped gating gdir gen
- generation gh_status gid git_cmd git_dir git_head git_raw git_slug
- git_status_lines gitdir gitignore gitlinks gits given glob glob_was_off
- glyph gold_esc gone got grace grants group group_gone
- group_rc groups growth gtop guard h h1 h2
- h3 had_e had_recipients half_made handoff handoff_arg has_task have
- havepat hdr head head_branch head_end head_ok head_text header
- headings heads_up healthy heard held held_at held_by helper
- here hex hidden hidden_archived history hit hits holder
- home_p hook hook_dir hooks_count hooks_dir hooks_parent_dir hops host
- hosts how hu i icon id id_file ident
- identity identity_args ids idx ignored import_dest import_notice import_record
- imported in5 in_l in_sum inbox inchip include_archived incoming
- indent index index_ok indicator_len info_dir initial_scan ink inner
- input input_dir inputs inq inside install_dir installed installer
- intent internal is_lib is_new is_upgrade island iso item
- item_ended items j job jobdir jobs join joined
- journal json k kc_new kc_old keep kept kept_hup
- kept_int kept_term key key_body key_type keydir keygen keygen_notes
- keys kib kind known l label lacks landed
- landing last launch launch_argv launch_dir_only launch_prompt launch_unattended layout
- lead leaf leave left leftover legacy len letter
- level lib light limit line line1 line2 line_digest
- line_max line_path lineno lines lines_read lines_to_append link linked
- links list listed listing literal live live_pid live_sessions
- local_entry local_md local_owned local_path lock lock_file lock_meta lock_pid
- lock_rc lock_session lock_why locked log log_dir log_file log_files
- log_mtimes logdir logged logged_files logrel long_valued longer lost
- lower lum m m1 m2 m3 machine_id made
- made_cs made_info made_local mail_args mail_secs maildir mailed major
- malformed managed manager mark mark_args marked marker markers
- marks matches max max_5h max_attempts max_ctx max_fail max_len
- mb mcps_count mdir me measure mem mem_dir member
- member_id member_runs members memo memory_path merge merge_feature merge_kick
- merge_status merged merged_names meta meta_dir meta_real metadata metas
- mid migrated mine minor misplaced missing mlabel mnt
- mod mod_file mod_srcs mode model modified more mounted
- move_rc moved moves msg mtime mutex n n1
- n2 n_after n_differing n_done n_inbox n_items n_merged n_open
- n_parked name named names namespace narrative narratives nc_esc
- nclaims near need nested new new_age new_canon new_content
- new_enc new_json new_uuid new_version newer newest newline next
- nl no_create_question no_hooks no_lock non_exec nonce not_integrated not_offered
- not_offered_file not_open not_utf8 note notes notes_cache notes_kept notice
- noun now now_kb nowref nsum number nver o
- occupied off offers_worktree offset oid old old_age old_c
- old_enc old_head old_ifs old_memory_dir old_sid old_tools old_tree old_uuid
- old_verdict old_window one op open opened openings opens
- opt opts order org origin origin_file original original_backend
- orphan orphans os other other_top others ours out
- out5 out_l out_sum outcome output outside over overwrites
- own own_key own_part own_rest owned_dir owner owns_base p
- pad pad_len padding page pair pane panes_flag panes_in_window
- parent parent_proj parents parsed part party password past_frontmatter
- patch path paths paths_check pattern patterns payload pb
- pct peer peer_writes peers pending pending_handoff pending_ver perms_count
- person phys pid pidlist pinned pinned_keys placeholder_bytes placeholder_fill
- placeholder_open placeholders plain plan platform pointer porcelain pos
- pq pre prefix prefix_real prefs present preserved prev
- prev_org previous prior prior_binding prior_color private probe probe_rc
- probe_status profile prog program proj proj_dir project prompt
- prompted prune ps_out pubfile public_handoff publication_lock published purge_err
- purge_rc qdir qualified query question queued quoted r
- r4 ra ran ranges raw rc rc_file read_kc
- readable reader reading readme reads real real_dir real_path
- real_pwd real_root real_target reason reasons rec receipt recipient_args
- recipient_digest recipients_dir record record_path recorded recorded_head records redact_keys
- redact_values ref references refs refusal refuse refused regenerable
- registered rel relative releases_url relpath rem remaining remedy
- remote remote_flag remote_in_window remote_mode remote_version remove remove_err removed
- repair replay reply reply_parent reply_thread repo repo_name request
- requests rerun reserve reset reset_epoch resolved response rest
- restore result results resume resume_flag resume_id retired review_id
- reviewer revocation_args rewrite rewritten rg rgb rgbs ro
- role root root_known root_p root_seen roots roster rot_id
- rotate rotations rounds route row rows rpath rule
- rules run run_file runner runs s said salt
- salt_tmp same sample samples saved sb scope script
- script_dir scrub sdir sealed search_files search_globs seat sec
- second secret_count secret_counts secret_indicator secret_word secrets secrets_json secrets_script
- secs section sections seed seen seen_names seen_vars seg
- segments segs selected self self_bin self_id sender sent
- sentence sep seq service service_word session session_color session_dir
- session_link session_name session_real session_reals sessions sessions_root set sets
- settings settings_file settings_lock settled sha sha7 shadow shadow_sha
- shared shell shell_config shift should_store shown sid sig_tmp
- since size sizes skill skills_dir skip skipped slabel
- slot slrc slug snap snapshot snapshot_dir sorted source
- source_backend sources space span spare spawn spawn_args spawn_dir
- spawn_kick spawner spec spelled spid split split_line sq
- src src_dev src_space src_version srclog srv stage staged
- staged_digest staging stale stale_record stalls stamp stamped start
- start5 started startgone startref startw state state_file statements
- states status status_icon status_text statuses stayed staying stem
- step steps stop stops store store_real stored stored_names
- stores strip_name stripped stuck sub subbin subfolder submodules
- subrc suffix sum sums switched system sz t
- tab table tag tag_filter tags tail taken taken_ref
- taker tampered tarball target target_backend target_dir target_files targets
- task task_args task_branch task_count tasks text tgroup theirs
- them theme thread through tid tier timeline timeline_branch
- timeline_file timeout timer tip tips_rc title tjob tkey
- tlaunch tmember tmp tmpdir to todo tok token
- token_id tokens toks told tool tools top total
- tracked tracked_tree_is_ours trailers transcript transcripts transport trash_cmd trash_err
- trash_paths trashed tree tries trimmed trip trusted try
- ts tty tui_bin tui_flags tui_output turn typed unattended
- unchanged uncopied unpinned unpinned_files unread unreadable unresolved unruled
- unsigned untargeted until untracked untracked_count untracked_listing untrusted unusable_age
- up update_arg update_cache_dir updated upper upto url usage
- use_age used user users_copies utf8_rc uuid v v1
- v2 val value value_max valued var var_name vault
- vault_locked ver verb verdict version via via_tmux w
- w1 w2 w3 w5 wait waited wakes want
- warn warning was weight what when where wholesale
- why wid width win window with_sig within witness
- witness_file wk woke word words wrap_w wrapper wrc
- writer writes written wt wt_base wt_base_dir wt_base_name wt_branch
- wt_common wt_count wt_dir wt_dirty wt_json wt_listing wt_name wt_real
- wt_root wt_shown wt_task wt_them wt_top wt_untracked x xy
- y y1 y2 yes zsh_completion_dirs zsh_dir
+ _resume_default _retire_git_locale _ro _row _seat _seat_uuid _seed _seed_has_job
+ _seed_job _seed_taken _seed_token _seg_ctx _seg_secrets _self_dir _shown _shown_spawner
+ _shown_tasks _skipped _spawn_token _spawner _state _t _tab _take_rec
+ _tasks _transcript _unattended _win _work a abandoned above
+ accept_head accept_shared access account_word action active active_ok actor
+ actor_raw actor_slug actual actual_sha added adds_only adopt_objective adopt_proj
+ adopt_uuid adopted advice advised after again age age_bin
+ age_dir age_err age_output age_state_left age_stderr age_tmp agent ahead
+ alias aliases all all_flag allow allow_unsigned allowed also
+ ancestor answer answer_file any apart_out apart_status append arch
+ arch_dir arch_root archive archive_op archived_kb archived_only arg args
+ argv arm artifacts_dir as aside ask asked asker
+ asset assume_yes at attempt attempts attrs avail b
+ b4 b64 back backend_line backup bad_record bar_idx bar_w
+ bare_value bars base base_branch base_dir base_dirty base_head base_index
+ base_name bash_completion_dir beat before began behind below beside
+ bg bin bin_mode bin_mode_from blanks blob block blocked
+ blocks body bookkeeping bound branch brew brief brief_kept
+ broken bucket budget build but by_hand byte bytes
+ c cache cache_dir cache_fresh cache_time cached_version caller cand
+ candidate candidate_file candidates cap capability capl capr caps
+ caps_file capsgr captured card_w carried carried_paths carries cc5
+ cdir cells certified cfg ch chains changed changelog
+ changes char chars check checked checkout checkpoint_path checkpoints_dir
+ checksumfile child children chipbg chipfg choice chunk chunk_rel
+ chunk_tmp ci_green claim claim_file claim_rc claims claims_rc classic
+ claude claude_dir claude_links_dir claude_local claude_md claude_md_p9 claude_name claude_session_color
+ claude_session_id clean cleanup close closed closing cmd code
+ codes codex codex_flag codex_name codex_profile collisions color color_arg
+ colours cols commands commands_bound commands_dir commit commit_rc commits
+ common compact compact_body complete config confirm confirmed conflict
+ conflicts consent consent_file consent_left container content context control_mode
+ conversation copied copy count counts create_confirmed create_signal create_status
+ created created_date creds crit critbg critchip critfg cs
+ cs_base cs_bin cs_own csi ctop ctx ctx_crit ctx_heat
+ ctx_pct ctx_warn cur current current_tokens cursor cut cwd
+ cwds d d_real dangling dark dash data day_dir
+ dead deadline declined decrypted default_name deferred delete_files delete_flag
+ delete_source deleted deleted_count deleted_path delivered denies deny deploy_root
+ deployed deployed_version depth derived desc dest dest_dev dest_space
+ destination detail diag diagnostic diagrams_off die differing digest
+ digits dim_esc dir dir_p direct dirs dirt disabled_all
+ disc disc_body discard dispatch dispatcher do_redact dog done_len
+ dotgit drifted drop drop_age_state dry_run dst dstlog due_at
+ dump e earlier edits effect elapsed empty enc_dir
+ enc_output enc_tmp encoded_path encrypt_to encrypted encryption_keys end ending
+ endopts entries entry entry_real entry_seen env_count ep epoch
+ err errors esc escaped escaping event everywhere ex
+ except exclude exclude_note excluded existing existing_canon existing_content existing_link
+ existing_name expected expected_sha explicit_mode exps ext extra f
+ f1 f2 f3 f4 fable fact facts facts_kept
+ failed fails family feat feature feature_index features fenced
+ fenced_job fetch fetched ff ff_err ff_status fields file
+ file_had_secrets file_slug filename filepath files files_updated fill filled
+ fillsgr filter finder fingerprint first first_head_line first_line first_sentinel
+ fiveh fixed fixed_bytes flag flagged fmt fname fo
+ fold fold_date folded folder folders footer force force_flag
+ force_word forced foreign foreign_line foreign_listing fork format formatted
+ found free from from_remote from_version fs full full_cache
+ g g4 ga gap gaps gate gate_dirt gate_head
+ gate_skipped gating gdir gen generation gh_status gid git_cmd
+ git_dir git_head git_raw git_slug git_status_lines gitdir gitignore gitlinks
+ gits given glob glob_was_off glyph gold_esc gone got
+ grace grants group group_gone group_rc groups growth gtop
+ guard h h1 h2 h3 had_e had_recipients half_made
+ handoff handoff_arg has_task have havepat hdr head head_branch
+ head_end head_ok head_text header headings heads_up healthy heard
+ held held_at held_by helper here hex hidden hidden_archived
+ history hit hits holder home_p hook hook_dir hooks_count
+ hooks_dir hooks_parent_dir hops host hosts how hu i
+ icon id id_file ident identity identity_args ids idx
+ ignored import_dest import_notice import_record imported in5 in_l in_sum
+ inbox inchip include_archived incoming indent index index_ok indicator_len
+ info_dir initial_scan ink inner input input_dir inputs inq
+ inside install_dir installed installer intent internal is_lib is_new
+ is_upgrade island iso item item_ended items j job
+ jobdir jobs join joined journal json k kc_new
+ kc_old keep kept kept_hup kept_int kept_term key key_body
+ key_type keydir keygen keygen_notes keys kib kind known
+ l label lacks landed landing last launch launch_argv
+ launch_dir_only launch_prompt launch_unattended layout lead leaf leave left
+ leftover legacy len letter level lib light limit
+ line line1 line2 line_digest line_max line_path lineno lines
+ lines_read lines_to_append link linked links list listed listing
+ literal live live_sessions local_entry local_md local_owned local_path lock
+ lock_file lock_pid lock_rc lock_why locked log log_dir log_file
+ log_files log_mtimes logdir logged logged_files logrel long_valued longer
+ lost lower lum m m1 m2 m3 machine_id
+ made made_cs made_info made_local mail_args mail_secs maildir mailed
+ major malformed managed manager mark mark_args marked marker
+ markers marks matches max max_5h max_attempts max_ctx max_fail
+ max_len mb mcps_count mdir me measure mem mem_dir
+ member member_id member_runs members memo memory_path merge merge_feature
+ merge_kick merge_status merged merged_names meta meta_dir meta_real metadata
+ metas mid migrated mine minor misplaced missing mlabel
+ mnt mod mod_file mod_srcs mode model modified more
+ mounted move_rc moved moves msg mtime mutex n
+ n1 n2 n_after n_differing n_done n_inbox n_items n_merged
+ n_open n_parked name named names namespace narrative narratives
+ nc_esc nclaims near need nested new new_age new_canon
+ new_content new_enc new_json new_uuid new_version newer newest newline
+ next nl no_create_question no_hooks no_lock non_exec nonce not_integrated
+ not_offered not_offered_file not_open not_utf8 note notes notes_cache notes_kept
+ notice noun now now_kb nowref nsum number nver
+ o occupied off offers_worktree offset oid old old_age
+ old_c old_enc old_head old_ifs old_memory_dir old_sid old_tools old_tree
+ old_uuid old_verdict old_window one op open opened openings
+ opens opt opts order org origin origin_file original
+ original_backend orphan orphans os other other_top others ours
+ out out5 out_l out_sum outcome output outside over
+ overwrites own own_key own_part own_rest owned_dir owner owns_base
+ p pad pad_len padding page pair pane panes_flag
+ panes_in_window parent parent_proj parents parsed part party password
+ past_frontmatter patch path paths paths_check pattern patterns payload
+ pb pct peer peer_writes peers pending pending_handoff pending_ver
+ perms_count person phys pid pidlist pinned pinned_keys placeholder_bytes
+ placeholder_fill placeholder_open placeholders plain plan platform pointer porcelain
+ pos pq pre prefix prefix_real prefs present preserved
+ prev prev_org previous prior prior_binding prior_color private probe
+ probe_rc probe_status profile prog program proj proj_dir project
+ prompt prompted prune ps_out pubfile public_handoff publication_lock published
+ purge_err purge_rc qdir qualified query question queued quoted
+ r r4 ra ran ranges raw rc rc_file
+ read_kc readable reader reading readme reads real real_dir
+ real_path real_pwd real_root real_target reason reasons rec receipt
+ recipient_args recipient_digest recipients_dir record record_path recorded recorded_head records
+ redact_keys redact_values ref references refs refusal refuse refused
+ regenerable registered rel relative releases_url relpath rem remaining
+ remedy remote remote_flag remote_in_window remote_mode remote_version remove remove_err
+ removed repair replay reply reply_parent reply_thread repo repo_name
+ request requests rerun reserve reset reset_epoch resolved response
+ rest restore result results resume resume_flag resume_id retired
+ review_id reviewer revocation_args rewrite rewritten rg rgb rgbs
+ ro role root root_known root_p root_seen roots roster
+ rot_id rotate rotations rounds route row rows rpath
+ rule rules run run_file runner runs s said
+ salt salt_tmp same sample samples saved sb scope
+ script script_dir scrub sdir sealed search_files search_globs seat
+ sec second secret_count secret_counts secret_indicator secret_word secrets secrets_json
+ secrets_script secs section sections seed seen seen_names seen_vars
+ seg segments segs selected self self_bin self_id sender
+ sent sentence sep seq service service_word session session_color
+ session_dir session_link session_name session_real session_reals sessions sessions_root set
+ sets settings settings_file settings_lock settled sha sha7 shadow
+ shadow_sha shared shell shell_config shift should_store shown sid
+ sig_tmp since size sizes skill skills_dir skip skipped
+ slabel slot slrc slug snap snapshot snapshot_dir sorted
+ source source_backend sources space span spare spawn spawn_args
+ spawn_dir spawn_kick spawner spec spelled spid split split_line
+ sq src src_dev src_space src_version srclog srv stage
+ staged staged_digest staging stale stale_record stalls stamp stamped
+ start start5 started startgone startref startw state state_file
+ statements states status status_icon status_text statuses stayed staying
+ stem step steps stop stops store store_real stored
+ stored_names stores strip_name stripped stuck sub subbin subfolder
+ submodules subrc suffix sum sums switched system sz
+ t tab table tag tag_filter tags tail taken
+ taken_ref taker tampered tarball target target_backend target_dir target_files
+ targets task task_args task_branch task_count tasks text tgroup
+ theirs them theme thread through tid tier timeline
+ timeline_branch timeline_file timeout timer tip tips_rc title tjob
+ tkey tlaunch tmember tmp tmpdir to todo tok
+ token token_id tokens toks told tool tools top
+ total tracked tracked_tree_is_ours trailers transcript transcripts transport trash_cmd
+ trash_err trash_paths trashed tree tries trimmed trip trusted
+ try ts tty tui_bin tui_flags tui_output turn typed
+ unattended unchanged uncopied unpinned unpinned_files unread unreadable unresolved
+ unruled unsigned untargeted until untracked untracked_count untracked_listing untrusted
+ unusable_age up update_arg update_cache_dir updated upper upto url
+ usage use_age used user users_copies utf8_rc uuid v
+ v1 v2 val value value_max valued var var_name
+ vault vault_locked ver verb verdict version via via_tmux
+ w w1 w2 w3 w5 wait waited wakes
+ want warn warning was weight what when where
+ who wholesale why wid width win window with_sig
+ within witness witness_file wk woke word words wrap_w
+ wrapper wrc writer writes written wt wt_base wt_base_dir
+ wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty wt_json wt_listing
+ wt_name wt_real wt_root wt_shown wt_task wt_them wt_top wt_untracked
+ x xy y y1 y2 yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -2754,6 +2754,31 @@ live_lock_pid() {  # meta_dir
     done
 }
 
+# Say who has a session open, for a refusal that has a person close it:
+#   pid N                     claude alone
+#   Codex pid N               codex alone
+#   Claude pid N, Codex pid M both
+# and nothing when both seats are empty. <word> takes the place of "pid" in a
+# message that spells it PID. Twin of live_seats in bin/cs-secrets. Exit 0.
+cs_live_seats() {  # meta_dir, [word]
+    local word="${2:-pid}" claude codex
+    claude=$(cs_seat_pid "$1" claude)
+    codex=$(cs_seat_pid "$1" codex)
+    if [ -n "$claude" ] && [ -n "$codex" ]; then
+        echo "Claude $word $claude, Codex $word $codex"
+    elif [ -n "$codex" ]; then
+        echo "Codex $word $codex"
+    elif [ -n "$claude" ]; then
+        echo "$word $claude"
+    fi
+}
+
+# True when a session has a lock file, whoever it names. Starts no process, so
+# a listing of many sessions asks this before live_lock_pid.
+cs_has_lock_file() {  # meta_dir
+    [ -f "$1/session.lock" ] || [ -f "$1/local/codex.lock" ]
+}
+
 # What the agent in <seat> has yet to hear about the other seat. <seat> is the
 # hearer's own. Sets two variables in the calling shell and prints nothing, so
 # it is called directly, never in $(...):
@@ -5123,13 +5148,15 @@ _refuse_session_lock_not_a_file() {  # lock_file
     [ ! -e "$1" ] || [ -f "$1" ] || error "$1 is not a regular file, where cs keeps the session lock; remove it and open the session again"
 }
 
-# Take the PID-based session lock of <meta_dir> to prevent concurrent access.
+# Take the PID-based lock of a seat of <meta_dir> (cs_seat_file) to prevent a
+# second claude, or a second codex, in one session. The other agent's seat
+# has no say here: the two work side by side.
 # The lock is taken by creating the file, which the filesystem does for
 # exactly one process (noclobber: the open fails when the file exists), never
 # by a check followed by a write: two opens started together both saw no
 # lock, both wrote their pid, and both launched a claude on one UUID. A loser
 # reads the winner's pid and takes the live-lock path; a lock that names no
-# running process by live_lock_pid's rule ("0" and "-1" included) is removed
+# running process by cs_seat_pid's rule ("0" and "-1" included) is removed
 # and the create tried again, with a bound so a lock that
 # keeps reappearing cannot spin forever. Creating and reclaiming take turns
 # under the .cs/session.mutex.lock mutex (_cs_lock): an opener that read a
@@ -5145,12 +5172,13 @@ _refuse_session_lock_not_a_file() {  # lock_file
 # may be between reading a dead pid and removing the file.
 # Returns 0 holding the lock; 1 when a live process holds it, with its pid in
 # _CS_LOCK_LIVE_PID and the mutex released; 2 when the mutex cannot be taken,
-# with session.lock untouched. Exits when perl is missing or the bound is hit.
-_take_session_lock() {  # meta_dir
-    local meta_dir="$1"
-    local lock_file="$meta_dir/session.lock" mutex="$meta_dir/session.mutex.lock"
+# with the lock untouched. Exits when perl is missing or the bound is hit.
+_take_session_lock() {  # meta_dir, claude|codex
+    local meta_dir="$1" seat="$2"
+    local lock_file mutex="$meta_dir/session.mutex.lock"
     local lock_pid attempt=0
     _CS_LOCK_LIVE_PID=""
+    lock_file=$(cs_seat_file "$meta_dir" "$seat") || exit 1
 
     # Without perl the mutex can never be taken, which is no sign of another
     # opener: say what is missing instead.
@@ -5170,7 +5198,7 @@ _take_session_lock() {  # meta_dir
             fi
         fi
         attempt=$((attempt + 1))
-        lock_pid="$(live_lock_pid "$meta_dir")"
+        lock_pid="$(cs_seat_pid "$meta_dir" "$seat")"
 
         if [ -n "$lock_pid" ]; then
             # PID is alive — session is in use
@@ -5178,7 +5206,7 @@ _take_session_lock() {  # meta_dir
             _CS_LOCK_LIVE_PID="$lock_pid"
             return 1
         fi
-        lock_pid="$(read_lock_pid "$meta_dir" claude)"
+        lock_pid="$(read_lock_pid "$meta_dir" "$seat")"
 
         if [ "$attempt" -ge 5 ]; then
             _cs_unlock "$mutex"
@@ -5196,7 +5224,8 @@ _take_session_lock() {  # meta_dir
     done
 }
 
-# Acquire the session lock for an open, through _take_session_lock. An opener
+# Acquire the lock of an open's own seat, through _take_session_lock: codex's
+# for `cs <name> --codex`, claude's for every other. An opener
 # that cannot take the mutex refuses. A live holder meets the collision menu
 # at a terminal, which waits on a person, so the mutex is let go before it. A
 # force (flag or collision menu) replaces the lock outright: that is what
@@ -5204,7 +5233,8 @@ _take_session_lock() {  # meta_dir
 # SessionEnd clearing its own lock reads and removes it under the mutex.
 # Before any of that, a live holder that is a `cs <name> --remote` server
 # refuses every open, and an open for --remote (remote set) refuses any live
-# holder (_remote_refuse_live).
+# holder (_remote_refuse_live). Both concern claude's seat alone: a live codex
+# holds up no open but another --codex one.
 acquire_session_lock() {
     local meta_dir="$1"
     local force="${2:-}"
@@ -5217,10 +5247,12 @@ acquire_session_lock() {
     # Set for `cs <name> --codex`: the same, and every command printed below
     # opens in Codex too.
     local codex="${6:-}"
-    local lock_file="$meta_dir/session.lock" mutex="$meta_dir/session.mutex.lock"
+    local seat=claude lock_file mutex="$meta_dir/session.mutex.lock"
     local lock_pid taken=0
+    [ -z "$codex" ] || seat=codex
+    lock_file=$(cs_seat_file "$meta_dir" "$seat") || exit 1
 
-    _take_session_lock "$meta_dir" || taken=$?
+    _take_session_lock "$meta_dir" "$seat" || taken=$?
     case "$taken" in
         0) return 0 ;;
         1) lock_pid="$_CS_LOCK_LIVE_PID" ;;
@@ -5232,7 +5264,7 @@ acquire_session_lock() {
         *) error "_take_session_lock returned $taken for $meta_dir" ;;
     esac
 
-    _remote_refuse_live "$session_name" "$meta_dir" "$lock_pid" "$remote"
+    [ -n "$codex" ] || _remote_refuse_live "$session_name" "$meta_dir" "$lock_pid" "$remote"
     if [ "$force" = "true" ]; then
         warn "Overriding active session lock (PID $lock_pid)"
     elif cs_interactive; then
@@ -5266,8 +5298,8 @@ acquire_session_lock() {
     return 0
 }
 
-# Release session lock if owned by current process. The read of the pid and
-# the removal happen under the openers' mutex (.cs/session.mutex.lock): a
+# Release every seat of a session the current process holds: an open holds one,
+# cs -encrypt both. The read of the pid and the removal happen under the openers' mutex (.cs/session.mutex.lock): a
 # forced open that replaced the lock between the two would otherwise have its
 # lock removed here and run on unlocked. This runs from cs's exit traps, so
 # when the mutex cannot be taken for any reason (perl missing, this process
@@ -5279,48 +5311,57 @@ acquire_session_lock() {
 # and is left where it is, as a directory is.
 release_session_lock() {
     local meta_dir="$1"
-    local lock_file="$meta_dir/session.lock"
     local mutex="$meta_dir/session.mutex.lock"
+    local seat lock_file
 
-    if [ ! -L "$lock_file" ] && [ -f "$lock_file" ]; then
+    for seat in claude codex; do
+        lock_file=$(cs_seat_file "$meta_dir" "$seat")
+        [ ! -L "$lock_file" ] && [ -f "$lock_file" ] || continue
         _cs_lock "$mutex" 2>/dev/null || return 0
-        local lock_pid
-        lock_pid=$(cat "$lock_file" 2>/dev/null || echo "")
-        if [ "$lock_pid" = "$$" ]; then
+        if [ "$(read_lock_pid "$meta_dir" "$seat")" = "$$" ]; then
             rm -f "$lock_file"
         fi
         _cs_unlock "$mutex"
-    fi
+    done
 }
 
-# read_lock_pid and live_lock_pid live in lib/02-shared.sh, so the hooks read
-# a session lock by the same rule.
+# cs_seat_pid and live_lock_pid live in lib/02-shared.sh, so the hooks read a
+# session's locks by the same rule.
 
-# True (exit 0) when a session's process is currently alive on this machine,
+# True (exit 0) when a claude or a codex has the session open on this machine,
 # by live_lock_pid's rule. Arg: meta_dir (the session's .cs dir).
 session_is_live() {  # meta_dir
     [ -n "$(live_lock_pid "$1")" ]
 }
 
-# Whether this user cannot read the session lock in <meta_dir>, or cannot look
-# into <meta_dir> to see whether there is one. A link that leads to nothing,
-# or into a folder this user cannot look into, is such a lock. live_lock_pid
-# prints no pid for the session, though it may be live, so what deletes a
-# session's folder asks this too. Twin of lock_unreadable in
-# tui/src/session.rs.
-_session_lock_unreadable() {  # meta_dir
-    if [ -e "$1/session.lock" ] || [ -L "$1/session.lock" ]; then
-        [ ! -r "$1/session.lock" ]
-    else
-        [ -d "$1" ] && [ ! -x "$1" ]
-    fi
+# Print the first of the two lock files of <meta_dir> this user cannot read, or
+# cannot look for because its folder is closed; fail when both can be told. A
+# link that leads to nothing, or into a folder this user cannot look into, is
+# such a lock. live_lock_pid prints no pid for the session, though it may be
+# live, so what deletes a session's folder asks this too. Twin of
+# lock_unreadable in tui/src/session.rs.
+_unreadable_session_lock() {  # meta_dir
+    local seat file
+    for seat in claude codex; do
+        file=$(cs_seat_file "$1" "$seat")
+        if [ -e "$file" ] || [ -L "$file" ]; then
+            [ ! -r "$file" ] || continue
+        else
+            [ -d "${file%/*}" ] && [ ! -x "${file%/*}" ] || continue
+        fi
+        printf '%s\n' "$file"
+        return 0
+    done
+    return 1
 }
 
 # True when ps shows a claude started for session <name>: --name in either
 # spelling (cs_claude_name), or <uuid> after --session-id, --resume, -r or
 # --parent-session-id, with a space or =; or a codex started for it, by the
-# options _run_codex gives its name and folder with. The launch's duplicate guard;
-# reads CS_PS_BIN, and a ps that fails reads as neither running.
+# options _run_codex gives its name and folder with. The third argument names
+# the one asked about, or either. The launch's duplicate guard, which asks
+# about the seat it opens; reads CS_PS_BIN, and a ps that fails reads as
+# neither running.
 # [ps output] lets a caller that asks about many sessions run ps once.
 # Prints nothing.
 #
@@ -5330,10 +5371,10 @@ _session_lock_unreadable() {  # meta_dir
 # UUID and ps sees it, producing a false-positive self-match. The
 # builtin substring test runs entirely in-process and never exposes
 # the UUID as a subprocess argv.
-_cs_session_process_running() {  # session_name, uuid ("" when unbound), [ps output]
-    local session_name="$1" uuid="$2" ps_out claude_name flag codex_name line dir
-    if [ "$#" -ge 3 ]; then
-        ps_out="$3"
+_cs_session_process_running() {  # session_name, uuid ("" when unbound), claude|codex|either, [ps output]
+    local session_name="$1" uuid="$2" seat="$3" ps_out claude_name flag codex_name line dir
+    if [ "$#" -ge 4 ]; then
+        ps_out="$4"
     else
         ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null || true)
     fi
@@ -5351,7 +5392,7 @@ _cs_session_process_running() {  # session_name, uuid ("" when unbound), [ps out
     # conversation as an orphan. Each flag in both spellings, with a space
     # or with `=`.
     ps_out="$ps_out"$'\n'
-    if [ -n "$uuid" ]; then
+    if [ -n "$uuid" ] && [ "$seat" != codex ]; then
         for flag in "--session-id " "--session-id=" "--resume " "--resume=" " -r " "--parent-session-id " "--parent-session-id="; do
             if [[ "$ps_out" == *"$flag$uuid "* ]] \
                 || [[ "$ps_out" == *"$flag$uuid"$'\n'* ]]; then
@@ -5361,12 +5402,14 @@ _cs_session_process_running() {  # session_name, uuid ("" when unbound), [ps out
     fi
     # Both spellings of the name: a claude launched before cs mapped the
     # '@' still runs under it (cs_claude_name).
-    if [[ "$ps_out" == *"--name $claude_name "* ]] \
-        || [[ "$ps_out" == *"--name $claude_name"$'\n'* ]] \
-        || [[ "$ps_out" == *"--name $session_name "* ]] \
-        || [[ "$ps_out" == *"--name $session_name"$'\n'* ]]; then
+    if [ "$seat" != codex ] \
+        && { [[ "$ps_out" == *"--name $claude_name "* ]] \
+            || [[ "$ps_out" == *"--name $claude_name"$'\n'* ]] \
+            || [[ "$ps_out" == *"--name $session_name "* ]] \
+            || [[ "$ps_out" == *"--name $session_name"$'\n'* ]]; }; then
         return 0
     fi
+    [ "$seat" != claude ] || return 1
     # codex names the session's folder too, in the option after the name: another
     # sessions root can hold a session of that name, and two opens can spell one
     # root in two ways. A folder that cannot be read out of the line counts as
@@ -5382,20 +5425,28 @@ _cs_session_process_running() {  # session_name, uuid ("" when unbound), [ps out
     return 1
 }
 
-# True when session <name> runs: live_lock_pid names a pid, or
-# _cs_session_process_running with the uuid from its .cs/local/state.
+# True when session <name> runs, in claude or in codex: live_lock_pid names a
+# pid, or _cs_session_process_running with the uuid from its .cs/local/state.
 # Asks about ANOTHER session: inside <name>'s own launch or its own cs
 # commands the lock names the caller. Prints nothing.
 cs_session_running() {  # session_name, [ps output]
-    local meta="$SESSIONS_ROOT/$1/.cs" uuid
-    [ -z "$(live_lock_pid "$meta")" ] || return 0
-    uuid=$(_read_local_state "$meta/local/state" claude_session_id)
-    _is_uuid "$uuid" || uuid=""
-    if [ "$#" -ge 2 ]; then
-        _cs_session_process_running "$1" "$uuid" "$2"
-    else
-        _cs_session_process_running "$1" "$uuid"
-    fi
+    [ -z "$(live_lock_pid "$SESSIONS_ROOT/$1/.cs")" ] || return 0
+    _cs_session_process_running "$1" "$(_recorded_claude_uuid "$1")" either ${2+"$2"}
+}
+
+# The same about claude alone: what sends a session mail to work on, or opens
+# a claude for it, asks whether a claude is there.
+cs_claude_running() {  # session_name, [ps output]
+    [ -z "$(cs_seat_pid "$SESSIONS_ROOT/$1/.cs" claude)" ] || return 0
+    _cs_session_process_running "$1" "$(_recorded_claude_uuid "$1")" claude ${2+"$2"}
+}
+
+# The conversation .cs/local/state records for a session, empty when it
+# records none or a value that is no UUID.
+_recorded_claude_uuid() {  # session_name
+    local uuid
+    uuid=$(_read_local_state "$SESSIONS_ROOT/$1/.cs/local/state" claude_session_id)
+    ! _is_uuid "$uuid" || printf '%s\n' "$uuid"
 }
 
 # True when target_pid is this cs process or one of its live ancestors. A cs
@@ -5446,7 +5497,7 @@ _called_from_other_session() {  # name
 }
 
 # Refuses <verb> (remove, archive, rotate the narrative of) on session <name>
-# while its claude is running when cs runs inside a session that does not own
+# while its claude or its codex is running when cs runs inside a session that does not own
 # it, --force or not: the flag skips the live check only from a terminal
 # outside every session and for the caller's own sessions. A session owns itself and, from its base,
 # its own features (<base>@<task>); a feature owns neither its base nor a
@@ -5458,10 +5509,10 @@ _refuse_live_other_session() {  # name meta_dir verb
         *@*) ;;
         *) case "$1" in *@*) _feature_of_base "$1" "$CLAUDE_SESSION_NAME" && return 0 ;; esac ;;
     esac
-    local pid
-    pid="$(live_lock_pid "$2")"
-    [ -n "$pid" ] || return 0
-    error "session $CLAUDE_SESSION_NAME cannot $3 session $1 while it is live (pid $pid); --force does not override that from another session. Close $1 first."
+    local who
+    who="$(cs_live_seats "$2")"
+    [ -n "$who" ] || return 0
+    error "session $CLAUDE_SESSION_NAME cannot $3 session $1 while it is live ($who); --force does not override that from another session. Close $1 first."
 }
 
 # Refuses <verb> (remove, archive) on base session <name> while one of its
@@ -5478,14 +5529,14 @@ _refuse_base_with_live_feature() {  # name verb
     [ -n "${CLAUDE_SESSION_NAME:-}" ] || return 0
     [ "$CLAUDE_SESSION_NAME" != "$1" ] || return 0
     case "$1" in *@*) return 0 ;; esac
-    local feature entry pid
+    local feature entry who
     for feature in "$SESSIONS_ROOT"/*@*; do
         entry="${feature##*/}"
         [ "$SESSIONS_ROOT/$1@${entry#*@}" -ef "$feature" ] || continue
         [ -d "$feature/.cs" ] || continue
-        pid="$(live_lock_pid "$feature/.cs")"
-        [ -n "$pid" ] || continue
-        error "session $CLAUDE_SESSION_NAME cannot $2 session $1 while its feature ${feature##*/} is live (pid $pid); --force does not override that from another session. Close ${feature##*/} first."
+        who="$(cs_live_seats "$feature/.cs")"
+        [ -n "$who" ] || continue
+        error "session $CLAUDE_SESSION_NAME cannot $2 session $1 while its feature ${feature##*/} is live ($who); --force does not override that from another session. Close ${feature##*/} first."
     done
 }
 
@@ -5527,10 +5578,15 @@ session_display_live() {  # meta_dir, now_epoch
     session_is_live "$1" || session_heartbeat_alive "$1" "$2"
 }
 
-# Seconds since a session was last launched (its lock file's mtime).
+# Seconds since a session was last launched (its lock file's mtime): claude's
+# lock, or codex's when codex alone has it open.
 # Args: meta_dir, now_epoch. Prints 0 if the lock is absent/unreadable.
 session_uptime_secs() {  # meta_dir, now_epoch
-    local f="$1/session.lock" now="$2" started
+    local f now="$2" started
+    f=$(cs_seat_file "$1" claude)
+    if [ -z "$(cs_seat_pid "$1" claude)" ] && [ -n "$(cs_seat_pid "$1" codex)" ]; then
+        f=$(cs_seat_file "$1" codex)
+    fi
     [ -f "$f" ] || { echo 0; return 0; }
     started="$(_epoch_mtime "$f")"
     case "$started" in ''|*[!0-9]*) echo 0; return 0;; esac
@@ -6887,17 +6943,35 @@ _untracked_listing() {  # checkout_dir paths
     printf '%s\n' "$input" | _untracked_listing_render
 }
 
-# Print the PID of a live lock on a session that the invoker does not own:
-# empty when the lock is absent, names no running process by live_lock_pid's
-# rule, or is the invoking conversation's own (session_lock_owned_by_invoker).
-# The integrate and retire entries both refuse on a non-empty answer, and
-# -features reports it as the lock that would refuse them.
-_foreign_live_lock_pid() {  # session_name meta_dir
-    local pid
-    pid=$(live_lock_pid "$2")
-    [ -n "$pid" ] || return 0
-    session_lock_owned_by_invoker "$1" "$pid" && return 0
-    printf '%s\n' "$pid"
+# Say who has a session open (cs_live_seats) when the invoker does not own one
+# of its live locks: empty when each lock is absent, names no running process by
+# cs_seat_pid's rule, or is the invoking conversation's own
+# (session_lock_owned_by_invoker). A retire asks this of the feature whose
+# folder it removes, so the agent beside the invoker counts too. -features
+# reports it as the lock that would refuse the retire.
+_foreign_live_seats() {  # session_name meta_dir
+    local seat pid
+    for seat in claude codex; do
+        pid=$(cs_seat_pid "$2" "$seat")
+        [ -n "$pid" ] || continue
+        ! session_lock_owned_by_invoker "$1" "$pid" || continue
+        cs_live_seats "$2" PID
+        return 0
+    done
+}
+
+# The same for a base, which /finish works in and removes nothing of: whoever
+# holds one of its seats may land a feature there, and the agent in its other
+# seat is no stranger. The integrate and retire entries both refuse on a
+# non-empty answer.
+_foreign_live_base_seats() {  # base_name meta_dir
+    local seat pid
+    for seat in claude codex; do
+        pid=$(cs_seat_pid "$2" "$seat")
+        [ -n "$pid" ] || continue
+        ! session_lock_owned_by_invoker "$1" "$pid" || return 0
+    done
+    cs_live_seats "$2" PID
 }
 
 # Absolute form of a `git rev-parse` path answer (--git-dir, --git-common-dir).
@@ -7073,17 +7147,11 @@ _feature_readiness() {  # base_name task
 
     # Gate order: base lock, then worktree lock. A lock owned by this invoker
     # is exempt, exactly as the merge gate treats it.
-    local lock_session lock_meta
-    for lock_session in "$base_name" "$wt_name"; do
-        if [ "$lock_session" = "$base_name" ]; then
-            lock_meta="$base_dir/.cs"
-        else
-            lock_meta="$wt_dir/.cs"
-        fi
-        [ -n "$(_foreign_live_lock_pid "$lock_session" "$lock_meta")" ] || continue
-        if [ "$lock_session" = "$base_name" ]; then lock="base"; else lock="worktree"; fi
-        break
-    done
+    if [ -n "$(_foreign_live_base_seats "$base_name" "$base_dir/.cs")" ]; then
+        lock="base"
+    elif [ -n "$(_foreign_live_seats "$wt_name" "$wt_dir/.cs")" ]; then
+        lock="worktree"
+    fi
 
     # State is the first blocker retire_feature_worktree would hit, in its order.
     local state="ready"
@@ -7975,29 +8043,29 @@ retire_feature_worktree() (  # base_name task sha [--force] [--staged]
     # is no descendant of the base's claude once detached: the stage, written
     # only after the base-lock check below passed, stands in for that
     # ancestry. It must exist and record this very decision.
-    local pid stage="$base_dir/.cs/local/retire-staged/$task"
+    local who stage="$base_dir/.cs/local/retire-staged/$task"
     if [ -n "$staged" ]; then
         local force_word=0
         [ -z "$force" ] || force_word=1
         [ "$(cat "$stage" 2>/dev/null)" = "sha: $sha
 force: $force_word" ] || error "No stage at $stage records retiring $task at $sha with force=$force_word; run /finish $task to stage it"
     else
-        pid=$(_foreign_live_lock_pid "$base_name" "$base_dir/.cs")
-        if [ -n "$pid" ]; then
-            error "Base session '$base_name' is live elsewhere (PID $pid); run /finish $task from that conversation"
+        who=$(_foreign_live_base_seats "$base_name" "$base_dir/.cs")
+        if [ -n "$who" ]; then
+            error "Base session '$base_name' is live elsewhere ($who); run /finish $task from that conversation"
         fi
     fi
-    pid=$(_foreign_live_lock_pid "$wt_name" "$wt_dir/.cs")
-    if [ -n "$pid" ]; then
+    who=$(_foreign_live_seats "$wt_name" "$wt_dir/.cs")
+    if [ -n "$who" ]; then
         # A directory can't be removed from under a running Claude, so the
         # decision this retire already made (the commit, --force or not) is
         # staged in the base, and the base's Stop hook runs this entry again
         # once that conversation's lock is gone. Every refusal below runs
         # then as it would now.
         _write_retire_stage "$stage" "$sha" "$force" \
-            || error "The feature is landed, but its worktree is still here: the '$wt_name' conversation is live in it (PID $pid), and cs could not stage its removal at $stage. Close that session yourself (/exit there), then run /finish $task here again and it will be removed."
-        printf "staged %s %s: the '%s' conversation is live in its worktree (PID %s); the worktree and branch are removed from this session once that conversation closes\n" \
-            "$task" "$sha" "$wt_name" "$pid"
+            || error "The feature is landed, but its worktree is still here: the '$wt_name' conversation is live in it ($who), and cs could not stage its removal at $stage. Close that session yourself (/exit there), then run /finish $task here again and it will be removed."
+        printf "staged %s %s: the '%s' conversation is live in its worktree (%s); the worktree and branch are removed from this session once that conversation closes\n" \
+            "$task" "$sha" "$wt_name" "$who"
         return 0
     fi
 
@@ -8011,10 +8079,11 @@ force: $force_word" ] || error "No stage at $stage records retiring $task at $sh
     local inside
     inside=$(_live_session_inside "$wt_name")
     case "$inside" in
-        'unread '*) error "The feature is landed, but cs cannot read $SESSIONS_ROOT/${inside#* }/.cs/session.lock, so it cannot tell whether session ${inside#* } is live, and its folder lies inside the worktree, which would go with it. Make that file readable, or delete it if ${inside#* } is closed, then run /finish $task here again." ;;
+        'unread '*) error "The feature is landed, but cs cannot read $(_unreadable_session_lock "$SESSIONS_ROOT/${inside#* }/.cs"), so it cannot tell whether session ${inside#* } is live, and its folder lies inside the worktree, which would go with it. Make that file readable, or delete it if ${inside#* } is closed, then run /finish $task here again." ;;
     esac
+    [ -z "$inside" ] || who=$(cs_live_seats "$SESSIONS_ROOT/${inside#* }/.cs" PID)
     [ -z "$inside" ] \
-        || error "The feature is landed, but session ${inside#* } is live (PID ${inside%% *}) and its folder lies inside the worktree, which would go with it. Close ${inside#* }, then run /finish $task here again."
+        || error "The feature is landed, but session ${inside#* } is live (${who:-PID ${inside%% *}}) and its folder lies inside the worktree, which would go with it. Close ${inside#* }, then run /finish $task here again."
 
     if _project_tree_is_dirty "$wt_dir"; then
         error "Worktree has uncommitted changes; commit them in $wt_dir first (cs never commits for you)"
@@ -8144,13 +8213,13 @@ $(_retire_shown rule "$missing")"
     # more under it, since a conversation can have reopened meanwhile.
     _cs_lock "$wt_dir/.cs/session.mutex.lock" \
         || error "Could not take the openers' mutex of $wt_dir (another cs is opening or closing it); nothing was removed. Run /finish $task again."
-    pid=$(live_lock_pid "$wt_dir/.cs")
-    if [ -n "$pid" ]; then
+    who=$(cs_live_seats "$wt_dir/.cs" PID)
+    if [ -n "$who" ]; then
         _cs_unlock "$wt_dir/.cs/session.mutex.lock"
         _write_retire_stage "$stage" "$sha" "$force" \
-            || error "The '$wt_name' conversation reopened its worktree (PID $pid) before the removal, and cs could not stage it again at $stage; nothing was removed. Run /finish $task here again once it closes."
-        printf "staged %s %s: the '%s' conversation reopened its worktree (PID %s) before the removal; the worktree and branch are removed from this session once that conversation closes\n" \
-            "$task" "$sha" "$wt_name" "$pid"
+            || error "The '$wt_name' conversation reopened its worktree ($who) before the removal, and cs could not stage it again at $stage; nothing was removed. Run /finish $task here again once it closes."
+        printf "staged %s %s: the '%s' conversation reopened its worktree (%s) before the removal; the worktree and branch are removed from this session once that conversation closes\n" \
+            "$task" "$sha" "$wt_name" "$who"
         return 0
     fi
     # What an unattended run left for a person outlives the worktree and the
@@ -8614,9 +8683,9 @@ integrate_feature_worktree() {  # base_name task sha [--from-remote [--ci-green]
     # Only the base lock matters: the feature worktree is never touched, so
     # its conversation may stay open. A live base that is not this
     # conversation is a refusal, never a wait.
-    local pid
-    pid=$(_foreign_live_lock_pid "$base_name" "$base_dir/.cs")
-    [ -z "$pid" ] || error "Base session '$base_name' is live elsewhere (PID $pid); run /finish $task from that conversation"
+    local who
+    who=$(_foreign_live_base_seats "$base_name" "$base_dir/.cs")
+    [ -z "$who" ] || error "Base session '$base_name' is live elsewhere ($who); run /finish $task from that conversation"
 
     local commit
     commit=$(git -C "$base_dir" rev-parse -q --verify "$sha^{commit}" 2>/dev/null) \
@@ -12551,9 +12620,10 @@ _harden_session_meta() {  # session_dir
 # copies it like any other file).
 # It runs in the session directory on the user's terminal (a password prompt
 # needs the TTY), and any non-zero exit aborts the open. CS_LIVE_LOCK_PID
-# carries the pid live_lock_pid reads from the session lock, empty when no
-# running process holds it, so the hook needs no lock rule of its own. The
-# open has not taken the lock yet, so the pid is the previous holder's.
+# carries the pid live_lock_pid reads from the session's locks, empty when no
+# running process holds one, so the hook needs no lock rule of its own. The
+# open has not taken its lock yet, so the pid is the previous holder's. An open
+# beside a live other agent runs none (_open_beside in lib/75-launch.sh).
 # A hook that asks for a vault password draws the rows cs hands it in
 # CS_VAULT_PROMPT_*. Exit 130 is Ctrl-C at the hook's prompt: the person
 # cancelled, so cs ends the same way and says nothing.
@@ -14045,8 +14115,9 @@ _write_migration_stamp() {  # session_dir, actor_raw, actor_slug
     cs_write_atomic "$dir/.cs/local/migrated" printf '%s\t%s\t%s\n%s\n' "$VERSION" "$2" "$encrypted" "$listed"
 }
 
-# Migrate existing session to latest format
-migrate_session() {
+# Migrate existing session to latest format. An open in Codex, the second
+# argument set, binds no Claude conversation (Phase 8).
+migrate_session() {  # session_dir, [codex]
     local session_dir="$1"
 
     # Per-actor local state must never be committed or linked elsewhere;
@@ -14237,8 +14308,9 @@ migrate_session() {
     # transcript exists") is the fast path; cold paths run discovery. A linked
     # worktree's conversation whose transcript `claude --worktree` moved into
     # the parent repo's project dir still exists and still resumes, so it is
-    # bound too (_relocated_worktree_transcript).
-    {
+    # bound too (_relocated_worktree_transcript). An open in Codex starts no
+    # claude, so what it finds waits for the next open in Claude Code.
+    if [ -z "${2:-}" ]; then
         local _existing _proj _bind_uuid=""
         _existing=$(_read_local_state "$_state" claude_session_id)
         _proj=$(_claude_project_dir "$session_dir")
@@ -14266,7 +14338,7 @@ migrate_session() {
                 notice .cs/local/state "repaired orphan claude_session_id (was $_existing)"
             fi
         fi
-    }
+    fi
 
     if [ "$repair" = all ]; then
         _ensure_claude_local_sections "$session_dir"
@@ -14962,9 +15034,10 @@ _spawn_refuse_unclaimed_job() {  # name, group/id
 # session has taken yet.
 # The window to open is named <window>, the session name unless given, and
 # <asker> names the cs command that wants it (cs -spawn unless given).
-# <members>, names one per line, is given by cs <group> --panes alone: the
-# group's roster, whose members may run in its checkout, as a subfolder
-# member does, since the panes loop names each one already open. The
+# <members>, names one per line, are the sessions that may run in the
+# checkout. cs <group> --panes gives the group's roster, as a subfolder
+# member does run there, and the panes loop names each one already open; cs
+# <name> --remote gives <name> itself, when only its codex is open. The
 # session that refuses is then the first other one running there
 # (_spawn_nonmember_writer), and with none there is no writer.
 _spawn_precheck() {  # name, [window], [asker], [job], [members]
@@ -23194,7 +23267,7 @@ _group_opens_panes() {  # name, flag (on, off or empty)
 # selected. cs never sends keys to a pane.
 _group_open_window() {  # group
     local group="$1" pid members m folder wid reason
-    pid=$(live_lock_pid "$SESSIONS_ROOT/$group/.cs")
+    pid=$(cs_seat_pid "$SESSIONS_ROOT/$group/.cs" claude)
     [ -z "$pid" ] \
         || error "Session $group is live (PID $pid); cs $group --panes opens only a group that is not live. Close it first."
     members=$(_group_members "$SESSIONS_ROOT/$group") \
@@ -23204,7 +23277,7 @@ _group_open_window() {  # group
     wid="$_CS_TMUX_WID"
     # The roster is read on fd 3, so nothing the loop runs can read it away.
     while IFS= read -r m <&3; do
-        if cs_session_running "$m"; then
+        if cs_claude_running "$m"; then
             warn "$m is already open; no pane for it"
             continue
         fi
@@ -23239,7 +23312,7 @@ _group_open_pane() {  # member
         [ "$line" != "$m" ] || found=1
     done <<< "$members"
     [ -n "$found" ] || error "cs -group open: $m is not a member of $_GROUP_NAME"
-    ! cs_session_running "$m" || error "$m is already open; no pane for it"
+    ! cs_claude_running "$m" || error "$m is already open; no pane for it"
     command -v "${CS_TMUX_BIN:-tmux}" > /dev/null 2>&1 || error "cs -group open needs tmux"
     while IFS=' ' read -r id name; do
         if [ "$name" = "$_GROUP_NAME" ]; then
@@ -24600,6 +24673,10 @@ _job_send() {  # id
     if [ "$_JOB_FENCED" = yes ]; then
         _claim_check_incomplete "$_JOB_MEMBER"
     fi
+    # Codex takes no mail and has no fence, and a claude spawned beside it would
+    # be refused, so a member open in Codex alone gets no job.
+    cs_claude_running "$_JOB_MEMBER" || ! cs_session_running "$_JOB_MEMBER" \
+        || error "cs -group job-send: $_JOB_MEMBER is open in Codex alone, which takes no job. Open it in Claude Code beside it (cs $_JOB_MEMBER), or close Codex there; job $id is not sent"
     _job_send_take_back_seed "$jobdir" "$_JOB_MEMBER"
     writer=$(cs_checkout_writer "$folder" "$_GROUP_NAME") || wrc=$?
     local generation="" dir route=spawn
@@ -24623,7 +24700,7 @@ _job_send() {  # id
                 # The job's own claim stands in front of the session check in
                 # cs_checkout_writer: a member that runs behind it gets mail.
                 held=1
-                cs_session_running "$_JOB_MEMBER" || spawn=1
+                cs_claude_running "$_JOB_MEMBER" || spawn=1
                 ;;
             0:*) ;;
             *) error "cs -group job-send: cs could not tell who writes in $folder$(_claim_fenced_detail "$writer"); job $id is not sent" ;;
@@ -27413,7 +27490,7 @@ _queue_clear() {  # qdir
 # hook's armed branch replaces queue.current without reading it, so re-arming
 # mid-drain would hand out the first task again, log nothing done for the one
 # in progress, and lose a cs-task-failed line from that turn. A draining state
-# with no live lock holder is left by a crash or a close, with no turn in
+# with no live claude in the session is left by a crash or a close, with no turn in
 # progress to run twice, so it re-arms like any other state. The read and the
 # writes are not one step: a drain that ends in between costs one more start,
 # never a task.
@@ -27425,7 +27502,7 @@ _queue_start() {  # qdir, [mode]
     esac
     state=$(cat "$qdir/queue.state" 2>/dev/null | tr -d '[:space:]' || true)
     if [ "$state" = draining ]; then
-        pid=$(live_lock_pid "$CLAUDE_SESSION_META_DIR")
+        pid=$(cs_seat_pid "$CLAUDE_SESSION_META_DIR" claude)
         [ -z "$pid" ] || error "the queue is draining in the running session (pid $pid); the next Stop hands out the next task by itself. To stop the run, cs -queue clear removes the queued tasks with it."
     fi
     cs_mkdir_inside "$qdir"
@@ -28609,7 +28686,7 @@ _session_is_archived() {  # session_dir
 }
 
 run_archive() {
-    local force="" arg name live_pid
+    local force="" arg name who
     local names
     names=()
     for arg in "$@"; do
@@ -28639,8 +28716,8 @@ run_archive() {
             continue
         fi
         if [ -z "$force" ]; then
-            live_pid=$(live_lock_pid "$ARCHIVE_DIR/.cs")
-            [ -z "$live_pid" ] || error "Session '$name' is live (pid $live_pid); use --force to archive anyway"
+            who=$(cs_live_seats "$ARCHIVE_DIR/.cs")
+            [ -z "$who" ] || error "Session '$name' is live ($who); use --force to archive anyway"
         fi
         printf 'archived: %s by %s\n' "$(date +%Y-%m-%d)" "$(cs_actor_slug)" > "$ARCHIVE_MARKER"
         info "Archived: $name (opening it restores it; or run 'cs -unarchive $name')"
@@ -30658,13 +30735,15 @@ _encrypt_container_path() {  # session_name
 
 # Every precondition, checked before anything is written.
 _encrypt_refuse() {  # session_name
-    local name="$1" dir meta sub container
+    local name="$1" dir meta sub container codex
     dir="$SESSIONS_ROOT/$name"
     [ -e "$dir" ] || [ -L "$dir" ] || error "No such session: $name"
     [ -L "$dir" ] && error "$name: an adopted session cannot be encrypted; its .cs/ lives in the project checkout."
     cs_interactive || error "cs -encrypt asks for the vault password; run it from a terminal."
     meta="$dir/.cs"
-    session_is_live "$meta" && error "$name: the session is live; close it, then encrypt."
+    # A codex is named: a person looks for a claude first.
+    codex=$(cs_seat_pid "$meta" codex)
+    session_is_live "$meta" && error "$name: the session is live${codex:+ ($(cs_live_seats "$meta"))}; close it, then encrypt."
     ! _group_members "$dir" > /dev/null \
         || error "$name: the session is a group (it has members); cs -encrypt does not take a group, as its members' folders lie outside any vault."
     for sub in $CS_VAULT_LINKS; do
@@ -31300,7 +31379,7 @@ _move_plain_conversations_under_mutex() {  # session_name, session_dir, plain_di
 
 run_encrypt() {
     [ $# -eq 1 ] || error "Usage: cs -encrypt <name>"
-    local name="$1" meta container mnt sub taken=0 password="" again="" out transcripts moved move_rc=0 stayed=""
+    local name="$1" meta container mnt sub seat taken=0 password="" again="" out transcripts moved move_rc=0 stayed=""
     [ "$(uname -s)" = "Darwin" ] || error "cs -encrypt needs macOS (diskutil); Linux is not supported yet."
     case "$name" in
         *@*) error "$name: encrypt the base session, not a feature worktree." ;;
@@ -31309,26 +31388,30 @@ run_encrypt() {
     name=$(_on_disk_session_name "$name")
     _encrypt_refuse "$name"
     meta="$SESSIONS_ROOT/$name/.cs"
-    # Hold the session lock while the password prompts run, so an open in
-    # another terminal meets the collision check instead of racing the moves.
-    # It is taken as an open takes it, under the openers' mutex: when an open
-    # took it after the live check above, cs -encrypt refuses and leaves it.
-    _take_session_lock "$meta" || taken=$?
-    case "$taken" in
-        0) ;;
-        1) error "$name: the session is live; close it, then encrypt." ;;
-        2) error "$name: another cs is opening this session ($meta/session.mutex.lock is held); try again in a moment." ;;
-        *) error "_take_session_lock returned $taken for $meta" ;;
-    esac
+    # .cs/local is gitignored and born on the first open, so a session cloned
+    # here and never opened has none; codex's lock, the pre-open hook and the
+    # vault record live in it. Made before anything moves, so a failure changes
+    # nothing.
+    mkdir -p "$meta/local"
     # shellcheck disable=SC2064  # the path is fixed now, on purpose
     # printf %q quotes the path for the trap's own parse, so a space, a quote,
     # $( or a newline in it stays data (checked under bash 3.2, #895). The
     # launch keeps its path in a global instead; both are safe. Do not re-fix.
     trap "release_session_lock $(printf '%q' "$meta")" EXIT
-    # .cs/local is gitignored and born on the first open, so a session cloned
-    # here and never opened has none; the pre-open hook and the vault record
-    # live in it. Made before anything moves, so a failure changes nothing.
-    mkdir -p "$meta/local"
+    # Hold both seats while the password prompts run, so an open in another
+    # terminal, in either agent, meets the collision check instead of racing
+    # the moves. They are taken as an open takes one, under the openers' mutex:
+    # when an open took one after the live check above, cs -encrypt refuses and
+    # leaves it.
+    for seat in claude codex; do
+        _take_session_lock "$meta" "$seat" || taken=$?
+        case "$taken" in
+            0) ;;
+            1) error "$name: the session is live; close it, then encrypt." ;;
+            2) error "$name: another cs is opening this session ($meta/session.mutex.lock is held); try again in a moment." ;;
+            *) error "_take_session_lock returned $taken for $meta" ;;
+        esac
+    done
     mnt="$meta/vault-mnt"
     container=$(_encrypt_container_path "$name")
 
@@ -32025,12 +32108,13 @@ remove_session() {
     [ -z "$age_state_left" ] && [ -z "$consent_left" ] || return 1
 }
 
-# Refuses cs -rm of session <name>, --force or not, while cs cannot read its
-# lock: --force takes a session cs says is live, not one cs knows nothing of.
+# Refuses cs -rm of session <name>, --force or not, while cs cannot read one
+# of its locks: --force takes a session cs says is live, not one cs knows nothing of.
 # Called directly. Twin of unreadable_lock_refusal in tui/src/session.rs.
 _refuse_unreadable_lock() {  # name
-    ! _session_lock_unreadable "$SESSIONS_ROOT/$1/.cs" \
-        || error "cs -rm: cs cannot read $SESSIONS_ROOT/$1/.cs/session.lock, so it cannot tell whether session $1 is live; nothing was removed. Make that file readable, or delete it if $1 is closed, then remove $1"
+    local unread
+    ! unread=$(_unreadable_session_lock "$SESSIONS_ROOT/$1/.cs") \
+        || error "cs -rm: cs cannot read $unread, so it cannot tell whether session $1 is live; nothing was removed. Make that file readable, or delete it if $1 is closed, then remove $1"
 }
 
 # The first session whose folder lies inside session <name>'s
@@ -32044,7 +32128,7 @@ _live_session_inside() {  # name
         _cs_entry_inside "$entry" "$SESSIONS_ROOT/$1" || continue
         pid=$(live_lock_pid "$entry/.cs")
         [ -n "$pid" ] || pid=$(_remote_server_pid "$entry/.cs" "${entry##*/}") || pid=""
-        [ -n "$pid" ] || ! _session_lock_unreadable "$entry/.cs" || pid=unread
+        [ -n "$pid" ] || ! _unreadable_session_lock "$entry/.cs" > /dev/null || pid=unread
         [ -z "$pid" ] || { printf '%s %s\n' "$pid" "${entry##*/}"; return 0; }
     done
 }
@@ -32053,13 +32137,15 @@ _live_session_inside() {  # name
 # that is live, or whose lock cs cannot read. Called directly. Twin of
 # live_inside_refusal in tui/src/session.rs.
 _refuse_live_session_inside() {  # name
-    local inside
+    local inside who
     inside=$(_live_session_inside "$1")
     case "$inside" in
         '') return 0 ;;
-        'unread '*) error "cs -rm: cs cannot read $SESSIONS_ROOT/${inside#* }/.cs/session.lock, so it cannot tell whether session ${inside#* } is live, and its folder lies inside $1; make that file readable, or delete it if ${inside#* } is closed, then remove $1" ;;
+        'unread '*) error "cs -rm: cs cannot read $(_unreadable_session_lock "$SESSIONS_ROOT/${inside#* }/.cs"), so it cannot tell whether session ${inside#* } is live, and its folder lies inside $1; make that file readable, or delete it if ${inside#* } is closed, then remove $1" ;;
     esac
-    error "cs -rm: session ${inside#* } is live (pid ${inside%% *}) and its folder lies inside $1; close ${inside#* }, then remove $1"
+    # A remote-control server without a lock has a pid and no seat.
+    who=$(cs_live_seats "$SESSIONS_ROOT/${inside#* }/.cs")
+    error "cs -rm: session ${inside#* } is live (${who:-pid ${inside%% *}}) and its folder lies inside $1; close ${inside#* }, then remove $1"
 }
 
 # Refuses cs -rm of session <name>, --force or not, while a live claim names
@@ -32314,9 +32400,9 @@ _remove_one_session() {
     fi
 
     if [ -z "$force" ]; then
-        local live_pid
-        live_pid=$(live_lock_pid "$session_dir/.cs")
-        [ -z "$live_pid" ] || error "Session '$session_name' is live (pid $live_pid); use --force to remove anyway"
+        local who
+        who=$(cs_live_seats "$session_dir/.cs")
+        [ -z "$who" ] || error "Session '$session_name' is live ($who); use --force to remove anyway"
     fi
 
     # An encrypted session mounts its vault inside the session directory by
@@ -33542,6 +33628,15 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
         || error "$held, and cs cannot record in $cdir/shared that $name shares it; not opened"
 }
 
+# True when the other agent has the session open as this open begins. The
+# session was prepared for that one, and a conversation is at work in it: such
+# an open runs no pre-open command, moves no conversation and migrates nothing.
+_open_beside() {  # meta_dir, set for a --codex open
+    local other=codex
+    [ -z "$2" ] || other=claude
+    [ -n "$(cs_seat_pid "$1" "$other")" ]
+}
+
 launch_claude_code() {
     local session_name="$1"
     local session_dir="$2"
@@ -33628,7 +33723,9 @@ launch_claude_code() {
     # dropped non-UUID leaves the slot empty with the transcript still on disk.
     # Look once at the folder's transcripts before calling the session unbound,
     # so a real conversation is offered rather than abandoned.
-    if [ -z "$claude_session_id" ] && [ "$is_new" = "false" ]; then
+    # A --codex open binds none: it starts no claude, and the claude beside it
+    # records its own.
+    if [ -z "$claude_session_id" ] && [ "$is_new" = "false" ] && [ -z "$codex" ]; then
         local _found
         _found=$(_discover_session_uuid_in "$(_claude_project_dir "$session_dir")")
         if _is_uuid "$_found"; then
@@ -33653,7 +33750,8 @@ launch_claude_code() {
     [ -n "$claude_session_color" ] && color_arg="/color $claude_session_color"
 
     # Live-duplicate guard: refuse to spawn a second claude process for the
-    # same session UUID. Mostly catches "I opened this in two tabs" accidents.
+    # same session UUID, or a second codex for the session. Mostly catches
+    # "I opened this in two tabs" accidents.
     # --force overrides. Tests stub `ps` via CS_PS_BIN to inject canned output;
     # production runs the real `ps`. Best-effort — ps failures fall through.
     #
@@ -33662,8 +33760,10 @@ launch_claude_code() {
     # be holding it. Spares the ps fork on fresh-spawn. An unbound session
     # has no UUID to match, so only the --name half runs for it.
     if [ "$force" != "true" ] && [ "$is_new" != "true" ]; then
-        if _cs_session_process_running "$session_name" "$claude_session_id"; then
-            error "Session $session_name is live elsewhere${claude_session_id:+ (UUID $claude_session_id)}. Use --force to override."
+        local _seat=claude _seat_uuid="$claude_session_id"
+        [ -z "$codex" ] || { _seat=codex; _seat_uuid=""; }
+        if _cs_session_process_running "$session_name" "$_seat_uuid" "$_seat"; then
+            error "Session $session_name is live elsewhere${_seat_uuid:+ (UUID $_seat_uuid)}. Use --force to override."
         fi
     fi
 
@@ -33774,11 +33874,15 @@ launch_claude_code() {
     # someone put there, so it is not removed: the open stops and names it.
     # CS_LEAD_CLAIM tells the hooks this launch clears the file and takes the
     # claim; under a launch without it they know the lead by the pid alone.
-    local claim_file="$session_dir/.cs/local/lead-pid"
-    if [ -d "$claim_file" ] && [ ! -L "$claim_file" ]; then
-        error "$claim_file is a directory, where cs keeps the lead's claim on its launch; remove it and open the session again"
+    # A --codex launch has no lead and takes no claim (_run_codex), and the one
+    # in the file can be that of the claude beside it, so it is left alone.
+    if [ -z "$codex" ]; then
+        local claim_file="$session_dir/.cs/local/lead-pid"
+        if [ -d "$claim_file" ] && [ ! -L "$claim_file" ]; then
+            error "$claim_file is a directory, where cs keeps the lead's claim on its launch; remove it and open the session again"
+        fi
+        rm -f "$claim_file"
     fi
-    rm -f "$claim_file"
     export CS_LEAD_CLAIM=1
 
     # Where this cs is, for the mods: `$.process.run` takes no shell and the
@@ -34643,6 +34747,25 @@ EOF
     fi
 }
 
+# Refuses to start the claude of an unattended run or of a fenced job in
+# session <name> while a codex has it open, since codex has neither the rails
+# nor the fence. A --codex open takes its seat first and then looks for the run
+# and the fence (_codex_refuse), and this looks for the seat once both are on
+# record, so of two opens at the same moment one sees the other. Called
+# directly, so the error ends cs.
+_refuse_rails_beside_codex() {  # name
+    local pid what
+    if _unattended_rails_on "$1"; then
+        what="an unattended run's"
+    elif [ -n "${_CS_FENCED_REF:-}" ]; then
+        what="a fenced job's"
+    else
+        return 0
+    fi
+    pid=$(cs_seat_pid "$SESSIONS_ROOT/$1/.cs" codex)
+    [ -z "$pid" ] || error "Codex has $1 open (PID $pid) and would work beside $what claude without its limits. Close Codex there, then open $1 again."
+}
+
 # claude's arguments for one start, in _CS_CLAUDE_ARGS: the rails of the
 # session's unattended run while it is going (_unattended_add_rails), then a
 # group's member folders (_group_attach_args), then the fence of the
@@ -34667,6 +34790,7 @@ _claude_launch_args() {  # session_name, launch_prompt, site arguments...
     local name="$1" prompt="$2"
     shift 2
     _CS_CLAUDE_ARGS=()
+    _refuse_rails_beside_codex "$name"
     _unattended_add_rails "$name"
     _group_attach_args "$name"
     _fence_launch_args "$name" "${_CS_FENCED_REF:-}" || error "cannot prepare fenced settings for $name"
@@ -35139,11 +35263,13 @@ _remote_refuse_live() {  # session_name, meta_dir, lock_pid, [remote]
 # here (_CS_REMOTE_BIN, an absolute path): the window serves this session
 # with that claude, whatever the tmux server's own settings and PATH say.
 _remote_open_window() {  # session_name, permission_mode
-    local name="$1" mode="$2" meta="$SESSIONS_ROOT/$1/.cs"
-    if session_is_live "$meta"; then
-        _remote_refuse_live "$name" "$meta" "$(read_lock_pid "$meta" claude)" remote
-    fi
-    _spawn_precheck "$name" "remote:$name" "cs --remote"
+    local name="$1" mode="$2" meta="$SESSIONS_ROOT/$1/.cs" pid beside=""
+    pid=$(cs_seat_pid "$meta" claude)
+    [ -z "$pid" ] || _remote_refuse_live "$name" "$meta" "$pid" remote
+    # The server works beside a codex, so the session itself is no writer that
+    # refuses it unless a claude runs there too.
+    cs_claude_running "$name" || beside="$name"
+    _spawn_precheck "$name" "remote:$name" "cs --remote" "" "$beside"
     _cs_tmux_window "remote:$name" \
         "sh -c $(_sq '"$@" || { s=$?; printf "\nclaude remote-control exited with status %s. Press Enter to close this window.\n" "$s"; read -r _; exit "$s"; }') cs-remote env CS_REMOTE_WINDOW=1 $(_sq "CS_SESSIONS_ROOT=$SESSIONS_ROOT") $(_sq "CLAUDE_CODE_BIN=$_CS_REMOTE_BIN") $(_sq "$(_cs_self)") $(_sq "$name") --remote --permission-mode $(_sq "$mode")"
     info "remote:$name runs in tmux session cs (window $_CS_TMUX_WID). Attach: $(_spawn_attach_hint)"
@@ -37404,7 +37530,8 @@ main() {
     if [ -L "$session_dir" ]; then
         session_dir="$(_resolve_symlink_dir "$session_dir")"
     fi
-    local is_new="false"
+    local is_new="false" beside=""
+    ! _open_beside "$session_dir/.cs" "$codex_flag" || beside=1
 
     if [ -n "$wt_base" ]; then
         # Worktree session: create from the base, or open the existing one.
@@ -37473,14 +37600,17 @@ main() {
             # Mail and queue migration DO run: a worktree can hold a legacy
             # inbox.jsonl or queue file from the shipped versions, and both
             # conversions touch only .cs/local — never project files.
-            migrate_mailbox "$session_dir"
-            _queue_convert_legacy "$session_dir/.cs/local"
-            # Phase 18 alone: create_worktree_session writes this file once,
-            # so an earlier secrets wording would stay for the feature's life.
-            # The file is cs's own only when it carries the protocol sentinel,
-            # the test create_worktree_session writes it under.
-            if grep -q 'cs:session-protocol' "$session_dir/CLAUDE.local.md" 2>/dev/null; then
-                _secrets_section_migrate "$session_dir/CLAUDE.local.md"
+            # None of it runs under a conversation the other agent has open.
+            if [ -z "$beside" ]; then
+                migrate_mailbox "$session_dir"
+                _queue_convert_legacy "$session_dir/.cs/local"
+                # Phase 18 alone: create_worktree_session writes this file once,
+                # so an earlier secrets wording would stay for the feature's life.
+                # The file is cs's own only when it carries the protocol sentinel,
+                # the test create_worktree_session writes it under.
+                if grep -q 'cs:session-protocol' "$session_dir/CLAUDE.local.md" 2>/dev/null; then
+                    _secrets_section_migrate "$session_dir/CLAUDE.local.md"
+                fi
             fi
         fi
     elif [ ! -d "$session_dir" ]; then
@@ -37521,11 +37651,18 @@ main() {
         # command, the migration and the lock all come after. The spawn
         # token is read here, not taken: launch_claude_code takes it.
         _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended" first "${CS_SPAWN_TOKEN:-}"
-        _run_pre_open "$session_name" "$session_dir"
-        _refuse_unmounted_meta "$session_name" "$session_dir"
-        # Before migrate binds the conversation, so it binds one in the vault.
-        _move_plain_conversations_at_open "$session_name" "$session_dir"
-        migrate_session "$session_dir"
+        if [ -n "$beside" ]; then
+            # The refusals the steps below make before they write. No vault is
+            # involved: an encrypted session does not open in Codex.
+            cs_assert_local_untracked "$session_dir"
+            _refuse_unmounted_meta "$session_name" "$session_dir"
+        else
+            _run_pre_open "$session_name" "$session_dir"
+            _refuse_unmounted_meta "$session_name" "$session_dir"
+            # Before migrate binds the conversation, so it binds one in the vault.
+            _move_plain_conversations_at_open "$session_name" "$session_dir"
+            migrate_session "$session_dir" "$codex_flag"
+        fi
     fi
 
     if [ -n "$merge_feature" ]; then

@@ -600,12 +600,13 @@ remove_session() {
     [ -z "$age_state_left" ] && [ -z "$consent_left" ] || return 1
 }
 
-# Refuses cs -rm of session <name>, --force or not, while cs cannot read its
-# lock: --force takes a session cs says is live, not one cs knows nothing of.
+# Refuses cs -rm of session <name>, --force or not, while cs cannot read one
+# of its locks: --force takes a session cs says is live, not one cs knows nothing of.
 # Called directly. Twin of unreadable_lock_refusal in tui/src/session.rs.
 _refuse_unreadable_lock() {  # name
-    ! _session_lock_unreadable "$SESSIONS_ROOT/$1/.cs" \
-        || error "cs -rm: cs cannot read $SESSIONS_ROOT/$1/.cs/session.lock, so it cannot tell whether session $1 is live; nothing was removed. Make that file readable, or delete it if $1 is closed, then remove $1"
+    local unread
+    ! unread=$(_unreadable_session_lock "$SESSIONS_ROOT/$1/.cs") \
+        || error "cs -rm: cs cannot read $unread, so it cannot tell whether session $1 is live; nothing was removed. Make that file readable, or delete it if $1 is closed, then remove $1"
 }
 
 # The first session whose folder lies inside session <name>'s
@@ -619,7 +620,7 @@ _live_session_inside() {  # name
         _cs_entry_inside "$entry" "$SESSIONS_ROOT/$1" || continue
         pid=$(live_lock_pid "$entry/.cs")
         [ -n "$pid" ] || pid=$(_remote_server_pid "$entry/.cs" "${entry##*/}") || pid=""
-        [ -n "$pid" ] || ! _session_lock_unreadable "$entry/.cs" || pid=unread
+        [ -n "$pid" ] || ! _unreadable_session_lock "$entry/.cs" > /dev/null || pid=unread
         [ -z "$pid" ] || { printf '%s %s\n' "$pid" "${entry##*/}"; return 0; }
     done
 }
@@ -628,13 +629,15 @@ _live_session_inside() {  # name
 # that is live, or whose lock cs cannot read. Called directly. Twin of
 # live_inside_refusal in tui/src/session.rs.
 _refuse_live_session_inside() {  # name
-    local inside
+    local inside who
     inside=$(_live_session_inside "$1")
     case "$inside" in
         '') return 0 ;;
-        'unread '*) error "cs -rm: cs cannot read $SESSIONS_ROOT/${inside#* }/.cs/session.lock, so it cannot tell whether session ${inside#* } is live, and its folder lies inside $1; make that file readable, or delete it if ${inside#* } is closed, then remove $1" ;;
+        'unread '*) error "cs -rm: cs cannot read $(_unreadable_session_lock "$SESSIONS_ROOT/${inside#* }/.cs"), so it cannot tell whether session ${inside#* } is live, and its folder lies inside $1; make that file readable, or delete it if ${inside#* } is closed, then remove $1" ;;
     esac
-    error "cs -rm: session ${inside#* } is live (pid ${inside%% *}) and its folder lies inside $1; close ${inside#* }, then remove $1"
+    # A remote-control server without a lock has a pid and no seat.
+    who=$(cs_live_seats "$SESSIONS_ROOT/${inside#* }/.cs")
+    error "cs -rm: session ${inside#* } is live (${who:-pid ${inside%% *}}) and its folder lies inside $1; close ${inside#* }, then remove $1"
 }
 
 # Refuses cs -rm of session <name>, --force or not, while a live claim names
@@ -889,9 +892,9 @@ _remove_one_session() {
     fi
 
     if [ -z "$force" ]; then
-        local live_pid
-        live_pid=$(live_lock_pid "$session_dir/.cs")
-        [ -z "$live_pid" ] || error "Session '$session_name' is live (pid $live_pid); use --force to remove anyway"
+        local who
+        who=$(cs_live_seats "$session_dir/.cs")
+        [ -z "$who" ] || error "Session '$session_name' is live ($who); use --force to remove anyway"
     fi
 
     # An encrypted session mounts its vault inside the session directory by

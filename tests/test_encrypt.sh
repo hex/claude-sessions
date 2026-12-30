@@ -378,16 +378,20 @@ EOF
     esac
 }
 
-# An open while cs -encrypt asks for passwords would race its moves; the
-# session lock holds it off, and is gone once cs -encrypt ends.
+# An open while cs -encrypt asks for passwords would race its moves; both
+# seats' locks hold it off, whichever agent opens, and are gone once cs
+# -encrypt ends.
 test_encrypt_holds_the_session_lock_while_it_works() {
     _stubs
-    _populated_session enc
-    local lock="$CS_SESSIONS_ROOT/enc/.cs/session.lock" rc=0
-    FAKE_LOCK_WATCH="$lock" _encrypt enc >/dev/null 2>&1 || rc=$?
-    assert_eq "0" "$rc" "encrypt succeeds" || return 1
-    assert_eq "live" "$(cat "$lock.seen" 2>/dev/null)" "a live lock while diskutil runs" || return 1
-    [ ! -e "$lock" ] || { echo "  FAIL: lock left after encrypt: $(cat "$lock")"; return 1; }
+    local name lock rc
+    for name in enc:session.lock enc2:local/codex.lock; do
+        _populated_session "${name%%:*}"
+        lock="$CS_SESSIONS_ROOT/${name%%:*}/.cs/${name#*:}" rc=0
+        FAKE_LOCK_WATCH="$lock" _encrypt "${name%%:*}" >/dev/null 2>&1 || rc=$?
+        assert_eq "0" "$rc" "encrypt succeeds" || return 1
+        assert_eq "live" "$(cat "$lock.seen" 2>/dev/null)" "a live ${name#*:} while diskutil runs" || return 1
+        [ ! -e "$lock" ] || { echo "  FAIL: lock left after encrypt: $(cat "$lock")"; return 1; }
+    done
 }
 
 test_encrypt_releases_the_session_lock_when_it_stops() {
@@ -582,11 +586,13 @@ test_encrypt_stops_on_a_failed_move_and_names_what_moved() {
     _stubs
     _populated_session enc
     local s="$CS_SESSIONS_ROOT/enc/.cs" out rc=0
-    chmod 555 "$s/local"
+    # A folder that takes no write cannot move to another parent. .cs/local
+    # itself stays writable, since cs takes codex's lock in it first.
+    chmod 555 "$s/local/mail"
     out=$(_encrypt enc 2>&1) || rc=$?
-    chmod 755 "$s/local"
+    chmod 755 "$s/local/mail"
     assert_eq "1" "$rc" "non-zero exit" || return 1
-    assert_output_contains "$out" "enc: could not move .cs/local/session.log into the vault. Already moved: .cs/memory .cs/plans. Not moved:" "names moved and unmoved" || return 1
+    assert_output_contains "$out" "enc: could not move .cs/local/mail into the vault. Already moved: .cs/memory .cs/plans .cs/local/session.log. Not moved:" "names moved and unmoved" || return 1
     local l
     for l in memory plans claude-config private; do
         [ ! -L "$s/$l" ] || { echo "  FAIL: .cs/$l linked after a failed move"; return 1; }

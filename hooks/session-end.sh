@@ -198,14 +198,15 @@ if [ "${CS_RESOLVED_FROM:-env}" = "env" ] \
     esac
 fi
 if [ "$_cs_lock_clear" = 1 ] && command -v _cs_lock >/dev/null 2>&1 \
-    && command -v live_lock_pid >/dev/null 2>&1 \
+    && command -v cs_seat_pid >/dev/null 2>&1 \
     && _cs_lock "$META_DIR/session.mutex.lock"; then
     # Under the openers' mutex: a read of a dead pid followed by a remove would
     # otherwise delete the lock an opener took in between. A hook that cannot
-    # take the mutex, or whose cs-shared.sh lacks live_lock_pid, leaves the
-    # lock; the next open reclaims a dead one itself. live_lock_pid prints
+    # take the mutex, or whose cs-shared.sh lacks cs_seat_pid, leaves the
+    # lock; the next open reclaims a dead one itself. cs_seat_pid prints
     # nothing for a lock that names no running process by the one lock rule.
-    _cs_lock_pid=$(live_lock_pid "$META_DIR")
+    # Claude's seat alone: a codex open beside this claude keeps its own.
+    _cs_lock_pid=$(cs_seat_pid "$META_DIR" claude)
     case "$_cs_lock_pid" in
         '') rm -f "$META_DIR/session.lock" 2>/dev/null || true ;;
         "$_cs_lock_owner")

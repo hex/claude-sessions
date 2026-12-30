@@ -846,6 +846,31 @@ live_lock_pid() {  # meta_dir
     done
 }
 
+# Say who has a session open, for a refusal that has a person close it:
+#   pid N                     claude alone
+#   Codex pid N               codex alone
+#   Claude pid N, Codex pid M both
+# and nothing when both seats are empty. <word> takes the place of "pid" in a
+# message that spells it PID. Twin of live_seats in bin/cs-secrets. Exit 0.
+cs_live_seats() {  # meta_dir, [word]
+    local word="${2:-pid}" claude codex
+    claude=$(cs_seat_pid "$1" claude)
+    codex=$(cs_seat_pid "$1" codex)
+    if [ -n "$claude" ] && [ -n "$codex" ]; then
+        echo "Claude $word $claude, Codex $word $codex"
+    elif [ -n "$codex" ]; then
+        echo "Codex $word $codex"
+    elif [ -n "$claude" ]; then
+        echo "$word $claude"
+    fi
+}
+
+# True when a session has a lock file, whoever it names. Starts no process, so
+# a listing of many sessions asks this before live_lock_pid.
+cs_has_lock_file() {  # meta_dir
+    [ -f "$1/session.lock" ] || [ -f "$1/local/codex.lock" ]
+}
+
 # What the agent in <seat> has yet to hear about the other seat. <seat> is the
 # hearer's own. Sets two variables in the calling shell and prints nothing, so
 # it is called directly, never in $(...):
