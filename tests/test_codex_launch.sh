@@ -450,6 +450,34 @@ test_codex_leaves_a_staged_seed_to_claude() {
         "$(grep seed <<< "$OUT")" "one line says it stays" || return 1
 }
 
+# What cs offers for a live session opens in Codex too: the hint off a
+# terminal, and the menu's feature and new feature at one.
+test_a_live_session_keeps_the_codex_flag() {
+    _codex_machine
+    local dir live hint opened created
+    dir=$(create_test_session_with_git busy)
+    _cs busy@fix --codex < /dev/null
+    sleep 300 &
+    live=$!
+    echo "$live" > "$dir/.cs/session.lock"
+    _cs busy --codex --resume < /dev/null
+    hint="$OUT"
+    printf 1 > "$TEST_TMPDIR/keys"
+    CS_ASSUME_TTY=1 _cs busy --codex --resume < "$TEST_TMPDIR/keys"
+    opened="$OUT"
+    # The y answers for busy's uncommitted files.
+    printf '3next\ny\n' > "$TEST_TMPDIR/keys"
+    CS_ASSUME_TTY=1 _cs busy --codex < "$TEST_TMPDIR/keys"
+    created="$OUT"
+    kill "$live"
+    wait "$live" 2>/dev/null || true
+    assert_eq "Use --force to override: cs busy --force --codex --resume" "$(tail -1 <<< "$hint")" "the hint" || return 1
+    assert_eq "$(_options busy@fix "$CS_SESSIONS_ROOT/busy@fix" busy)" "$(_run_file 2 args)" "a feature the menu lists" \
+        || { printf '%s\n' "$opened"; return 1; }
+    assert_eq "$(_options busy@next "$CS_SESSIONS_ROOT/busy@next" busy)" "$(_run_file 3 args)" "a feature the menu creates" \
+        || { printf '%s\n' "$created"; return 1; }
+}
+
 run_test test_codex_gets_the_session_as_toml_values
 run_test test_codex_opens_a_session_it_creates
 run_test test_codex_opens_a_feature_it_creates
@@ -465,5 +493,6 @@ run_test test_codex_refuses_what_only_claude_can_open
 run_test test_the_shell_follows_a_codex_open
 run_test test_codex_refuses_a_run_that_began_during_the_open
 run_test test_codex_leaves_a_staged_seed_to_claude
+run_test test_a_live_session_keeps_the_codex_flag
 
 report_results

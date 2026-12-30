@@ -4785,7 +4785,7 @@ _lock_menu_row() {  # action color label consequence
 }
 
 _lock_collision_menu() {
-    local session_name="$1" lock_pid="$2" resume="${3:-}"
+    local session_name="$1" lock_pid="$2" resume="${3:-}" codex="${4:-}"
     local choice="" feature="" offers_worktree=1
     # Worktrees can't nest: a worktree session offers only force/cancel.
     case "$session_name" in
@@ -4856,10 +4856,7 @@ _lock_collision_menu() {
     case "$action" in
         force) return 0 ;;                              # force a second launch here
         open:*)                                         # resume an existing feature
-            if [ -n "$resume" ]; then
-                exec "$0" "${action#open:}" --resume
-            fi
-            exec "$0" "${action#open:}"
+            exec "$0" "${action#open:}" ${codex:+--codex} ${resume:+--resume}
             ;;
         tui) _vault_leave; exec "$0" -tui ;;            # pick a different session
         new)
@@ -4869,7 +4866,7 @@ _lock_collision_menu() {
                 "$DIM" "$session_name" "$feature" "$feature" "$NC"
             # cs_split_worktree_name validates the name after the re-exec;
             # keeping a second copy of its regex here would just drift.
-            exec "$0" "$session_name@$feature"
+            exec "$0" "$session_name@$feature" ${codex:+--codex}
             ;;
         *) info "Cancelled"; exit 0 ;;
     esac
@@ -4978,6 +4975,9 @@ acquire_session_lock() {
     # carry it, so the open they lead to answers the resume prompt as this one
     # would have.
     local resume="${5:-}"
+    # Set for `cs <name> --codex`: the same, and every command printed below
+    # opens in Codex too.
+    local codex="${6:-}"
     local lock_file="$meta_dir/session.lock" mutex="$meta_dir/session.mutex.lock"
     local lock_pid taken=0
 
@@ -4987,7 +4987,7 @@ acquire_session_lock() {
         1) lock_pid="$_CS_LOCK_LIVE_PID" ;;
         2)
             echo -e "${RED}Error: Another cs is opening this session ($mutex is held)${NC}" >&2
-            echo -e "${DIM}Try again in a moment: cs $session_name${NC}" >&2
+            echo -e "${DIM}Try again in a moment: cs $session_name${codex:+ --codex}${NC}" >&2
             exit 1
             ;;
         *) error "_take_session_lock returned $taken for $meta_dir" ;;
@@ -4997,7 +4997,7 @@ acquire_session_lock() {
     if [ "$force" = "true" ]; then
         warn "Overriding active session lock (PID $lock_pid)"
     elif cs_interactive; then
-        _lock_collision_menu "$session_name" "$lock_pid" "$resume"
+        _lock_collision_menu "$session_name" "$lock_pid" "$resume" "$codex"
         # The menu returns only when the user chose force. Record the
         # choice so the rest of the launch (live-duplicate UUID guard
         # included) honors it exactly like an explicit --force.
@@ -5005,7 +5005,7 @@ acquire_session_lock() {
         warn "Overriding active session lock (PID $lock_pid)"
     else
         echo -e "${RED}Error: Session is live (PID $lock_pid)${NC}" >&2
-        echo -e "${DIM}Use --force to override: cs $session_name --force${resume:+ --resume}${NC}" >&2
+        echo -e "${DIM}Use --force to override: cs $session_name --force${codex:+ --codex}${resume:+ --resume}${NC}" >&2
         exit 1
     fi
     # The replacement is written under the mutex again: a SessionEnd
@@ -5013,7 +5013,7 @@ acquire_session_lock() {
     # remove this lock right after it is written.
     if ! _cs_lock "$mutex"; then
         echo -e "${RED}Error: Another cs is opening this session ($mutex is held)${NC}" >&2
-        echo -e "${DIM}Try again in a moment: cs $session_name --force${NC}" >&2
+        echo -e "${DIM}Try again in a moment: cs $session_name --force${codex:+ --codex}${NC}" >&2
         exit 1
     fi
     # The lock records one pid. When this forced open ends first, its
@@ -33241,7 +33241,7 @@ launch_claude_code() {
     fi
 
     # Acquire session lock before anything else
-    acquire_session_lock "$session_dir/.cs" "$force" "$session_name" "${remote_mode:+remote}" "$resume_flag"
+    acquire_session_lock "$session_dir/.cs" "$force" "$session_name" "${remote_mode:+remote}" "$resume_flag" "$codex"
     # A force chosen at the collision menu is equivalent to --force for the
     # rest of the launch.
     [ "${CS_COLLISION_FORCE:-}" = "1" ] && force="true"
