@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ABOUTME: UserPromptSubmit hook: records the first prompt as the session Objective, names the day when it changed,
-# ABOUTME: and adds the queue and mail digests, the clarify guideline, the narrative line and past conversations
+# ABOUTME: says when Codex joins or leaves, and adds the queue and mail digests, the clarify guideline, the narrative line and past conversations
 
 # No `set -e`: this hook must NEVER block the prompt. Every error path exits 0.
 set -uo pipefail
@@ -272,13 +272,14 @@ fi
 DATE_NOTE=""
 DATE_STAMP_PENDING=""
 DATE_STAMP_CONV=""
+# The conversation this prompt belongs to; the note about Codex below reads it too.
+_conv=$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null) || _conv=""
+# Dot-led names are the temp files in the same directory.
+case "$_conv" in ''|.*|*[!A-Za-z0-9._-]*) _conv="" ;; esac
 if [ "${CS_DATE_REMINDER_DISABLE:-}" != "1" ] && [ -n "${CLAUDE_SESSION_META_DIR:-}" ]; then
-    _conv=$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null) || _conv=""
-    # Dot-led names are the temp files in the same directory.
-    case "$_conv" in ''|.*|*[!A-Za-z0-9._-]*) _conv="" ;; esac
     _today=$(date '+%Y-%m-%d' 2>/dev/null) || _today=""
-    case "$_today" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) _conv="" ;; esac
-    if [ -n "$_conv" ]; then
+    case "$_today" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) _today="" ;; esac
+    if [ -n "$_conv" ] && [ -n "$_today" ]; then
         _stamp_file="$CLAUDE_SESSION_META_DIR/local/context-date/$_conv"
         _known_day=""
         if [ -f "$_stamp_file" ]; then
@@ -357,6 +358,24 @@ if [ "${CS_NARRATIVE_PROMPT_DISABLE:-}" != "1" ] \
     && command -v cs_is_lead >/dev/null 2>&1 && cs_is_lead; then
     NARRATIVE_LINE="If this turn produces a finding worth keeping (a decision and its reason, a measured fact, a failed approach, a preference the user states), append it to your own narrative before your final answer; routine work is not a finding."
 fi
+
+# --- Codex beside this conversation (surface-once) ---
+
+# cs <name> --codex can open in this session, and close, while this
+# conversation runs. Its lead is told at the first prompt after either, once
+# per conversation (cs_seat_news, which keeps what was heard last); a teammate
+# and a nested claude are not, and hearing it would spend the lead's news.
+CODEX_NOTE=""
+CS_SEAT_NEWS=""
+if [ -n "$_conv" ] && [ -n "${CLAUDE_SESSION_META_DIR:-}" ] \
+    && command -v cs_seat_news >/dev/null 2>&1 \
+    && command -v cs_is_lead >/dev/null 2>&1 && cs_is_lead; then
+    cs_seat_news "$CLAUDE_SESSION_META_DIR" claude "$_conv" 2>/dev/null || true
+    [ -z "$CS_SEAT_NEWS" ] || CODEX_NOTE="## Codex
+
+$CS_SEAT_NEWS"
+fi
+_trace seats
 
 # --- Queue inbox digest (surface-once) ---
 
@@ -569,12 +588,14 @@ $part"
 
 _digest_exit() {
     local _emitted=0
-    _emit_context "$DATE_NOTE" "$DIGEST" "$CLARIFY" "$NARRATIVE_LINE" "$HISTORY" || _emitted=$?
-    # An emission that failed left the digest and the note unheard; the cursor
-    # and the stamp wait for the next prompt to carry them.
+    _emit_context "$DATE_NOTE" "$CODEX_NOTE" "$DIGEST" "$CLARIFY" "$NARRATIVE_LINE" "$HISTORY" || _emitted=$?
+    # An emission that failed left the digest and the notes unheard; the cursor
+    # and the stamps wait for the next prompt to carry them.
     if [ "$_emitted" -eq 0 ]; then
         _commit_digest "$DIGEST_DIR"
         _commit_date_stamp "${CLAUDE_SESSION_META_DIR:-}"
+        [ -z "$CODEX_NOTE" ] \
+            || cs_seat_news_told "$CLAUDE_SESSION_META_DIR" claude "$_conv" "$CS_SEAT_NEWS_PID" 2>/dev/null || true
     fi
     _trace exit
     exit 0

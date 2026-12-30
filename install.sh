@@ -1838,7 +1838,7 @@ CS_PAYLOAD_SHA256=(
     "bf1cdbf270093f926a8cae23742f24d5b02b44322529cc33f22c7e99a0103bbd  hooks/subagent-context.sh"
     "53b16016dd6d087c3cc3db7e4acf8de6629e149e3b7f326f0731b36809574156  hooks/tool-failure-logger.sh"
     "2736fd914673827102dd9e1ec60b1c385d8cfef56bac3b8579fde953d22fdbcb  hooks/session-auto-approve.sh"
-    "d6c9876b6d1f1abf0ad6e7e8418ad1d08349f595837031f13272453f6d9e53bb  hooks/scope-prompt.sh"
+    "d5f130d55a1f55126544b9c749b4f339d3a5ae213dfde389f4cc9be51bfeaf2b  hooks/scope-prompt.sh"
     "216948bb2f857258ee53ae78e60e9d7df32ab01f6207aa149688afa9cc3f3806  hooks/session-history-mirror.sh"
     "9e06eaa16960dff49881234c8a479c2f8d2dd8d672283056e1591c4528e755ab  commands/checkpoint.md"
     "5e2d95e69e5a6fe849ec7301f0f4c5844a308f14564af6089e25cb49763390cb  commands/wrap.md"

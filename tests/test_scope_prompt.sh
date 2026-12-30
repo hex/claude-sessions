@@ -845,6 +845,45 @@ run_test test_narrative_line_skips_a_teammate
 run_test test_narrative_line_skips_a_nested_child
 run_test test_narrative_line_disabled_by_its_flag_alone
 
+# --- Codex beside the lead ---
+
+# What a prompt of conversation <id> is told about Codex, empty for nothing.
+_codex_note() {  # conversation id, launch pid, claude pid
+    local _in
+    _in=$(jq -n --arg id "$1" '{prompt: "good morning", hook_event_name: "UserPromptSubmit", session_id: $id}')
+    additional_context "$(CS_LEAD_PID="$2" CLAUDE_PID="$3" bash "$HOOK" <<< "$_in")" \
+        | awk '/^## / { on = ($0 == "## Codex"); next } on && NF'
+}
+
+# Codex opens and closes in the session while the conversation runs. A nested
+# claude's prompt comes first each time and must not spend the lead's news.
+test_the_lead_hears_once_that_codex_joined_and_left() {
+    local pid joined="Codex has this session open beside you, in the same folder."
+    local left="Codex has closed this session. What it changed and did not commit is still in the folder."
+    mkdir -p "$CLAUDE_SESSION_META_DIR/local"
+    assert_eq "" "$(_codex_note one 4242 4242)" "nothing to say with no Codex" || return 1
+    sleep 120 > /dev/null 2>&1 &
+    pid=$!
+    echo "$pid" > "$CLAUDE_SESSION_META_DIR/local/codex.lock"
+    assert_eq "" "$(_codex_note nested 4242 4243)" "a nested claude hears nothing" || { kill "$pid"; return 1; }
+    CS_LEAD_PID=4242 CLAUDE_PID=4242 bash "$HOOK" <<< '{"prompt":"hi there","session_id":"one"}' >&- 2>/dev/null
+    case "$(_codex_note one 4242 4242)" in
+        "$joined "*"cs -msg --codex "*) ;;
+        *) echo "  FAIL: the lead hears that Codex joined, also after an emission that failed"; kill "$pid"; return 1 ;;
+    esac
+    assert_eq "" "$(_codex_note one 4242 4242)" "once" || { kill "$pid"; return 1; }
+    case "$(_codex_note two 4242 4242)" in
+        "$joined "*) ;;
+        *) echo "  FAIL: the conversation after a /clear hears it too"; kill "$pid"; return 1 ;;
+    esac
+    kill "$pid"
+    wait "$pid" 2>/dev/null || true
+    assert_eq "$left" "$(_codex_note two 4242 4242)" "the lead hears that Codex left" || return 1
+    assert_eq "" "$(_codex_note two 4242 4242)" "once as well" || return 1
+}
+
+run_test test_the_lead_hears_once_that_codex_joined_and_left
+
 # ============================================================================
 # Past conversations (every prompt)
 # ============================================================================
