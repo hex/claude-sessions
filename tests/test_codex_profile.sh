@@ -5,6 +5,10 @@ source "$SCRIPT_DIR/test_lib.sh"
 unset CODEX_HOME CS_AGENT
 source "$SCRIPT_DIR/../lib/76-codex-profile.sh"
 
+_profile_mode() {
+    perl -e 'printf "%o", (stat shift)[2] & 07777' "$1"
+}
+
 test_codex_profile_commands() {
     local CODEX_HOME="$TEST_TMPDIR/home with spaces" CS_CLAUDE_DIR="/work/agent's dir"
     export CS_CLAUDE_DIR
@@ -30,7 +34,7 @@ command = "'/work/agent'\\''s dir/hooks/cs/codex-hook.sh' post-tool-use"
 timeout = 10
 BLOCK
     assert_eq "" "$(diff -u "$TEST_TMPDIR/expected" "$file")" "trusted hook bytes" || return 1
-    assert_eq 600 "$(perl -e 'printf "%o", (stat shift)[2] & 0777' "$file")" || return 1
+    assert_eq 600 "$(_profile_mode "$file")" || return 1
     touch -t 200101010000 "$file"
     local stamp
     stamp=$(perl -e 'print((stat shift)[9])' "$file")
@@ -54,12 +58,16 @@ test_codex_profile_preserves_settings() {
     local file="$HOME/.codex/cs.config.toml"
     mkdir -p "$HOME/.codex"
     printf 'model = "sample"\n\n# keep me\n' > "$file"
+    chmod 644 "$file" || return 1
+    assert_eq 644 "$(_profile_mode "$file")" "original profile mode" || return 1
     cp "$file" "$TEST_TMPDIR/expected"
     _codex_profile_ensure || return 1
+    assert_eq 644 "$(_profile_mode "$file")" "profile mode after ensure" || return 1
     assert_output_contains "$(cat "$file")" 'codex-hook.sh' 'hooks missing from shared profile' || return 1
     printf '\n[other]\nvalue = 1' >> "$file"
     printf '\n[other]\nvalue = 1' >> "$TEST_TMPDIR/expected"
     _codex_profile_remove || return 1
+    assert_eq 644 "$(_profile_mode "$file")" "profile mode after remove" || return 1
     assert_eq "" "$(diff -u "$TEST_TMPDIR/expected" "$file")" "preserve user bytes" || return 1
     cp "$file" "$TEST_TMPDIR/no-newline"
     _codex_profile_ensure || return 1

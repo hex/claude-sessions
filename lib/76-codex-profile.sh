@@ -48,10 +48,13 @@ my $dir = dirname($file);
 die "cs: missing Codex directory $dir\n" unless -d $dir;
 die "cs: $file is a symlink\n" if -l $file;
 my $exists = -e $file;
+my $mode = 0600;
 my $bytes = "";
 if ($exists) {
     die "cs: $file is not a regular file\n" unless -f $file;
     sysopen my $in, $file, O_RDONLY | O_NOFOLLOW or die "cs: open $file: $!\n";
+    my @info = stat $in or die "cs: stat $file: $!\n";
+    $mode = $info[2] & 07777;
     local $/;
     $bytes = <$in> // die "cs: read $file: $!\n";
     close $in or die "cs: close $file: $!\n";
@@ -92,6 +95,8 @@ if ($action eq "ensure") {
 }
 my $out = File::Temp->new(DIR => $dir);
 print {$out} $bytes or die "cs: write $file: $!\n";
+$out->flush or die "cs: flush temporary profile for $file: $!\n";
+chmod $mode, $out or die "cs: set permissions for $file: $!\n";
 close $out or die "cs: close temporary profile for $file: $!\n";
 rename $out->filename, $file or die "cs: replace $file: $!\n";
 PERL
