@@ -306,8 +306,9 @@ _session_lock_unreadable() {  # meta_dir
 
 # True when ps shows a claude started for session <name>: --name in either
 # spelling (cs_claude_name), or <uuid> after --session-id, --resume, -r or
-# --parent-session-id, with a space or =. The launch's duplicate guard;
-# reads CS_PS_BIN, and a ps that fails reads as no claude running.
+# --parent-session-id, with a space or =; or a codex started for it, by the
+# option _run_codex names the session with. The launch's duplicate guard;
+# reads CS_PS_BIN, and a ps that fails reads as neither running.
 # [ps output] lets a caller that asks about many sessions run ps once.
 # Prints nothing.
 #
@@ -317,7 +318,7 @@ _session_lock_unreadable() {  # meta_dir
 # UUID and ps sees it, producing a false-positive self-match. The
 # builtin substring test runs entirely in-process and never exposes
 # the UUID as a subprocess argv.
-_cs_claude_process_running() {  # session_name, uuid ("" when unbound), [ps output]
+_cs_session_process_running() {  # session_name, uuid ("" when unbound), [ps output]
     local session_name="$1" uuid="$2" ps_out claude_name flag
     if [ "$#" -ge 3 ]; then
         ps_out="$3"
@@ -354,11 +355,12 @@ _cs_claude_process_running() {  # session_name, uuid ("" when unbound), [ps outp
         || [[ "$ps_out" == *"--name $session_name"$'\n'* ]]; then
         return 0
     fi
-    return 1
+    # The quote after the name ends it, as the delimiters above do.
+    [[ "$ps_out" == *"shell_environment_policy.set.CLAUDE_SESSION_NAME=\"$session_name\""* ]]
 }
 
 # True when session <name> runs: live_lock_pid names a pid, or
-# _cs_claude_process_running with the uuid from its .cs/local/state.
+# _cs_session_process_running with the uuid from its .cs/local/state.
 # Asks about ANOTHER session: inside <name>'s own launch or its own cs
 # commands the lock names the caller. Prints nothing.
 cs_session_running() {  # session_name, [ps output]
@@ -367,9 +369,9 @@ cs_session_running() {  # session_name, [ps output]
     uuid=$(_read_local_state "$meta/local/state" claude_session_id)
     _is_uuid "$uuid" || uuid=""
     if [ "$#" -ge 2 ]; then
-        _cs_claude_process_running "$1" "$uuid" "$2"
+        _cs_session_process_running "$1" "$uuid" "$2"
     else
-        _cs_claude_process_running "$1" "$uuid"
+        _cs_session_process_running "$1" "$uuid"
     fi
 }
 

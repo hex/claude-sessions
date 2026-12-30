@@ -59,8 +59,6 @@ _codex_handoff_waits() {  # meta_dir
 # session lock.
 _run_codex() {  # session_name, session_dir, [resume], [force]
     local name="$1" dir="$2" state="$2/.cs/local/state" var value recorded resume_id response ended rc=0
-    # It says itself why it cannot write the profile.
-    _codex_profile_ensure || exit 1
     export CS_AGENT=codex
     # They name the claude cs was run from and this session's Claude
     # conversation, never the one that starts here.

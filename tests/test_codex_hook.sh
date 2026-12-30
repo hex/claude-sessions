@@ -65,6 +65,9 @@ test_codex_checkout_snapshots() {
     assert_eq note "$(git -C "$session" show "$ref:.cs/memory/notes.md")" || return 1
     jq --arg dir "$other" '.tool_input.command="*** Begin Patch\n*** Update File: \($dir)/sub/work.txt\n@@\n-a\n+b\n*** Delete File: gone/old.txt\n*** End Patch"' <<< "$patch" | "$hook" post-tool-use || return 1
     assert_eq 2 "$(git -C "$session" rev-list --count "$ref")" "mixed patch" || return 1
+    echo three > "$session/moved.txt"
+    jq --arg dir "$other" '.tool_input.command="*** Begin Patch\n*** Update File: \($dir)/sub/work.txt\n*** Move to: moved.txt\n@@\n-a\n+b\n*** End Patch"' <<< "$patch" | "$hook" post-tool-use || return 1
+    assert_eq three "$(git -C "$session" show "$ref:moved.txt")" "a move into the session" || return 1
     echo '## Finding' > "$session/.cs/memory/narrative.test-actor.md"
     jq '.tool_input.command |= sub("other.txt";".cs/memory/narrative.test-actor.md")' <<< "$patch" | "$hook" post-tool-use || return 1
     assert_output_contains "$(cat "$session/.cs/local/session.log")" 'Autosave: Finding$' || return 1

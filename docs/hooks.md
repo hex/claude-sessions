@@ -338,7 +338,9 @@ Runs after any file modification (Write or Edit), providing crash recovery for a
 `cs <name> --codex` sets `CS_AGENT=codex` and passes the session name and
 folder to the [Codex profile](configuration.md#codex-profile). The hook
 requires all three values. Opening Codex by hand in the folder leaves the
-session alone.
+session alone. The shell of a Codex that cs opened has all three, so a
+second Codex you start there with `--profile cs` saves its own conversation
+ID over the first one's.
 
 At the first prompt, SessionStart saves the conversation ID as
 `codex_session_id` in `.cs/local/state` if Codex is in the session folder.

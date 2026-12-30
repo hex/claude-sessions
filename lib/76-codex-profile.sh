@@ -62,7 +62,7 @@ if ($exists) {
 # Mark the separator only when cs supplied a missing line ending.
 my $separator = "\n# cs supplied the preceding newline\n";
 my $found = $bytes =~ s/(?:\Q$separator\E|^)\Q$block\E(?:\n|\z)//m;
-die "cs: $file contains a different codex-hook.sh definition\n"
+die "cs: $file contains a different codex-hook.sh definition. Delete it there by hand.\n"
     if index($bytes, "codex-hook.sh") >= 0;
 if ($action eq "check") {
     exit($found ? 0 : 1);

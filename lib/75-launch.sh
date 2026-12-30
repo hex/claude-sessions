@@ -580,7 +580,7 @@ launch_claude_code() {
     # be holding it. Spares the ps fork on fresh-spawn. An unbound session
     # has no UUID to match, so only the --name half runs for it.
     if [ "$force" != "true" ] && [ "$is_new" != "true" ]; then
-        if _cs_claude_process_running "$session_name" "$claude_session_id"; then
+        if _cs_session_process_running "$session_name" "$claude_session_id"; then
             error "Session $session_name is live elsewhere${claude_session_id:+ (UUID $claude_session_id)}. Use --force to override."
         fi
     fi

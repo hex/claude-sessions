@@ -497,6 +497,60 @@ test_codex_refuses_what_began_during_the_open() {
     assert_not_exists "$FAKE_CODEX/1" "codex must not start for a group" || return 1
 }
 
+# So can a job take the session's checkout, which cs asks about on a terminal
+# and refuses off one.
+test_codex_refuses_a_checkout_a_job_took_during_the_open() {
+    _codex_machine
+    local dir job=1765000000-4242-17 key claims="$CS_SESSIONS_ROOT/.checkouts"
+    dir=$(create_test_session_with_git claimed)
+    create_test_session studio > /dev/null
+    mkdir -p "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$job"
+    dir=$(cd "$dir" && pwd -P)
+    key=$(perl -e 'my @s = stat shift; print "$s[0]-$s[1]"' "$dir")
+    printf '#!/bin/sh\nmkdir -p "%s"\nprintf "group: studio\\njob: %s\\nmember: claimed\\npath: %s\\n" > "%s/claim"\n' \
+        "$claims/$key" "$job" "$dir" "$claims/$key" > "$dir/.cs/local/pre-open"
+    chmod +x "$dir/.cs/local/pre-open"
+    _cs claimed --codex < /dev/null
+    assert_eq "1: Error: claimed's checkout is held by job studio/$job (claimed); open it on a terminal to be asked whether to open it anyway" \
+        "$RC: $(tail -1 <<< "$OUT")" "a job that took the checkout" || { printf '%s\n' "$OUT"; return 1; }
+    assert_not_exists "$FAKE_CODEX/1" "codex must not start" || return 1
+}
+
+# The lock names one open. When a --force open took it and ended first, codex
+# runs on with no lock, and cs knows it by its command line as it does a claude.
+test_a_codex_without_its_lock_still_holds_the_session() {
+    _codex_machine
+    create_test_session_with_git held > /dev/null
+    cat > "$FAKE_CODEX/then" <<'THEN'
+[ "$n" = 1 ] || exit 0
+rm .cs/session.lock
+for flags in --codex "" "--codex --force"; do
+    rc=0
+    "$CS_BIN" held $flags < /dev/null > "$run/out" 2>&1 || rc=$?
+    printf '%s:%s:%s\n' "$flags" "$rc" "$(tail -1 "$run/out" | sed $'s/\033\\[[0-9;]*m//g')" >> "$run/inner"
+done
+THEN
+    export CS_BIN
+    printf '#!/bin/sh\n' > "$TEST_TMPDIR/bin/claude"
+    chmod +x "$TEST_TMPDIR/bin/claude"
+    CLAUDE_CODE_BIN="$TEST_TMPDIR/bin/claude" _cs held --codex < /dev/null
+    assert_eq "--codex:1:Error: Session held is live elsewhere. Use --force to override.
+:1:Error: Session held is live elsewhere. Use --force to override." "$(head -2 "$FAKE_CODEX/1/inner")" \
+        "neither a second codex nor a claude opens" || { printf '%s\n' "$OUT"; return 1; }
+    assert_eq "--codex --force:0" "$(tail -1 "$FAKE_CODEX/1/inner" | cut -d: -f1,2)" "--force still opens" || return 1
+    assert_eq "$(_options held "$CS_SESSIONS_ROOT/held")" "$(_run_file 2 args)" "one more codex, the forced one" || return 1
+}
+
+# Codex makes its folder at its first start. Without it there is no place for
+# the profile, and the open ends before it creates the session.
+test_codex_creates_no_session_without_its_profile() {
+    _codex_machine
+    rmdir "$HOME/.codex"
+    _cs unmade --codex < /dev/null
+    assert_eq "1:cs: missing Codex directory $HOME/.codex" "$RC:$OUT" "cs names the folder" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/unmade" "no session is created" || return 1
+}
+
 # A spawn's seed names tasks for a claude: a --codex open leaves it for the
 # next plain one, and asks about a name it would create as any open does.
 test_codex_leaves_a_staged_seed_to_claude() {
@@ -576,6 +630,9 @@ run_test test_a_claude_started_by_codex_is_a_guest
 run_test test_codex_refuses_what_only_claude_can_open
 run_test test_the_shell_follows_a_codex_open
 run_test test_codex_refuses_what_began_during_the_open
+run_test test_codex_refuses_a_checkout_a_job_took_during_the_open
+run_test test_a_codex_without_its_lock_still_holds_the_session
+run_test test_codex_creates_no_session_without_its_profile
 run_test test_codex_leaves_a_staged_seed_to_claude
 run_test test_a_live_session_keeps_the_codex_flag
 run_test test_a_plain_open_drops_the_codex_mark

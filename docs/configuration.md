@@ -33,7 +33,8 @@ See [hook and mod behavior](hooks.md) and [rotate and wrap keys](#rotate-and-wra
 The first `cs <name> --codex` writes two hooks to
 `$CODEX_HOME/cs.config.toml`. With `CODEX_HOME` unset or empty, the file
 is `~/.codex/cs.config.toml`. The directory must already exist. The
-installer leaves it alone.
+installer leaves it alone. If cs can't write the file, it says why and
+stops before it creates or changes the session.
 
 Review both hooks in `/hooks`. Codex saves project trust under `projects`
 and hook trust under `hooks.state` in the same file. `cs -doctor` checks

@@ -616,7 +616,7 @@ _doctor_check_codex_profile() {
     [ -e "$file" ] || [ -L "$file" ] || return 0
     script=$(_codex_hook_file)
     if ! _codex_profile check 2>/dev/null; then
-        _doctor_warn "Codex profile: missing or changed cs hooks in $file. Check the file, open the session with --codex and trust both hooks in /hooks."
+        _doctor_warn "Codex profile: missing or changed cs hooks in $file. Delete any codex-hook.sh definition there, open the session with --codex and trust both hooks in /hooks."
         return
     fi
     if [ ! -f "$script" ] || [ ! -x "$script" ]; then

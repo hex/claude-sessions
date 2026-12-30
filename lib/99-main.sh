@@ -741,6 +741,9 @@ main() {
     # anything below opens or claims the session.
     check_update_notify
     offer_update_at_launch "$create_confirmed" "$panes_in_window" ${launch_argv[@]+"${launch_argv[@]}"}
+    # Codex reads cs's hooks from this file. It says itself why it cannot be
+    # written, and then the open ends before it creates or changes a session.
+    [ -z "$codex_flag" ] || _codex_profile_ensure || exit 1
     # The window mark _cs_tmux_window sets: read by the offer above and by
     # the question before a new session is created, and kept from everything
     # this run starts.
