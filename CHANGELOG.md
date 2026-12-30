@@ -4,6 +4,11 @@ All notable changes to cs are documented here. Release notes are also available 
 
 <!-- New entries group changes under Keep-a-Changelog headings (Added / Changed / Removed / Fixes / Docs), or Features / Performance where those fit the release. -->
 
+## Unreleased
+
+### Features
+- `cs <name> --codex` opens a session with Codex in place of Claude Code, in the same folder and with the same notes and secrets. The next `--codex` open asks whether to continue the Codex conversation, and `--resume` answers yes. The session's Claude conversation and a pending handoff stay as they were. cs refuses `--codex` with `--remote`, `--panes` or `-finish`, and for a group, a going unattended run, a fenced job or an encrypted session. See [Codex](docs/commands.md#codex).
+
 ## 2026.12.4
 
 ### Features
