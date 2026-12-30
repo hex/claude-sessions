@@ -37,6 +37,8 @@ FAKE
     chmod +x "$TEST_TMPDIR/bin/codex" "$TEST_TMPDIR/bin/fake-tmux"
     export PATH="$TEST_TMPDIR/bin:$PATH" CS_TMUX_BIN="$TEST_TMPDIR/bin/fake-tmux"
     export CLAUDE_CODE_BIN="claude-is-not-installed"
+    # cs passes them on to codex where they are set.
+    unset CS_SECRETS_BACKEND CS_PLATFORM_OVERRIDE
 }
 
 # Runs cs with the given arguments and standard input: its output without
@@ -274,7 +276,7 @@ test_codex_leaves_when_its_session_was_removed() {
 # conversations, a (recorded before the open) and b, come to.
 test_codex_drops_the_snapshot_of_the_conversation_that_ended_well() {
     _codex_machine
-    local dir row what key id status want taker got
+    local dir row what key id status want taker flag got
     dir=$(create_test_session_with_git shadow)
     cat > "$FAKE_CODEX/then" <<'THEN'
 [ -z "$NEW_ID" ] || printf 'codex_session_id: %s\n' "$NEW_ID" > .cs/local/state
@@ -284,13 +286,14 @@ THEN
     for row in "a resumed conversation|y||0|b" "a resumed one that failed|y||2|a b" \
         "a resumed one left with /new|y|$UUID_B|0|a" "a fresh one|n|$UUID_B|0|a" \
         "a fresh one that failed|n|$UUID_B|1|a b" "a fresh one nobody typed in|n||0|a b" \
-        "one that a --force open took the session from|y|$UUID_B|0|a b|$$"; do
-        IFS='|' read -r what key id status want taker <<< "$row"
+        "one that a --force open took the session from|y|$UUID_B|0|a b|$$" \
+        "one opened with --force, beside one that may be live|n|$UUID_B|0|a b||--force"; do
+        IFS='|' read -r what key id status want taker flag <<< "$row"
         echo "codex_session_id: $UUID_A" > "$dir/.cs/local/state"
         git -C "$dir" update-ref "refs/worktree/cs/session/$UUID_A" HEAD || return 1
         git -C "$dir" update-ref "refs/worktree/cs/session/$UUID_B" HEAD || return 1
         printf '%s' "$key" > "$TEST_TMPDIR/keys"
-        NEW_ID="$id" STATUS="$status" TAKER="$taker" _cs shadow --codex < "$TEST_TMPDIR/keys"
+        NEW_ID="$id" STATUS="$status" TAKER="$taker" _cs shadow --codex ${flag:+"$flag"} < "$TEST_TMPDIR/keys"
         got=$(git -C "$dir" for-each-ref --format='%(refname)' refs/worktree/cs/session/ \
             | sed 's|.*/\(.\).*|\1|' | tr '\n' ' ')
         assert_eq "$status:$want" "$RC:${got% }" "status and refs after $what" || { printf '%s\n' "$OUT"; return 1; }

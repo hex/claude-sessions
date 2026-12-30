@@ -53,10 +53,11 @@ _codex_handoff_waits() {  # meta_dir
 # After a clean end the conversation's autosave snapshot goes, as Claude's
 # SessionEnd hook drops its own. The id is read again then, since /new
 # changes it. After a fresh start it can still be the one from before: nobody
-# sent a prompt, and the snapshot is the earlier conversation's. Once a --force
-# open has put its own pid in the session lock, the id can be that of its live
-# conversation, and no snapshot goes.
-_run_codex() {  # session_name, session_dir, [resume]
+# sent a prompt, and the snapshot is the earlier conversation's. With two opens
+# of the session the id can be that of the other one's live conversation, so no
+# snapshot goes after a --force open, nor once one has put its own pid in the
+# session lock.
+_run_codex() {  # session_name, session_dir, [resume], [force]
     local name="$1" dir="$2" state="$2/.cs/local/state" var value recorded resume_id response ended rc=0
     # It says itself why it cannot write the profile.
     _codex_profile_ensure || exit 1
@@ -119,7 +120,7 @@ _run_codex() {  # session_name, session_dir, [resume]
         codex "${args[@]}" || rc=$?
     fi
     [ "$rc" = 0 ] || exit "$rc"
-    [ "$(cat "$dir/.cs/session.lock" 2>/dev/null)" = "$$" ] || exit 0
+    [ "${4:-}" != true ] && [ "$(cat "$dir/.cs/session.lock" 2>/dev/null)" = "$$" ] || exit 0
     ended=$(_read_local_state "$state" codex_session_id)
     if _is_uuid "$ended" && { [ -n "$resume_id" ] || [ "$ended" != "$recorded" ]; }; then
         git -C "$dir" update-ref -d "refs/worktree/cs/session/$ended" 2>/dev/null || true
