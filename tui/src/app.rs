@@ -1753,7 +1753,7 @@ impl App {
             MenuAction::Open => {
                 // Open: same as old Enter logic
                 if let Some(session) = self.selected_session() {
-                    if session.liveness.is_locked() {
+                    if session.liveness.claude_locked() {
                         self.mode = Mode::ConfirmForceOpen;
                         Action::None
                     } else {
@@ -3962,6 +3962,28 @@ mod tests {
         app.menu_selected = 0;
         let action = app.handle_key(KeyEvent::from(KeyCode::Enter));
         assert!(matches!(action, Action::Open(name) if name == "alpha"));
+    }
+
+    #[test]
+    fn menu_enter_opens_beside_codex_but_asks_when_claude_is_there_too() {
+        let pid = std::process::id();
+        let root = std::env::temp_dir().join(format!("cs-seat-open-{pid}"));
+        let meta = root.join("busy/.cs");
+        std::fs::create_dir_all(meta.join("local")).unwrap();
+        std::fs::write(meta.join("local/codex.lock"), pid.to_string()).unwrap();
+        let _guard = session::test_root::scoped(root.clone());
+        let mut app = app_on(&root, "busy");
+        app.mode = Mode::SessionMenu;
+        let beside = app.handle_key(KeyEvent::from(KeyCode::Enter));
+        std::fs::write(meta.join("session.lock"), pid.to_string()).unwrap();
+        let mut both = app_on(&root, "busy");
+        both.mode = Mode::SessionMenu;
+        let action = both.handle_key(KeyEvent::from(KeyCode::Enter));
+        std::fs::remove_dir_all(root).unwrap();
+        assert!(matches!(beside, Action::Open(name) if name == "busy"), "Codex leaves Claude free to open");
+        assert_eq!(app.mode, Mode::Normal);
+        assert!(matches!(action, Action::None));
+        assert_eq!(both.mode, Mode::ConfirmForceOpen);
     }
 
     #[test]

@@ -12,8 +12,10 @@ use crate::untracked;
 /// "locked but not live" combination unrepresentable.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Liveness {
-    /// cs holds the process lock; the PID is the running conversation.
+    /// Claude holds the session lock.
     Locked(u32),
+    /// Only Codex holds a seat.
+    Codex(u32),
     /// `cs <name> --remote` serves the session through a `claude
     /// remote-control` server: `lock` is the pid in the session lock, `server`
     /// the pid in `.cs/local/remote.pid`. cs execs the server, so both name
@@ -33,12 +35,15 @@ impl Liveness {
     }
     /// True only when cs holds the process lock (not merely heartbeat-live).
     pub fn is_locked(self) -> bool {
-        matches!(self, Liveness::Locked(_) | Liveness::Served { .. })
+        self.lock_pid().is_some()
+    }
+    pub fn claude_locked(self) -> bool {
+        self.is_locked() && !matches!(self, Liveness::Codex(_))
     }
     /// The locking process's PID, if cs holds the lock.
     pub fn lock_pid(self) -> Option<u32> {
         match self {
-            Liveness::Locked(pid) | Liveness::Served { lock: pid, .. } => Some(pid),
+            Liveness::Locked(pid) | Liveness::Codex(pid) | Liveness::Served { lock: pid, .. } => Some(pid),
             Liveness::Heartbeat | Liveness::Dormant => None,
         }
     }
@@ -756,13 +761,16 @@ fn read_session(path: &Path, secret_counts: &HashMap<String, u32>) -> Session {
         .as_ref()
         .map(|f| parse_modified(f))
         .unwrap_or((None, None));
-    let liveness = match read_lock_pid(&meta_dir) {
+    let liveness = match read_seat_pid(&meta_dir.join(CLAUDE_LOCK)) {
         Some(lock) => match read_remote_pid(&meta_dir, &name) {
             Some(server) => Liveness::Served { lock, server },
             None => Liveness::Locked(lock),
         },
-        None if heartbeat_alive(&meta_dir, std::time::SystemTime::now()) => Liveness::Heartbeat,
-        None => Liveness::Dormant,
+        None => match read_seat_pid(&meta_dir.join(CODEX_LOCK)) {
+            Some(pid) => Liveness::Codex(pid),
+            None if heartbeat_alive(&meta_dir, std::time::SystemTime::now()) => Liveness::Heartbeat,
+            None => Liveness::Dormant,
+        },
     };
     let secrets_count = secret_counts.get(&name).copied().unwrap_or(0);
     let queue_depth = queue_task_files_in(&cs_files_dir(&meta_dir).join("queue")).len() as u32;
