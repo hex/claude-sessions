@@ -1,0 +1,11 @@
+{
+  "session_id": "01a2c63b-51cd-7163-83fc-d038c6ce70fe",
+  "turn_id": "01a2c81a-cc13-7b01-a700-3d0c3e6d63f9",
+  "transcript_path": "/home/dev/.codex/sessions/sample.jsonl",
+  "cwd": "/work/session/A",
+  "model": "gpt-6.3-astra",
+  "permission_mode": "default",
+  "hook_event_name": "Stop",
+  "last_assistant_message": "Done.\n\nSecond line with \"quotes\" and $text.\n",
+  "stop_hook_active": false
+}
