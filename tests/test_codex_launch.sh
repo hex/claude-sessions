@@ -518,27 +518,31 @@ test_codex_refuses_a_checkout_a_job_took_during_the_open() {
 
 # The lock names one open. When a --force open took it and ended first, codex
 # runs on with no lock, and cs knows it by its command line as it does a claude.
+# The machine's own ps looks, so the name is one no other run of this has.
 test_a_codex_without_its_lock_still_holds_the_session() {
     _codex_machine
-    create_test_session_with_git held > /dev/null
+    local name="held-$$" inner
+    create_test_session_with_git "$name" > /dev/null
     cat > "$FAKE_CODEX/then" <<'THEN'
 [ "$n" = 1 ] || exit 0
 rm .cs/session.lock
 for flags in --codex "" "--codex --force"; do
     rc=0
-    "$CS_BIN" held $flags < /dev/null > "$run/out" 2>&1 || rc=$?
+    "$CS_BIN" "$CLAUDE_SESSION_NAME" $flags < /dev/null > "$run/out" 2>&1 || rc=$?
     printf '%s:%s:%s\n' "$flags" "$rc" "$(tail -1 "$run/out" | sed $'s/\033\\[[0-9;]*m//g')" >> "$run/inner"
 done
 THEN
     export CS_BIN
     printf '#!/bin/sh\n' > "$TEST_TMPDIR/bin/claude"
     chmod +x "$TEST_TMPDIR/bin/claude"
-    CLAUDE_CODE_BIN="$TEST_TMPDIR/bin/claude" _cs held --codex < /dev/null
-    assert_eq "--codex:1:Error: Session held is live elsewhere. Use --force to override.
-:1:Error: Session held is live elsewhere. Use --force to override." "$(head -2 "$FAKE_CODEX/1/inner")" \
+    CS_PS_BIN=ps CLAUDE_CODE_BIN="$TEST_TMPDIR/bin/claude" _cs "$name" --codex < /dev/null
+    inner=$(cat "$FAKE_CODEX/1/inner")
+    assert_eq "--codex:1:Error: Session $name is live elsewhere. Use --force to override.
+:1:Error: Session $name is live elsewhere. Use --force to override." "$(head -2 <<< "$inner")" \
         "neither a second codex nor a claude opens" || { printf '%s\n' "$OUT"; return 1; }
-    assert_eq "--codex --force:0" "$(tail -1 "$FAKE_CODEX/1/inner" | cut -d: -f1,2)" "--force still opens" || return 1
-    assert_eq "$(_options held "$CS_SESSIONS_ROOT/held")" "$(_run_file 2 args)" "one more codex, the forced one" || return 1
+    assert_eq "--codex --force:0" "$(tail -1 <<< "$inner" | cut -d: -f1,2)" "--force still opens" || return 1
+    assert_eq "$(_options "$name" "$CS_SESSIONS_ROOT/$name")" "$(_run_file 2 args)" "one more codex, the forced one" || return 1
+    assert_not_exists "$FAKE_CODEX/3" "and no other" || return 1
 }
 
 # Codex makes its folder at its first start. Without it there is no place for
