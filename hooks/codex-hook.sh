@@ -4,6 +4,7 @@
 set -euo pipefail
 trap 'exit 0' EXIT
 unset CDPATH
+case "${1:-}" in pre-tool-use|stop) exec 2>/dev/null ;; esac
 
 [ "${CS_AGENT:-}" = codex ] && [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ -n "${CLAUDE_SESSION_DIR:-}" ] || exit 0
 session=$CLAUDE_SESSION_DIR
@@ -18,6 +19,7 @@ for library in "$hooks/cs-resolve.sh" "$hooks/cs-shared.sh"; do
     . "$library" || exit 0
 done
 set -e
+command -v _cs_use_direct_git >/dev/null && command -v cs_resolve_session >/dev/null || exit 0
 _cs_use_direct_git
 cs_resolve_session "" || exit 0
 input=$(cat)
@@ -37,9 +39,11 @@ start_session() {
     [ "$cwd" -ef "$session" ] || return 0
     record_conversation
     local actor slug context warning=""
-    if ! CS_WRITE_QUIET=1 cs_local_state_set "$meta/local/state" codex_session_id "$id"; then
+    if ! command -v cs_local_state_set >/dev/null ||
+        ! CS_WRITE_QUIET=1 cs_local_state_set "$meta/local/state" codex_session_id "$id"; then
         warning="Could not record the conversation ID, so cs cannot resume this conversation with --codex."
     fi
+    command -v cs_actor_raw >/dev/null && command -v _slugify >/dev/null || return 0
     actor=$(cs_actor_raw "$session" "$meta")
     slug=$(_slugify "$actor")
     context="${warning:+$warning
@@ -93,11 +97,10 @@ stop_turn() {
     done <<< "$requests"
 }
 
-save_patch() {
-    local patch top line path parent root first=""
+handle_patch() {
+    local patch line path paths=()
     patch=$(jq -er 'select(.tool_name=="apply_patch" and .tool_target_is_remote!=true)
         | .tool_input.command | strings | select(startswith("*** Begin Patch\n"))' <<< "$input")
-    top=$(git -C "$session" rev-parse --show-toplevel 2>/dev/null)
     while IFS= read -r line; do
         case "$line" in
             "*** Add File: "*|"*** Update File: "*|"*** Delete File: "*|"*** Move to: "*) path=${line#*: } ;;
@@ -105,6 +108,28 @@ save_patch() {
         esac
         [ -n "$path" ] || continue
         case "$path" in /*) ;; *) path="$cwd/$path" ;; esac
+        paths+=("$path")
+    done <<< "$patch"
+    [ "${#paths[@]}" -gt 0 ] || return 0
+    case "$1" in
+        pre-tool-use) claim_patch "${paths[@]}" ;;
+        post-tool-use) save_patch "${paths[@]}" ;;
+    esac
+}
+
+claim_patch() {
+    local reason rc=0
+    command -v cs_edit_claim >/dev/null || return 0
+    reason=$(cs_edit_claim "$meta" codex "$@") || rc=$?
+    [ "$rc" = 1 ] && [ -n "$reason" ] || return 0
+    jq -n --arg reason "$reason" \
+        '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$reason}}'
+}
+
+save_patch() {
+    local top path parent root first=""
+    top=$(git -C "$session" rev-parse --show-toplevel 2>/dev/null)
+    for path in "$@"; do
         parent=${path%/*}
         # Deleting the last file can also remove its parent folders.
         while [ -n "$parent" ] && [ ! -d "$parent" ]; do
@@ -117,7 +142,7 @@ save_patch() {
         if [ "${path%/*}" -ef "$meta/memory" ]; then
             case "${path##*/}" in narrative*.md) first="$meta/memory/${path##*/}"; break ;; esac
         fi
-    done <<< "$patch"
+    done
     [ -n "$first" ] || return 0
     jq -n --arg id "$id" --arg path "$first" \
         '{session_id:$id,tool_name:"Edit",tool_input:{file_path:$path}}' | "$hooks/autosave-commits.sh"
@@ -136,7 +161,7 @@ end_session() {
 case "${1:-}" in
     session-start) start_session ;;
     user-prompt) user_prompt ;;
-    stop) stop_turn 2>/dev/null ;;
-    post-tool-use) save_patch ;;
+    stop) stop_turn ;;
+    pre-tool-use|post-tool-use) handle_patch "$1" ;;
     session-end) end_session ;;
 esac

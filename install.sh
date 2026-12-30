@@ -1815,7 +1815,7 @@ CS_PAYLOAD_SHA256=(
     "bfc5430e763286af86640f384d3be60a3a9949fc74d5a01b6af89c0dd49c71a2  bin/cs-secrets"
     "84bfb03d8fbb623128b9c0094e59cf155f7c62ff7d91ea0032071bf539a1ec84  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
-    "35fa901ac7852038c0edecf2aaca16651fbfae7739716494d5375b1c009ba2d6  hooks/codex-hook.sh"
+    "6c753207524630f26dfc2e80c822c6494979bf4e38e1427660838bc270c9f4b5  hooks/codex-hook.sh"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
     "65b1a7bb652928fd109ef898cacfa0076c55007bdd7ffbd3aea619ac80aa2b02  hooks/cs-shared.sh"
     "d36ce0fea3a23b36b45ce388b94353f6c1cb8d37d00414714cac645be98e8733  hooks/cs-config.sh"

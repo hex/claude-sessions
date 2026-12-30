@@ -165,4 +165,39 @@ test_codex_end_closes_only_its_conversation() {
 }
 
 run_test test_codex_end_closes_only_its_conversation
+
+test_codex_patch_claims_all_paths_together() {
+    _codex_session || return 1
+    local input output root log="$session/.cs/local/edits"
+    root=$(cd "$session" && pwd -P) || return 1
+    mkdir "$session/src" || return 1
+    input=$(jq --arg dir "$session" '.cwd=$dir | .tool_input.command |= sub("gone.txt"; $dir+"/gone.txt")' "$fixtures/pre-tool-use-apply-patch.json") || return 1
+    echo "$$" > "$session/.cs/session.lock"
+    printf 'claude\t-\t%s/src/moved.txt\n' "$root" > "$log"
+    echo pending > "$session/src/moved.txt"
+    output=$("$hook" pre-tool-use <<< "$input") || return 1
+    assert_eq true "$(jq '.hookSpecificOutput | .hookEventName=="PreToolUse" and .permissionDecision=="deny" and
+        (.permissionDecisionReason | contains("Claude Code") and contains("src/moved.txt"))' <<< "$output")" "move overwrote Claude work" || return 1
+    assert_eq 1 "$(awk 'END {print NR}' "$log")" "denied patch claimed some paths" || return 1
+    output=$(jq '.tool_target_is_remote=true' <<< "$input" | "$hook" pre-tool-use) || return 1
+    assert_eq "" "$output" "remote edit denied" || return 1
+    rm "$session/.cs/session.lock" || return 1
+    output=$("$hook" pre-tool-use <<< "$input") || return 1
+    assert_eq "" "$output" "local edit denied after Claude left" || return 1
+    assert_eq "$root/new note.md
+$root/src/old.txt
+$root/src/moved.txt
+$root/gone.txt" "$(awk -F '\t' '$1=="codex" {print $3}' "$log")" "missing patch paths" || return 1
+}
+
+run_test test_codex_patch_claims_all_paths_together
+
+test_codex_unreadable_patch_allows_silently() {
+    _codex_session || return 1
+    local output
+    output=$("$hook" pre-tool-use 2>&1 <<< '{') || return 1
+    assert_eq "" "$output" "malformed payload leaked a hook error" || return 1
+}
+
+run_test test_codex_unreadable_patch_allows_silently
 report_results
