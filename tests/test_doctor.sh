@@ -2780,11 +2780,14 @@ test_doctor_codex_profile() {
     cp "$SCRIPT_DIR/../hooks/codex-hook.sh" "$CS_CLAUDE_DIR/hooks/cs/"
     printf '[hooks.state."%s:session_start:0:0"]\ntrusted_hash = "sha256:example"\n' "$file" >> "$file"
     output=$("$CS_BIN" -doctor 2>&1) || true
-    assert_output_contains "$output" 'Codex profile: no trust entry for PostToolUse, SessionEnd\. .*/hooks' || return 1
+    assert_output_contains "$output" 'Codex profile: no trust entry for UserPromptSubmit, PreToolUse, PostToolUse, Stop, SessionEnd\. .*/hooks' 'missing Codex trust entries went unreported' || return 1
+    printf '[hooks.state."%s:user_prompt_submit:0:0"]\ntrusted_hash = "sha256:example"\n' "$file" >> "$file"
+    printf '[hooks.state."%s:pre_tool_use:1:0"]\ntrusted_hash = "sha256:example"\n' "$file" >> "$file"
     printf '[hooks.state."%s:post_tool_use:2:0"]\ntrusted_hash = "sha256:example"\n' "$file" >> "$file"
+    printf '[hooks.state."%s:stop:0:0"]\ntrusted_hash = "sha256:example"\n' "$file" >> "$file"
     printf '[hooks.state."%s:session_end:0:0"]\ntrusted_hash = "sha256:example"\n' "$file" >> "$file"
     output=$("$CS_BIN" -doctor 2>&1) || true
-    assert_output_contains "$output" 'OK.*Codex profile.*all three trust entries' || return 1
+    assert_output_contains "$output" 'OK.*Codex profile.*all six trust entries' || return 1
 }
 
 run_test test_doctor_codex_shadow
