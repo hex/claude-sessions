@@ -2419,7 +2419,7 @@ test_recipient_names_a_clone_chose_print_as_plain_names() {
         "the refusal lists the recipient file as a plain name" || return 1
     assert_no_escape_bytes "$out" "no escape byte reaches the terminal from the refusal" || return 1
     out=$("$CS_SECRETS_BIN" age list 2>&1) || return 1
-    assert_eq "  - i$shown: ${key:0:20}... (post-quantum key)" "$(grep '^  - i' <<< "$out")" \
+    assert_eq "  - i$shown: ${key:0:20}... (post-quantum key)" "$(grep -F "${key:0:20}" <<< "$out")" \
         "age list names the recipient as a plain name" || return 1
     assert_no_escape_bytes "$out" "no escape byte reaches the terminal from age list" || return 1
     out=$("$CS_SECRETS_BIN" age add "$meta/age-recipients/i$bad.pub" 2>&1) || return 1
