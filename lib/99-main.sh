@@ -864,9 +864,9 @@ main() {
         fi
     elif [ ! -d "$session_dir" ]; then
         # A name cs -spawn staged a seed for is no typo, and the launch asks
-        # the person before it takes the seed. --remote leaves the seed
-        # staged and asks nothing about it, so the name is asked about.
-        [ -z "$remote_flag" ] && [ -f "$SESSIONS_ROOT/.spawn/$session_name.seed" ] \
+        # the person before it takes the seed. --remote and --codex leave the
+        # seed staged and ask nothing about it, so the name is asked about.
+        [ -z "$remote_flag$codex_flag" ] && [ -f "$SESSIONS_ROOT/.spawn/$session_name.seed" ] \
             || _confirm_new_session "$session_name" "$no_create_question"
         is_new="true"
         create_session_structure "$session_dir"

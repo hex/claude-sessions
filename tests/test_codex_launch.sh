@@ -431,6 +431,25 @@ test_codex_refuses_a_run_that_began_during_the_open() {
     assert_not_exists "$dir/.cs/session.lock" "the refused open leaves no lock" || return 1
 }
 
+# A spawn's seed names tasks for a claude: a --codex open leaves it for the
+# next plain one, and asks about a name it would create as any open does.
+test_codex_leaves_a_staged_seed_to_claude() {
+    _codex_machine
+    local seed="$CS_SESSIONS_ROOT/.spawn/planted.seed"
+    mkdir -p "$CS_SESSIONS_ROOT/.spawn"
+    printf 'token\n\nfirst task\n' > "$seed"
+    cp "$seed" "$TEST_TMPDIR/seed"
+    echo n > "$TEST_TMPDIR/keys"
+    CS_ASSUME_TTY=1 _cs planted --codex < "$TEST_TMPDIR/keys"
+    assert_eq "0:$(new_session_declined_text planted)" "$RC:$OUT" "the name is asked about" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/planted" "a declined name creates nothing" || return 1
+    _cs planted --codex < /dev/null
+    assert_eq "$(_options planted "$CS_SESSIONS_ROOT/planted")" "$(_run_file 1 args)" "codex gets no prompt" || return 1
+    cmp "$TEST_TMPDIR/seed" "$seed" || { echo "  FAIL: the seed changed"; return 1; }
+    assert_eq "A spawn seed is staged for planted; it stays staged for the next cs planted, since its tasks are for Claude Code." \
+        "$(grep seed <<< "$OUT")" "one line says it stays" || return 1
+}
+
 run_test test_codex_gets_the_session_as_toml_values
 run_test test_codex_opens_a_session_it_creates
 run_test test_codex_opens_a_feature_it_creates
@@ -445,5 +464,6 @@ run_test test_a_claude_started_by_codex_is_a_guest
 run_test test_codex_refuses_what_only_claude_can_open
 run_test test_the_shell_follows_a_codex_open
 run_test test_codex_refuses_a_run_that_began_during_the_open
+run_test test_codex_leaves_a_staged_seed_to_claude
 
 report_results

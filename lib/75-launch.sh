@@ -732,8 +732,10 @@ launch_claude_code() {
     fi
 
     # --codex runs codex in claude's place, under the lock, the traps and the
-    # exports above.
+    # exports above. A staged spawn seed stays staged for a claude, as above.
     if [ -n "$codex" ]; then
+        [ ! -f "$SESSIONS_ROOT/.spawn/$session_name.seed" ] \
+            || warn "A spawn seed is staged for $session_name; it stays staged for the next cs $session_name, since its tasks are for Claude Code."
         # Again under the lock: a run or a fenced take can have begun while the
         # update question or the pre-open command held up the open.
         _codex_refuse "$session_name" "$session_dir" "" "" ""
