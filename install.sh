@@ -1813,7 +1813,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "7276d9708cba23d21644402904e67748eb0dc9cbb6272c259c14bd7014a41b5a  bin/cs"
+    "f354f92e2548652b46f1b555636f72a09d7cb52f02bc2dc72c3b91b28ffcbae4  bin/cs"
     "bf6d2713171b17151ea2480bb09be1747638ae022827d9e8d290d659b8e01222  bin/cs-secrets"
     "84bfb03d8fbb623128b9c0094e59cf155f7c62ff7d91ea0032071bf539a1ec84  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
@@ -1897,8 +1897,8 @@ CS_PAYLOAD_SHA256=(
     "b587acc9f6327d6645d2b0baa389ab1542de5205ab07e269d9d7b8cdd26c5228  mods/cs-filter-chat/hooks/verdict.ts"
     "cef22e562812a337d9c8c75e353402bbcd27efff07453b14b590eb1e23e1d183  mods/cs-filter-chat/hooks/words.ts"
     "5931d6e6d31df2842ef60f90e2c5c208db4823e39b6f35865a64fa2b709c6ab6  mods/cs-filter-chat/hooks/draw.tsx"
-    "0380812bfd18707098b63d6181e1bad5684701fe63aee95abe5d09f1999b137a  completions/cs.bash"
-    "27096e3cd2b883500371f8e2269fa1d6e78429dec20bc42a6ad9460796e35f6b  completions/_cs"
+    "69c1d04e1075f916817f20149af8da53dddcd47fcd2c4dc0f1b2dae9b45af228  completions/cs.bash"
+    "10b872c5b107d1c5cb440c6c6f0267be0e8ea4f8dce2d0183b924808b3a36230  completions/_cs"
 )
 
 # Everything that lands in HOOKS_DIR, for the copy and cleanup loops. The

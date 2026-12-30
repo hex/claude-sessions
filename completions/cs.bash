@@ -182,7 +182,7 @@ _cs_completions() {
         # Reserved first words name a command rather than a target session, so
         # they complete alongside the session names.
         if [[ "${words[1]}" == "-msg" ]]; then
-            COMPREPLY=( $(compgen -W "log thread --reply" -- "$cur") )
+            COMPREPLY=( $(compgen -W "log thread --reply --codex" -- "$cur") )
         fi
         _cs_add_session_matches "$cur"
         return

@@ -7,7 +7,8 @@ All notable changes to cs are documented here. Release notes are also available 
 ## Unreleased
 
 ### Features
-- `cs <name> --codex` opens a session with Codex in place of Claude Code, in the same folder and with the same notes and secrets. The next `--codex` open asks whether to continue the Codex conversation, and `--resume` answers yes. The session's Claude conversation and a pending handoff stay as they were. cs refuses `--codex` with `--remote`, `--panes` or `-finish`, and for a group, a going unattended run, a fenced job or an encrypted session. See [Codex](docs/commands.md#codex).
+- `cs <name> --codex` opens a session with Codex, in the same folder and with the same notes and secrets. The next `--codex` open asks whether to continue the Codex conversation, and `--resume` answers yes. The session's Claude conversation and a pending handoff stay as they were. cs refuses `--codex` with `--remote`, `--panes` or `-finish`, and for a group, a going unattended run, a fenced job or an encrypted session. See [Codex](docs/commands.md#codex).
+- Claude Code and Codex can have one session open at the same time, one of each, opened in either order. Each hears at your next prompt that the other joined or left. Claude hands Codex work with `cs -msg --codex "<text>"`, and Codex's answer comes back by itself as mail. Neither can edit a file that the other changed and hasn't committed. On Claude's side a new hook, `edit-guard.sh`, checks each Write and Edit first. See [Claude Code and Codex side by side](docs/commands.md#claude-code-and-codex-side-by-side).
 
 ## 2026.12.4
 
