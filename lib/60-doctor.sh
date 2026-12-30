@@ -610,6 +610,48 @@ _doctor_check_checkouts() {
     done <<< "$rows"
 }
 
+_doctor_check_codex_profile() {
+    local file script prefix line event="" start="" post="" untrusted=""
+    file=$(_codex_profile_file)
+    [ -e "$file" ] || [ -L "$file" ] || return 0
+    script=$(_codex_hook_file)
+    if ! _codex_profile check 2>/dev/null; then
+        _doctor_warn "Codex profile: missing or changed cs hooks in $file. Check the file, open the session with --codex and trust both hooks in /hooks."
+        return
+    fi
+    if [ ! -f "$script" ] || [ ! -x "$script" ]; then
+        _doctor_warn "Codex profile: $script is missing or not executable. Run cs -update."
+        return
+    fi
+    # Codex numbers the groups within each event. Other hooks may precede
+    # ours, so report the presence of entries without claiming a hash match.
+    prefix=$(jq -nr --arg file "$file" '$file | @json') || return 1
+    prefix="[hooks.state.${prefix%\"}:"
+    local key='^(session_start|post_tool_use):[0-9]+:[0-9]+"\]$'
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "$prefix"*)
+                event=""
+                if [[ ${line#"$prefix"} =~ $key ]]; then
+                    event=${BASH_REMATCH[1]}
+                fi ;;
+            "["*) event="" ;;
+            'trusted_hash = "'?*'"')
+                case "$event" in
+                    session_start) start=yes ;;
+                    post_tool_use) post=yes ;;
+                esac ;;
+        esac
+    done < "$file"
+    [ -n "$start" ] || untrusted="SessionStart"
+    [ -n "$post" ] || untrusted="${untrusted:+$untrusted and }PostToolUse"
+    if [ -n "$untrusted" ]; then
+        _doctor_warn "Codex profile: no trust entry for $untrusted. Open the session with --codex and trust the hooks in /hooks."
+    else
+        _doctor_ok "Codex profile: $file has both trust entries and $script is executable"
+    fi
+}
+
 _doctor_check_shadow_ref() {
     local dir="${CLAUDE_SESSION_DIR:-$PWD}"
     if ! git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
@@ -623,9 +665,13 @@ _doctor_check_shadow_ref() {
     # id covers a plain shell in the session; CS_CLAUDE_SESSION_ID is the
     # launch id and goes stale after the first /clear, so it comes last.
     local uuid ref=""
-    uuid="${CLAUDE_CODE_SESSION_ID:-}"
-    [ -n "$uuid" ] || uuid=$(_read_local_state "${CLAUDE_SESSION_META_DIR:-$dir/.cs}/local/state" claude_session_id)
-    [ -n "$uuid" ] || uuid="${CS_CLAUDE_SESSION_ID:-}"
+    if [ "${CS_AGENT:-}" = codex ]; then
+        uuid=$(_read_local_state "${CLAUDE_SESSION_META_DIR:-$dir/.cs}/local/state" codex_session_id)
+    else
+        uuid="${CLAUDE_CODE_SESSION_ID:-}"
+        [ -n "$uuid" ] || uuid=$(_read_local_state "${CLAUDE_SESSION_META_DIR:-$dir/.cs}/local/state" claude_session_id)
+        [ -n "$uuid" ] || uuid="${CS_CLAUDE_SESSION_ID:-}"
+    fi
     if [[ "$uuid" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
         ref="refs/worktree/cs/session/$uuid"
     fi
@@ -646,6 +692,8 @@ _doctor_check_shadow_ref() {
         now=$(date +%s)
         age=$((now - ts))
         _doctor_ok "Shadow ref: $ref present (${age}s old)"
+    elif [ "${CS_AGENT:-}" = codex ]; then
+        _doctor_ok "Shadow ref: no snapshot for this conversation yet (autosave runs on apply_patch)"
     else
         local settings="${CS_CLAUDE_DIR:-$HOME/.claude}/settings.json" commands
         if [ -f "$settings" ] && command -v jq >/dev/null 2>&1 && _doctor_settings_parse_ok "$settings"; then
@@ -1408,6 +1456,7 @@ run_doctor() {
     _doctor_check_settings_valid
     _doctor_check_keychain
     _doctor_check_hooks_registered
+    _doctor_check_codex_profile
     _doctor_check_hook_files_executable
     _doctor_check_hook_drift
     _doctor_check_tui_build
