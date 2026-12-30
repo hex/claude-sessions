@@ -492,6 +492,10 @@ launch_claude_code() {
     # started the server. Only _group_launch_args names a group's launch, so
     # scripts can read the name as "this claude's shell is sandboxed".
     unset CS_GROUP_LAUNCH
+    # A cs run from Codex's shell inherits CS_AGENT=codex, by which
+    # codex-hook.sh and cs -doctor know a Codex conversation. Only _run_codex
+    # sets it.
+    unset CS_AGENT
 
     # claude remote-control builds no claude command line, so a group's
     # members (_group_attach_args) would not be attached.

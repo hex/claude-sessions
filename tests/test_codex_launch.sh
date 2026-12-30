@@ -478,6 +478,17 @@ test_a_live_session_keeps_the_codex_flag() {
         || { printf '%s\n' "$created"; return 1; }
 }
 
+# codex-hook.sh knows a Codex conversation by CS_AGENT=codex, and a cs run from
+# Codex's shell inherits it. The claude it opens must not.
+test_a_plain_open_drops_the_codex_mark() {
+    _codex_machine
+    create_test_session_with_git plain > /dev/null
+    printf '#!/bin/sh\necho "${CS_AGENT-unset}" > "%s"\n' "$TEST_TMPDIR/agent" > "$TEST_TMPDIR/bin/claude"
+    chmod +x "$TEST_TMPDIR/bin/claude"
+    CLAUDE_CODE_BIN="$TEST_TMPDIR/bin/claude" CS_AGENT=codex _cs plain < /dev/null
+    assert_eq unset "$(cat "$TEST_TMPDIR/agent")" "claude's CS_AGENT" || { printf '%s\n' "$OUT"; return 1; }
+}
+
 run_test test_codex_gets_the_session_as_toml_values
 run_test test_codex_opens_a_session_it_creates
 run_test test_codex_opens_a_feature_it_creates
@@ -494,5 +505,6 @@ run_test test_the_shell_follows_a_codex_open
 run_test test_codex_refuses_a_run_that_began_during_the_open
 run_test test_codex_leaves_a_staged_seed_to_claude
 run_test test_a_live_session_keeps_the_codex_flag
+run_test test_a_plain_open_drops_the_codex_mark
 
 report_results
