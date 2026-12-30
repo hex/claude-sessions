@@ -402,6 +402,7 @@ main() {
     local merge_feature=""
     local remote_flag="" remote_mode=""
     local panes_flag=""
+    local codex_flag=""
 
     # Validate inputs
     local wt_base="" wt_task=""
@@ -622,6 +623,10 @@ main() {
                 resume_flag="true"
                 shift
                 ;;
+            --codex)
+                codex_flag="true"
+                shift
+                ;;
             --remote)
                 remote_flag="true"
                 shift
@@ -644,7 +649,7 @@ main() {
                 shift
                 ;;
             *)
-                error "Unknown session command: $1. Use -secrets, -queue, -msg, -narrative, -conversations, -config, -usage, -tag, -features, -finish, --force, --resume, --remote, --permission-mode, --panes, or --no-panes."
+                error "Unknown session command: $1. Use -secrets, -queue, -msg, -narrative, -conversations, -config, -usage, -tag, -features, -finish, --force, --resume, --codex, --remote, --permission-mode, --panes, or --no-panes."
                 ;;
         esac
     done
@@ -721,7 +726,7 @@ main() {
     # which is another one, or none.
     cs_config_load "$session_dir"
 
-    check_dependencies
+    check_dependencies "$codex_flag"
 
     # Check for updates (non-blocking), then offer one on a terminal before
     # anything below opens or claims the session.
@@ -897,6 +902,12 @@ main() {
         _move_plain_conversations_at_open "$session_name" "$session_dir"
         migrate_session "$session_dir"
     fi
+    # Creating a session records an id for claude's first launch. codex runs
+    # instead, so the id would name a conversation that never was, and the
+    # next open in claude would ask to continue it.
+    if [ -n "$codex_flag" ] && [ "$is_new" = true ]; then
+        _unset_local_state "$session_dir/.cs/local/state" claude_session_id
+    fi
 
     if [ -n "$merge_feature" ]; then
         # The claude of a live fenced take cannot write .git, where /finish
@@ -917,8 +928,8 @@ $merge_feature
         esac
     fi
 
-    # Launch Claude Code
-    launch_claude_code "$session_name" "$session_dir" "$is_new" "$force_flag" "$merge_feature" "$remote_mode" "$resume_flag" "$launch_unattended"
+    # Launch Claude Code, or codex with --codex
+    launch_claude_code "$session_name" "$session_dir" "$is_new" "$force_flag" "$merge_feature" "$remote_mode" "$resume_flag" "$launch_unattended" "$codex_flag"
 }
 
 main "$@"

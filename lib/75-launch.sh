@@ -477,6 +477,8 @@ launch_claude_code() {
     # Set when the open runs where nobody sits (CS_UNATTENDED, which every
     # window cs opens carries): the checkout gate asks no question there.
     local launch_unattended="${8:-}"
+    # Set for `cs <name> --codex`: codex runs in claude's place.
+    local codex="${9:-}"
 
     # The spawn token (see the seed consumer below) proves THIS window to
     # THIS session only. Taken into a plain variable and dropped from the
@@ -727,6 +729,13 @@ launch_claude_code() {
             || warn "A spawn seed is staged for $session_name; it stays staged for the next cs $session_name, since claude remote-control takes no prompt to start it with."
         _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended" "" "" "$remote_mode"
         _serve_remote "$session_name" "$session_dir" "$remote_mode"
+    fi
+
+    # --codex runs codex in claude's place, under the lock, the traps and the
+    # exports above.
+    if [ -n "$codex" ]; then
+        _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended"
+        _run_codex "$session_name" "$session_dir"
     fi
 
     # Spawn seed: tasks and a brief staged by cs -spawn for this session.

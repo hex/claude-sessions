@@ -15,6 +15,7 @@ Commands:
   <name>              Create or resume session <name> (locks session)
   <name> --force      Override active session lock
   <name> --resume     Resume <name> without asking, or start fresh when it has no recorded conversation (for a launcher that cannot press a key)
+  <name> --codex      Open <name> with Codex in place of Claude Code, and offer to resume its Codex conversation at the next --codex open
   <name> --remote     Serve <name> through claude remote-control instead of opening claude (in its own window of the cs tmux session when run inside tmux)
   <name> --remote --permission-mode <mode>  The permission mode of the sessions the server starts (default: the mode CLAUDE_CODE_BIN sets, else default)
   <group> --panes     Open a group in one window of the cs tmux session: its own pane, then a pane for each member that is not open (CS_GROUP_PANES=all makes it the default)

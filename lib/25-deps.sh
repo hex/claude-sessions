@@ -1,4 +1,4 @@
-# ABOUTME: Dependency checks (claude binary) and session-name validation.
+# ABOUTME: Dependency checks (the claude or codex binary) and session-name validation.
 # ABOUTME: Rejects unsafe names before any filesystem work.
 
 # The command word of CLAUDE_CODE_BIN. Every launch site expands the value
@@ -14,15 +14,19 @@ _claude_bin_word() {
     printf '%s' "${1:-}"
 }
 
-check_dependencies() {
+check_dependencies() {  # [codex]
     local missing=()
 
-    local word
-    word=$(_claude_bin_word)
-    case "$word" in
-        ''|-*) error "CLAUDE_CODE_BIN must start with a command: '$CLAUDE_CODE_BIN'" ;;
-    esac
-    command -v "$word" >/dev/null 2>&1 || missing+=("claude-code")
+    if [ -n "${1:-}" ]; then
+        command -v codex >/dev/null 2>&1 || missing+=("codex")
+    else
+        local word
+        word=$(_claude_bin_word)
+        case "$word" in
+            ''|-*) error "CLAUDE_CODE_BIN must start with a command: '$CLAUDE_CODE_BIN'" ;;
+        esac
+        command -v "$word" >/dev/null 2>&1 || missing+=("claude-code")
+    fi
 
     if [ ${#missing[@]} -gt 0 ]; then
         error "Missing required dependencies: ${missing[*]}"

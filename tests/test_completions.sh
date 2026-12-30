@@ -739,6 +739,20 @@ test_unknown_session_command_error_lists_every_verb() {
         || { echo "  FAIL: the unknown-session-command error omits:$missing"; return 1; }
 }
 
+# --codex opens the session, so it is offered where the session's own options
+# are, and after it the options that go with it still complete.
+test_both_completions_offer_codex_after_a_session() {
+    put_built_cs_on_path
+    local out
+    out=$(bash_candidates_words "$BASH_COMP" cs some-session --co)
+    assert_eq "--codex" "$out" "bash cs <name> --co<TAB>" || return 1
+    out=$(bash_candidates_words "$BASH_COMP" cs some-session --codex --res)
+    assert_eq "--resume" "$out" "bash cs <name> --codex --res<TAB>" || return 1
+    require_tool zsh || return $?
+    out=$(zsh_candidates_words cs some-session --co)
+    assert_candidate "$out" "--codex" "zsh cs <name> <TAB> must offer --codex" || return 1
+}
+
 # -narrative takes exactly one subcommand, and a verb with no context arm in
 # the word-scanning loop falls through to the generic flag case: the completion
 # then re-offers the session-option list — including -narrative itself — where
@@ -781,6 +795,7 @@ run_test test_zsh_completion_offers_rotate_after_narrative
 run_test test_bash_completion_offers_rotate_after_the_global_narrative
 run_test test_zsh_completion_offers_rotate_after_the_global_narrative
 run_test test_every_session_subcommand_is_completed
+run_test test_both_completions_offer_codex_after_a_session
 run_test test_unknown_session_command_error_lists_every_verb
 
 # Every verb must answer --help, derived from the dispatch rather than a list

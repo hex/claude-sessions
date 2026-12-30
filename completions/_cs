@@ -327,6 +327,7 @@ _cs() {
             '-finish:Open the base and run /finish for a feature (integrate, then retire the worktree)'
             '--force:Override active session lock'
             '--resume:Resume without asking'
+            '--codex:Open the session with Codex in place of Claude Code'
             '--remote:Serve the session through claude remote-control'
             '--permission-mode:With --remote, the permission mode of the sessions it starts'
             '--panes:Open a group in one tmux window with a pane per member'
