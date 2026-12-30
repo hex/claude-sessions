@@ -2829,19 +2829,13 @@ fn unread_mail_count(meta_dir: &Path) -> u32 {
 const CLAUDE_LOCK: &str = "session.lock";
 const CODEX_LOCK: &str = "local/codex.lock";
 
+/// The live pid in Claude's seat and in Codex's, in that order.
 fn read_seats(meta_dir: &Path) -> (Option<u32>, Option<u32>) {
     (read_seat_pid(&meta_dir.join(CLAUDE_LOCK)), read_seat_pid(&meta_dir.join(CODEX_LOCK)))
 }
 
-/// Prefer Claude when both seats are occupied.
-#[cfg_attr(not(test), expect(dead_code, reason = "picker messages need both PIDs, callers checking only liveness need one"))]
-pub fn read_lock_pid(meta_dir: &Path) -> Option<u32> {
-    let (claude, codex) = read_seats(meta_dir);
-    claude.or(codex)
-}
-
-/// The pid a session's lock names when that process is running, by the rule
-/// cs and cs-secrets read a lock with (live_lock_pid): the text, surrounding
+/// The pid a seat's lock names when that process is running, by the rule
+/// cs and cs-secrets read a lock with (cs_seat_pid): the text, surrounding
 /// whitespace removed, is decimal digits only (no sign), and is_pid_alive
 /// holds for it, which rules out 0 and anything past 2147483647. Read at the
 /// moment of asking.
@@ -2855,8 +2849,10 @@ fn read_seat_pid(lock_file: &Path) -> Option<u32> {
     if is_pid_alive(pid) { Some(pid) } else { None }
 }
 
-/// The first lock we cannot read, including a dangling link or a lock
-/// whose parent directory we cannot search.
+/// The first of the two locks this user cannot read, or cannot look for because
+/// its folder is closed. A link that leads to nothing is such a lock.
+/// [`read_seats`] gives no pid for that seat, though it may be live. Twin of
+/// `_unreadable_session_lock` in lib/15-lock.sh.
 fn lock_unreadable(meta_dir: &Path) -> Option<PathBuf> {
     [CLAUDE_LOCK, CODEX_LOCK].into_iter().map(|file| meta_dir.join(file)).find(|lock| {
         match fs::File::open(lock) {
@@ -2910,7 +2906,8 @@ fn read_remote_pid(meta_dir: &Path, name: &str) -> Option<u32> {
 /// Why `cs -rm` refuses to remove session `name` at `path`, with or without
 /// --force and from any caller, while a `cs <name> --remote` server serves it
 /// ([`read_remote_pid`], read now); `None` when none does. Twin of
-/// `_remote_refuse_live` in lib/76-remote.sh; the message is its.
+/// `_remote_refuse_live` in lib/76-remote.sh; the message is its, with the
+/// codex open beside the server named too.
 pub fn served_refusal(name: &str, path: &Path) -> Option<String> {
     let meta = path.join(".cs");
     read_remote_pid(&meta, name).map(|pid| {
@@ -2922,11 +2919,14 @@ pub fn served_refusal(name: &str, path: &Path) -> Option<String> {
     })
 }
 
+/// Who has a session open, read now: [`lock_label`] of its two seats.
 pub fn read_lock_label(meta_dir: &Path) -> Option<String> {
     let (claude, codex) = read_seats(meta_dir);
     lock_label(claude, codex)
 }
 
+/// Who has a session open, for a refusal that has a person close it; `None`
+/// when both seats are empty. Twin of `cs_live_seats` in lib/02-shared.sh.
 fn lock_label(claude: Option<u32>, codex: Option<u32>) -> Option<String> {
     match (claude, codex) {
         (Some(claude), Some(codex)) => Some(format!("Claude pid {claude}, Codex pid {codex}")),
@@ -2936,6 +2936,8 @@ fn lock_label(claude: Option<u32>, codex: Option<u32>) -> Option<String> {
     }
 }
 
+/// Why a picker action refuses session `name`, which `holders` have open
+/// ([`read_lock_label`]).
 pub fn live_refusal(name: &str, holders: &str) -> String {
     format!("{name} is live ({holders}) — close it first")
 }
@@ -5820,21 +5822,21 @@ mod tests {
     }
 
     #[test]
-    fn read_lock_pid_prefers_claude_and_falls_back_to_live_codex() {
+    fn read_seats_names_both_agents_and_a_stale_claude_hides_no_codex() {
         let pid = std::process::id();
         let dir = std::env::temp_dir().join(format!("cs-seat-read-{pid}"));
         fs::create_dir_all(dir.join("local")).unwrap();
         fs::write(dir.join("local/codex.lock"), format!(" \t00{pid}\n")).unwrap();
         let mut claude = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         fs::write(dir.join("session.lock"), claude.id().to_string()).unwrap();
-        let both = read_lock_pid(&dir);
+        let both = read_seats(&dir);
         claude.kill().unwrap();
         claude.wait().unwrap();
         fs::write(dir.join("session.lock"), "2147483648").unwrap();
-        let fallback = read_lock_pid(&dir);
+        let codex_alone = read_seats(&dir);
         fs::remove_dir_all(dir).unwrap();
-        assert_eq!(both, Some(claude.id()));
-        assert_eq!(fallback, Some(pid), "a stale Claude seat must not hide Codex");
+        assert_eq!(both, (Some(claude.id()), Some(pid)));
+        assert_eq!(codex_alone, (None, Some(pid)), "a stale Claude seat must not hide Codex");
     }
 
     #[test]
@@ -5851,29 +5853,29 @@ mod tests {
     }
 
     #[test]
-    fn read_lock_pid_returns_none_for_missing_file() {
+    fn read_seats_finds_nobody_without_a_lock() {
         let dir = std::env::temp_dir().join(format!("cs-test-nolock-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
 
-        assert_eq!(read_lock_pid(&dir), None);
+        assert_eq!(read_seats(&dir), (None, None));
 
         fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn read_lock_pid_returns_none_for_stale_pid() {
+    fn read_seats_finds_nobody_behind_a_stale_pid() {
         let dir = std::env::temp_dir().join(format!("cs-test-stalelock-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         // PID 99999999 almost certainly doesn't exist
         fs::write(dir.join("session.lock"), "99999999").unwrap();
 
-        assert_eq!(read_lock_pid(&dir), None);
+        assert_eq!(read_seats(&dir), (None, None));
 
         fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn read_lock_pid_returns_pid_for_live_process() {
+    fn read_seats_returns_the_pid_of_a_live_process() {
         let dir = std::env::temp_dir().join(format!("cs-test-livelock-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let own_pid = std::process::id();
@@ -5883,7 +5885,7 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(read_lock_pid(&dir), Some(own_pid));
+        assert_eq!(read_seats(&dir), (Some(own_pid), None));
 
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -5892,16 +5894,16 @@ mod tests {
     // removed, is decimal digits naming a running process; a sign is not part
     // of a pid, so "+<pid>" names none even when <pid> is running.
     #[test]
-    fn read_lock_pid_reads_the_lock_by_the_one_lock_rule() {
+    fn read_seats_reads_a_lock_by_the_one_lock_rule() {
         let dir = std::env::temp_dir().join(format!("cs-test-lockrule-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let own_pid = std::process::id();
 
         fs::write(dir.join("session.lock"), format!("+{own_pid}")).unwrap();
-        assert_eq!(read_lock_pid(&dir), None, "a signed pid is not a pid");
+        assert_eq!(read_seats(&dir), (None, None), "a signed pid is not a pid");
 
         fs::write(dir.join("session.lock"), format!(" \t00{own_pid}\n\n")).unwrap();
-        assert_eq!(read_lock_pid(&dir), Some(own_pid), "whitespace and leading zeros are read past");
+        assert_eq!(read_seats(&dir), (Some(own_pid), None), "whitespace and leading zeros are read past");
 
         fs::remove_dir_all(&dir).unwrap();
     }
