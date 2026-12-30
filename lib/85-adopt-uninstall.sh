@@ -981,6 +981,11 @@ run_uninstall() {
     echo "  - Shell completions"
     echo "  - Update-check cache in $update_cache_dir/"
     echo "  - Hook entries in $settings_file"
+    local codex_profile
+    codex_profile=$(_codex_profile_file)
+    if [ -e "$codex_profile" ] || [ -L "$codex_profile" ]; then
+        printf '  - cs hook entries in %s\n' "$codex_profile"
+    fi
     echo "  - cs's rotate/wrap key bindings in $(_cs_keybindings_file)"
     echo ""
     read -p "Continue with uninstall? [y/N] " -n 1 -r
@@ -996,6 +1001,10 @@ run_uninstall() {
     echo ""
     info "Uninstalling cs..."
     echo ""
+
+    if [ -e "$codex_profile" ] || [ -L "$codex_profile" ]; then
+        _codex_profile_remove || warn "Kept $codex_profile. Remove the cs hook entries by hand."
+    fi
 
     # Remove binaries
     if [ -f "$install_dir/cs" ]; then

@@ -5,6 +5,7 @@
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=tests/test_lib.sh
 source "$SCRIPT_DIR/test_lib.sh"
+unset CODEX_HOME CS_AGENT
 
 # Stage the installed binaries cs -uninstall removes, in a fake HOME.
 _stage_install() {  # home
@@ -242,6 +243,20 @@ test_uninstall_names_a_startup_file_that_still_runs_shell_init() {
     assert_not_exists "$home/.config/cs/ripgrep-declined" "the installer's record of a no to its ripgrep offer is removed" || return 1
 }
 
+test_uninstall_codex_profile() {
+    local stub="$TEST_TMPDIR/mount-stub" output
+    export CODEX_HOME="$TEST_TMPDIR/codex"
+    mkdir "$CODEX_HOME"
+    _stage_install "$HOME"
+    _stub_mount_table "$stub" "/dev/disk3s5 on /System/Volumes/Data (apfs, local, journaled)" || return 1
+    source "$SCRIPT_DIR/../lib/76-codex-profile.sh"
+    echo 'model = "sample"' > "$CODEX_HOME/cs.config.toml"
+    _codex_profile_ensure || return 1
+    output=$(printf 'ynn' | PATH="$stub:$PATH" "$CS_BIN" -uninstall 2>&1) || return 1
+    assert_output_contains "$output" 'cs.config.toml' 'profile missing from uninstall list' || return 1
+    assert_eq 'model = "sample"' "$(cat "$CODEX_HOME/cs.config.toml")" 'only remove cs hooks' || return 1
+}
+
 run_test test_uninstall_with_a_live_session_removes_nothing
 run_test test_uninstall_names_a_startup_file_that_still_runs_shell_init
 run_test test_uninstall_rechecks_live_sessions_after_the_confirmation
@@ -250,4 +265,5 @@ run_test test_uninstall_rechecks_mounts_after_the_data_question
 run_test test_uninstall_keeping_secrets_keeps_age_state_and_removes_the_settings_lock
 run_test test_uninstall_names_each_session_whose_secrets_it_kept
 
+run_test test_uninstall_codex_profile
 report_results
