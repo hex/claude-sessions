@@ -12,10 +12,11 @@ All notable changes to cs are documented here. Release notes are also available 
 
 ### Fixes
 - `cs -encrypt` moves `.cs/task-archive/` into the vault. A session you encrypted with an earlier cs can still hold that folder in plaintext, so move it into `.cs/private/` yourself.
+- On Linux, with `COLUMNS` exported, cs could miss a running claude or codex, because `ps` cut its command line short.
 - A new release becomes Latest only once it's signed. Before, the README's install command failed for as long as the release's files took to build.
 
 ### Docs
-- The README and all the docs pages were checked against the code, and more than 100 older statements that didn't match it are corrected.
+- The README and the docs pages match the code again. A full check corrected more than 100 older statements.
 
 ### Known issues
 - Codex sessions have run live only on a Mac. On Linux only the test suites have run them.
