@@ -192,13 +192,13 @@ _take_session_lock() {  # meta_dir, claude|codex
 # that seat, so a killed codex would leave its lock for good in a session
 # nobody opens with --codex again, and the session would count as open in
 # Codex once another process gets that pid. Called while the openers' mutex is
-# held, under which a codex's lock is written. A lock this user cannot read, a
-# link and a directory stay: the next --codex open answers for them.
+# held, under which a codex's lock is written. A lock no pid could be read
+# from, a link and a directory stay: the next --codex open answers for them.
 _drop_dead_codex_lock() {  # meta_dir
     local lock_file
     lock_file=$(cs_seat_file "$1" codex)
     [ ! -L "$lock_file" ] && [ -f "$lock_file" ] && [ -r "$lock_file" ] || return 0
-    [ -z "$(cs_seat_pid "$1" codex)" ] || return 0
+    [ -n "$(read_lock_pid "$1" codex)" ] && [ -z "$(cs_seat_pid "$1" codex)" ] || return 0
     rm -f "$lock_file" || warn "Could not remove $lock_file, the lock of a Codex that has ended"
 }
 
@@ -272,6 +272,7 @@ acquire_session_lock() {
     # written through.
     _refuse_session_lock_not_a_file "$lock_file"
     echo "$$" > "$lock_file"
+    [ "$seat" != claude ] || _drop_dead_codex_lock "$meta_dir"
     _cs_unlock "$mutex"
     return 0
 }

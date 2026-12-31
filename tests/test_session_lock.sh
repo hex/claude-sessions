@@ -140,6 +140,14 @@ test_a_claude_open_clears_the_lock_of_a_dead_codex() {
     echo "$CODEX_HOLDER" > "$lock"
     "$CS_BIN" test-session <<< n > /dev/null 2>&1 || { echo "  FAIL: the open beside a live codex"; return 1; }
     assert_eq "$CODEX_HOLDER" "$(cat "$lock")" "a live codex's lock" || return 1
+    : > "$lock"
+    "$CS_BIN" test-session <<< n > /dev/null 2>&1 || true
+    assert_exists "$lock" "a lock that no pid could be read from" || return 1
+    echo 99999999 > "$lock"
+    echo "$CLAUDE_HOLDER" > "$CS_SESSIONS_ROOT/test-session/.cs/session.lock"
+    "$CS_BIN" test-session --force <<< n > /dev/null 2>&1 || { echo "  FAIL: the forced open"; return 1; }
+    assert_not_exists "$lock" "the dead codex's lock at a forced open" || return 1
+    echo "$CODEX_HOLDER" > "$lock"
     chmod 000 "$lock"
     "$CS_BIN" test-session <<< n > /dev/null 2>&1 || true
     chmod 600 "$lock"

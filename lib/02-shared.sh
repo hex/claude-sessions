@@ -996,8 +996,8 @@ _cs_edit_claim_paths() {  # log, other seat when it is live, meta_dir, seat, pat
                         links=$((links + 1))
                         # The slash keeps a line break at the target's end,
                         # which the substitution would drop.
-                        part=$(readlink "$folder/$part" && echo /) || return 2
-                        part=${part%"$nl/"}
+                        part=$(readlink -n "$folder/$part" && echo /) || return 2
+                        part=${part%/}
                         case "$part" in
                             *"$nl"*) return 2 ;;
                             /*) folder="" left="${part#/}/$left" ;;
