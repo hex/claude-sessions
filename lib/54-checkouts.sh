@@ -496,7 +496,7 @@ cs_checkout_sessions() {  # folder -> names, or rc 2 when unknown
     rec=$(cs_checkout_key "$folder") || return 2
     key="${rec%%$'\037'*}"
     top="${rec#*$'\037'}"
-    if ! ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null); then
+    if ! ps_out=$("${CS_PS_BIN:-ps}" -wwAo args= 2>/dev/null); then
         return 2
     fi
     for entry in "$SESSIONS_ROOT"/* "$SESSIONS_ROOT"/.[!.]* "$SESSIONS_ROOT"/..?*; do
@@ -2077,7 +2077,7 @@ _claim_require_stopped() {  # dir, group, id
     taker=$(_claim_taken_field "$1" session)
     _job_closed "$SESSIONS_ROOT/$2/.cs/local/jobs/$3" \
         && [ "$(_claim_taken_field "$1" generation)" = "$(_claim_generation "$1")" ] \
-        && [ -n "$taker" ] && ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null) \
+        && [ -n "$taker" ] && ps_out=$("${CS_PS_BIN:-ps}" -wwAo args= 2>/dev/null) \
         || error "cannot confirm that all writers of $2/$3 stopped; its reservation stays"
     ! cs_session_running "$taker" "$ps_out" \
         || error "session $taker still runs with the fence of $2/$3; its reservation stays until that session is closed"

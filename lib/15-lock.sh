@@ -338,7 +338,8 @@ _unreadable_session_lock() {  # meta_dir
 # --parent-session-id, with a space or =; or a codex started for it, by the
 # options _run_codex gives its name and folder with. The third argument names
 # the one asked about, or either. The launch's duplicate guard, which asks
-# about the seat it opens; reads CS_PS_BIN, and a ps that fails reads as
+# about the seat it opens; reads CS_PS_BIN, with -ww since a Linux ps cuts
+# each line at an exported COLUMNS; and a ps that fails reads as
 # neither running.
 # [ps output] lets a caller that asks about many sessions run ps once.
 # Prints nothing.
@@ -354,7 +355,7 @@ _cs_session_process_running() {  # session_name, uuid ("" when unbound), claude|
     if [ "$#" -ge 4 ]; then
         ps_out="$4"
     else
-        ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null || true)
+        ps_out=$("${CS_PS_BIN:-ps}" -wwAo args= 2>/dev/null || true)
     fi
     claude_name=$(cs_claude_name "$session_name")
     # An in-app /clear rebinds the recorded UUID while the live process's

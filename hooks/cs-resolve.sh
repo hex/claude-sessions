@@ -382,7 +382,7 @@ cs_is_shown_nested_child() {
 _cs_is_teammate() {
     local args=""
     [ -n "${CLAUDE_PID:-}" ] || return 1
-    args=$(ps -o args= -p "$CLAUDE_PID" 2>/dev/null) || return 1
+    args=$(ps -ww -o args= -p "$CLAUDE_PID" 2>/dev/null) || return 1
     [ -n "$args" ] || return 1
     # Padded on both sides so each match is the whole flag: --agent-idle-foo
     # shares a prefix with --agent-id and is not it.

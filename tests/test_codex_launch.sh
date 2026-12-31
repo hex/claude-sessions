@@ -305,10 +305,7 @@ test_an_open_that_lost_its_seat_leaves_the_record() {
         : > "$out"
         rm -f "$dir/.cs/local/codex.lock"
         {
-            for _ in $(seq 100); do
-                ! grep -q 'Continue previous' "$out" || break
-                sleep 0.1
-            done
+            wait_until grep -q 'Continue previous' "$out" || exit 1
             echo "$holder" > "$dir/.cs/local/codex.lock"
             echo "$holder theirs" > "$dir/.cs/local/codex-conversation"
             printf '%s' "$key"
@@ -624,7 +621,7 @@ open_again() {
     "$CS_BIN" "$CLAUDE_SESSION_NAME" "$@" < /dev/null > "$run/out" 2>&1 || rc=$?
     printf '%s:%s\n' "$rc" "$(tail -1 "$run/out" | sed $'s/\033\\[[0-9;]*m//g')" >> "$run/inner"
 }
-open_again --codex
+COLUMNS=80 open_again --codex
 CS_SESSIONS_ROOT="$CS_SESSIONS_ROOT/" open_again --codex
 open_again
 open_again --codex --force
