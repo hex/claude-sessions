@@ -510,8 +510,8 @@ from a terminal, with the session closed. It:
    stdin both times, never as an argument, and shows `diskutil`'s output only
    when a step fails.
 4. Moves `.cs/memory`, `.cs/plans`, the `.cs/local/` files listed under
-   `.cs/private` above, and `.cs/handoffs`, `.cs/checkpoints` and
-   `.cs/narrative-archive` into the volume.
+   `.cs/private` above, and `.cs/handoffs`, `.cs/checkpoints`,
+   `.cs/narrative-archive` and `.cs/task-archive` into the volume.
 5. Moves the session's conversations from your Claude Code config dir
    (`projects/<session path>/` under `$CLAUDE_CONFIG_DIR`, or `~/.claude`)
    into the volume's `claude-config/projects/`, where the encrypted session's

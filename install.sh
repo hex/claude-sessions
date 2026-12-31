@@ -1813,7 +1813,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "8a578cc34d1a59c0cb7a30324ace0b4de654bd354e709cca121112d8295cddc2  bin/cs"
+    "1431698a408bec2c10ce600f7acebcf50ae4ceeae034996aa16c120917bd97dd  bin/cs"
     "bf6d2713171b17151ea2480bb09be1747638ae022827d9e8d290d659b8e01222  bin/cs-secrets"
     "84bfb03d8fbb623128b9c0094e59cf155f7c62ff7d91ea0032071bf539a1ec84  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
@@ -1866,7 +1866,7 @@ CS_PAYLOAD_SHA256=(
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
     "acf1bbb3334ce6b4fd9b6e4041608bf4d58110ed4df6e336e799a6a4c49f57a7  mods/cs/hooks/cs-config.ts"
     "14f5ce0ead8854039f2dce9b29b678f1c1409301e97124317ca2dcc0b3bf0570  mods/cs/hooks/register.tsx"
-    "eef06e1c528836f0ced7e7f50d448e7feb5b61638068819694d578d6966d3b18  mods/cs/tips.json"
+    "60e89bcbb287158ddd07a643fefe97c45898e4dfa35ba00c8173a310a3a587c8  mods/cs/tips.json"
     "2f8d4b45beddd0b27b050f1c2eb08ebb25552b4dea5f33b9398318a2ef636985  mods/cs-update/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-update/hooks/hooks.json"
     "ce3ad400eb5a77f308d1536096adc1fb813747a048cb9529ced97cc0eb05d932  mods/cs-update/hooks/register.tsx"
@@ -1898,7 +1898,7 @@ CS_PAYLOAD_SHA256=(
     "cef22e562812a337d9c8c75e353402bbcd27efff07453b14b590eb1e23e1d183  mods/cs-filter-chat/hooks/words.ts"
     "5931d6e6d31df2842ef60f90e2c5c208db4823e39b6f35865a64fa2b709c6ab6  mods/cs-filter-chat/hooks/draw.tsx"
     "69c1d04e1075f916817f20149af8da53dddcd47fcd2c4dc0f1b2dae9b45af228  completions/cs.bash"
-    "10b872c5b107d1c5cb440c6c6f0267be0e8ea4f8dce2d0183b924808b3a36230  completions/_cs"
+    "3c716d4167c3086a31bcb7aa84b2a9b7a6eeabeeb1205dba510e21ff24421c9b  completions/_cs"
 )
 
 # Everything that lands in HOOKS_DIR, for the copy and cleanup loops. The

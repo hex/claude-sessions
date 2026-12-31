@@ -420,7 +420,8 @@ Run `cs <name>` in one terminal and `cs <name> --codex` in another, in either or
 **Uncommitted files.** While both are open, neither agent can edit a file that the other changed and hasn't committed. The refusal names the file. A commit or a revert frees it, and so does closing the agent that changed it. cs asks both agents to commit by path (`git commit -- <files>`).
 
 - This covers Claude's Write, Edit and NotebookEdit calls and Codex's patches, not a file that a shell command changes.
-- A file belongs to the one that last went to edit it. If you or a shell command had changed it before, those changes count as that agent's too, until a commit.
+- A file belongs to the one that last went to edit it. If you or a shell command changed it before or after, those changes count as that agent's too, until a commit.
+- A link and the file it leads to count as one file. A name typed in other letter case, such as `readme.md` for `README.md`, counts as another.
 - When Claude Code asks you to approve an edit, the protection starts once the edit lands, so Codex can change the file first.
 - Files under `.cs/`, files that git ignores and files outside a git repository aren't covered.
 

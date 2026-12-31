@@ -12,9 +12,10 @@ The installer configures Claude Code hooks that enable session management featur
 
 ## How a hook finds its session (`cs-resolve.sh`)
 
-Every hook but `edit-guard.sh`, which acts only in a session `cs` opened, opens by sourcing
-`cs-resolve.sh`, a library shipped alongside them and
-never registered against an event, and calling `cs_resolve_session`. The library
+Every hook opens by sourcing `cs-resolve.sh`, a library shipped alongside them and
+never registered against an event, and calling `cs_resolve_session`. `edit-guard.sh`, which
+runs before every edit, does so only for a claude without cs's variables, such as an
+agent-team teammate in a pane of its own. The library
 also carries the lead claim and the tests built on it (`cs_lead_claim`,
 `cs_lead_claim_end`, `cs_is_lead`, `cs_is_shown_nested_child`, described below), and
 `_cs_terminate_jsonl`, which repairs a JSONL tail left unterminated by
