@@ -44,11 +44,11 @@ _codex_handoff_waits() {  # meta_dir
 # normal end; this covers a codex that was killed. Runs from cs's EXIT trap,
 # after the seat is let go: a cs -msg --codex that put its record down before
 # that is answered here, and one that did it later finds the seat empty and
-# says it itself. With another codex in the seat by then (--force) the
-# requests can be its own.
+# says it itself. A request of another codex, which --force can leave running,
+# is left to that one (_mail_codex_is_anothers).
 _codex_close_requests() {
     local meta="$_CS_LOCK_META_DIR" file
-    [ -n "${_CS_CODEX_RAN:-}" ] && [ -z "$(cs_seat_pid "$meta" codex)" ] || return 0
+    [ -n "${_CS_CODEX_RAN:-}" ] || return 0
     for file in "$meta"/local/codex-requests/*.json; do
         [ -f "$file" ] && [ ! -L "$file" ] || continue
         file=${file##*/}
@@ -82,7 +82,6 @@ _run_codex() {  # session_name, session_dir, [resume]
     # armed rotation and the session lock. Without it the hooks know every
     # claude under this launch for a guest.
     unset CS_LEAD_CLAIM
-    _CS_CODEX_RAN=1
     # A user's Codex config can keep all but a few core variables from its
     # shell commands, so the ones cs and its hooks go by are set there by
     # name. CS_LEAD_PID is one: without it the hooks take a claude -p from that
@@ -118,6 +117,7 @@ _run_codex() {  # session_name, session_dir, [resume]
             [nN]) resume_id="" ;;
         esac
     fi
+    _CS_CODEX_RAN=1
     if [ -n "$resume_id" ]; then
         [ "$(cs_seat_pid "$dir/.cs" codex)" != "$$" ] \
             || cs_write_atomic "$talk" printf '%s %s\n' "$$" "$resume_id" \

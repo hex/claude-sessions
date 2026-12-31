@@ -113,7 +113,7 @@ test_codex_prompt_binds_and_interrupts() {
     _request 1-1-1 "" || return 1
     _request 1-1-2 prior || return 1
     "$hook" user-prompt <<< "$input" || return 1
-    assert_eq "$(jq -r .turn_id <<< "$input")" "$(jq -r .turn "$dir/codex-requests/1-1-1.json")" "queued request lost its turn" || return 1
+    assert_eq "$(jq -r .turn_id <<< "$input") $$" "$(jq -r '"\(.turn) \(.owner)"' "$dir/codex-requests/1-1-1.json")" "queued request lost its turn or its codex" || return 1
     assert_eq "$$ $(jq -r .session_id <<< "$input")" "$(cat "$dir/codex-conversation")" "wrong conversation" || return 1
     assert_eq "1-1-2" "$(jq -r 'select(.body|startswith("Codex was interrupted")) | .in_reply_to' "$dir"/mail/new/*.json)" "interrupted request lost" || return 1
 }

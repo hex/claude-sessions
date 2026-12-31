@@ -399,7 +399,7 @@ For launchers that cannot press a key, `cs <name> --resume` answers `y` without 
 
 Run `cs <name>` in one terminal and `cs <name> --codex` in another, in either order. Both work in the session's folder at once.
 
-- A session takes one of each. A second Claude Code still gets the already-open question, and so does a second Codex. `--force` overrides the lock of the agent you open, never the other's.
+- A session takes one of each. A second Claude Code still gets the already-open question, and so does a second Codex. `--force` overrides the lock of the agent you open, never the other's. A Codex that runs on without its lock still answers the requests it took.
 - The second open leaves the session as the first one prepared it: no `pre-open` command, no moved conversations, no migration.
 - Each agent hears at your next prompt that the other joined or left.
 - `cs <name> --remote` works beside Codex too.

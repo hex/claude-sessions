@@ -316,6 +316,64 @@ test_an_open_that_lost_its_seat_leaves_the_record() {
     kill "$holder"
 }
 
+# A request that a turn has taken, as Codex's hook leaves its record. Run in the
+# session's folder.
+_request_of() {  # id, pid of the cs whose codex took it
+    mkdir -p .cs/local/codex-requests
+    printf '{"id":"%s","thread":"a1b2c3","conversation":"%s","turn":"t","owner":"%s","closed":false}\n' \
+        "$1" "$UUID_A" "$2" > ".cs/local/codex-requests/$1.json"
+}
+
+# <id>:<body> of each mail Claude has in the session, without its advice.
+_told() {  # dir
+    local f
+    for f in "$1"/.cs/local/mail/new/*.json; do
+        [ ! -f "$f" ] || jq -r '"\(.in_reply_to):\(.body)"' "$f" | sed 's/request\. .*/request./'
+    done
+}
+
+# --force takes the seat of a codex that runs on. The open that took it ends
+# none of that codex's requests, neither when it is left at its question nor
+# when its own codex ends.
+test_a_forced_open_leaves_the_requests_of_the_codex_that_runs() {
+    _codex_machine
+    local dir
+    dir=$(create_test_session_with_git forced)
+    echo "codex_session_id: $UUID_A" > "$dir/.cs/local/state"
+    sleep 60 &
+    HOLDER=$!
+    echo "$HOLDER" > "$dir/.cs/local/codex.lock"
+    (cd "$dir" && _request_of 1-1-1 "$HOLDER" && _request_of 1-1-2 99999999) || return 1
+    printf '\033' > "$TEST_TMPDIR/keys"
+    _cs forced --codex --force < "$TEST_TMPDIR/keys"
+    assert_eq "130:" "$RC:$(_run_file 1 args)" "no codex started" || { printf '%s\n' "$OUT"; return 1; }
+    assert_eq "" "$(_told "$dir")" "so none ended" || return 1
+    echo "$HOLDER" > "$dir/.cs/local/codex.lock"
+    _cs forced --codex --force --resume < /dev/null
+    assert_eq "0:resume" "$RC:$(_run_file 1 args | head -1)" "a second codex ran" || { printf '%s\n' "$OUT"; return 1; }
+    assert_eq "1-1-2:Codex closed before it answered this request." "$(_told "$dir")" "the one of a codex that is gone ended" || return 1
+    assert_eq "1-1-1.json" "$(ls "$dir/.cs/local/codex-requests")" "the one that is worked on stays" || return 1
+}
+
+# The codex that lost its seat was killed: Claude hears it from its cs, while
+# the codex in the seat works on.
+test_an_open_that_lost_its_seat_ends_its_own_requests() {
+    _codex_machine
+    local dir
+    dir=$(create_test_session_with_git displaced)
+    sleep 60 &
+    HOLDER=$!
+    {
+        declare -f _request_of
+        printf 'UUID_A=%s\n_request_of 1-1-1 "$PPID"\n_request_of 1-1-2 %s\n' "$UUID_A" "$HOLDER"
+        printf 'echo %s > .cs/local/codex.lock\necho %s %s > .cs/local/codex-conversation\nexit 137\n' "$HOLDER" "$HOLDER" "$UUID_B"
+    } > "$FAKE_CODEX/then"
+    _cs displaced --codex < /dev/null
+    assert_eq 137 "$RC" "codex was killed" || { printf '%s\n' "$OUT"; return 1; }
+    assert_eq "1-1-1:Codex closed before it answered this request." "$(_told "$dir")" "its own request ended" || return 1
+    assert_eq "1-1-2.json" "$(ls "$dir/.cs/local/codex-requests")" "the other's stays" || return 1
+}
+
 # cs -rm --force can remove the session under a running codex: cs then ends
 # with codex's status, starts nothing and does not build the folder again.
 test_codex_leaves_when_its_session_was_removed() {
@@ -799,6 +857,8 @@ run_test test_codex_ignores_an_id_that_is_no_uuid
 run_test test_codex_starts_fresh_when_it_does_not_know_the_id
 run_test test_cs_records_the_conversation_and_ends_its_requests
 run_test test_an_open_that_lost_its_seat_leaves_the_record
+run_test test_a_forced_open_leaves_the_requests_of_the_codex_that_runs
+run_test test_an_open_that_lost_its_seat_ends_its_own_requests
 run_test test_codex_leaves_when_its_session_was_removed
 run_test test_codex_leaves_a_pending_rotation_to_claude
 run_test test_a_claude_started_by_codex_is_a_guest

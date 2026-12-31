@@ -604,7 +604,7 @@ _mail_codex_send() {  # thread or "", id of the message it answers or "", body
     record="$meta/local/codex-requests/$id.json"
     cs_mkdir_inside "$meta/local/codex-requests" \
         && cs_write_atomic "$record" jq -nc --arg id "$id" --arg thread "$thread" --arg conversation "$conversation" \
-            '{id: $id, thread: $thread, conversation: $conversation, turn: null, closed: false}' \
+            '{id: $id, thread: $thread, conversation: $conversation, turn: null, owner: null, closed: false}' \
         || error "Could not write $record, so nothing was sent"
     # codex queue takes the text as an argument alone. With = one that starts
     # with a dash is still the message.
@@ -649,9 +649,8 @@ _mail_codex_wake_note() {  # maildir
 #   --closed        kind notify: Codex closed before it answered. A request no
 #                   turn had taken still waits in its conversation, so its
 #                   record stays, marked closed, and is told once
-# The last two do nothing while the request's conversation is open in the codex
-# that has the seat, unless that codex is the one that runs them (CS_LEAD_PID):
-# it resumed the conversation and answers what was sent there.
+# The last two do nothing to a request that is another codex's to answer
+# (_mail_codex_is_anothers).
 # Prints nothing. Exit 0, also for an id with no record (answered already) and
 # for a second --closed of one that waits; 1 with a message on stderr for an
 # id that is not digits and dashes, a wrong option, no session, or mail that
@@ -681,20 +680,35 @@ _mail_codex_answer() {  # request id, [--interrupted|--closed]
     _cs_with_state_lock "$CLAUDE_SESSION_META_DIR/local/codex-requests" _mail_codex_end "$id" "$ending" "$body"
 }
 
+# Whether a request is for another codex to answer than the one under
+# CS_LEAD_PID, which --force can leave running beside it. One a turn has taken
+# is its owner's while that cs runs, by the rule of cs_seat_pid, whoever has
+# the seat or the conversation since; with the owner gone nobody answers it.
+# One no turn has taken is for the codex that has the seat and is in its
+# conversation.
+_mail_codex_is_anothers() {  # turn or "", owner, conversation
+    if [ -n "$1" ]; then
+        case "$2" in ''|0*|*[!0-9]*) return 1 ;; esac
+        [ "$2" != "${CS_LEAD_PID:-}" ] && _cs_pid_in_range "$2" && kill -0 "$2" 2>/dev/null
+    else
+        [ -n "$3" ] && [ "$(_mail_codex_conversation "$CLAUDE_SESSION_META_DIR")" = "$3" ] \
+            && [ "$(cs_seat_pid "$CLAUDE_SESSION_META_DIR" codex)" != "${CS_LEAD_PID:-}" ]
+    fi
+}
+
 # _mail_codex_answer's work, under the lock of the requests, so that two
 # endings of one request make one mail. The mail is written before the record
 # goes: a process killed between the two can repeat an answer, and the other
-# order would lose it. Decided; do not re-fix. Who is in the conversation is
-# asked in here as well: a turn takes a request under this lock, after its hook
-# has put its conversation on record.
+# order would lose it. Decided; do not re-fix. Whose the request is gets
+# decided in here as well: a turn takes one under this lock, after its hook has
+# put its conversation on record.
 _mail_codex_end() {  # request id, "" or --interrupted or --closed, body
     local id="$1" body="$3" kind=notify record="$CLAUDE_SESSION_META_DIR/local/codex-requests/$1.json"
-    local thread turn closed conversation maildir me now line answer
+    local thread turn owner closed conversation maildir me now line answer
     [ -f "$record" ] || return 0
-    IFS=$'\037' read -r thread turn closed conversation <<< "$(jq -r '[.thread // "", .turn // "", .closed // false, .conversation // "" | tostring] | join("\u001f")' "$record")" || true
+    IFS=$'\037' read -r thread turn owner closed conversation <<< "$(jq -r '[.thread // "", .turn // "", .owner // "", .closed // false, .conversation // "" | tostring] | join("\u001f")' "$record")" || true
     [ -n "$thread" ] || error "$record names no thread to answer in"
-    if [ -n "$2" ] && [ -n "$conversation" ] && [ "$(_mail_codex_conversation "$CLAUDE_SESSION_META_DIR")" = "$conversation" ] \
-        && [ "$(cs_seat_pid "$CLAUDE_SESSION_META_DIR" codex)" != "${CS_LEAD_PID:-}" ]; then
+    if [ -n "$2" ] && _mail_codex_is_anothers "$turn" "$owner" "$conversation"; then
         return 0
     fi
     case "$2:$turn" in

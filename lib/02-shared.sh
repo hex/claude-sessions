@@ -1035,6 +1035,7 @@ _cs_edit_claim_paths() {  # log, other seat when it is live, meta_dir, seat, pat
 #   thread        that mail's thread, which the answer joins
 #   conversation  the Codex conversation it was queued in
 #   turn          the turn working on it, null until that conversation takes it
+#   owner         the pid of the cs whose codex runs that turn, null until then
 #   closed        true once Claude was told that Codex closed before taking it
 # cs -msg --codex writes a record; cs -msg --codex-answer removes it.
 
@@ -1062,9 +1063,11 @@ cs_codex_requests_of() {  # meta_dir, conversation id, [turn id]
 # has taken, and whose "[cs request <id>]" stands in <prompt>, gets <turn>.
 # Prints the id of each request of the conversation that an EARLIER turn took
 # and never answered, a line each: that turn was interrupted, and the hook
-# answers it with cs -msg --codex-answer <id> --interrupted. An id is looked
-# up in the prompt, never read out of it. Exit 0; 1 without a conversation or
-# a turn, or when a record could not be written.
+# answers it with cs -msg --codex-answer <id> --interrupted, which leaves a
+# request to another codex that still runs the turn. An id is looked up in the
+# prompt, never read out of it. The turn's codex is the one under CS_LEAD_PID.
+# Exit 0; 1 without a conversation or a turn, or when a record could not be
+# written.
 cs_codex_requests_bind() {  # meta_dir, conversation id, turn id, prompt
     local dir
     [ -n "$2" ] && [ -n "$3" ] || return 1
@@ -1085,7 +1088,7 @@ _cs_codex_requests_take() {  # requests folder, meta_dir, conversation id, turn 
             "$4") ;;
             '')
                 case "$5" in *"[cs request $id]"*) ;; *) continue ;; esac
-                cs_write_atomic "$file" jq -c --arg turn "$4" '.turn = $turn' "$file" || rc=1
+                cs_write_atomic "$file" jq -c --arg turn "$4" --arg owner "${CS_LEAD_PID:-}" '.turn = $turn | .owner = $owner' "$file" || rc=1
                 ;;
             *) printf '%s\n' "$id" ;;
         esac

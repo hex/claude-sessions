@@ -365,7 +365,7 @@ Codex crashes, the refs stay.
 
 Three events serve the [Claude Code beside it](commands.md#claude-code-and-codex-side-by-side):
 
-- At each prompt, UserPromptSubmit gives Codex a note, once, that Claude Code joined or left. It saves which conversation Codex is in, for `cs -msg --codex`, and notes which of Claude's requests this turn takes. A request that an interrupted turn left open ends there, and Claude gets a mail about it.
+- At each prompt, UserPromptSubmit gives Codex a note, once, that Claude Code joined or left. It saves which conversation Codex is in, for `cs -msg --codex`, and notes which of Claude's requests this turn takes. A request that an interrupted turn left open ends there, and Claude gets a mail about it. One that another Codex still works on stays with that Codex.
 - Before an `apply_patch`, PreToolUse refuses the whole patch if Claude changed one of its files and hasn't committed it. Otherwise it claims each file for Codex, as `edit-guard.sh` does for Claude.
 - At the end of a turn, Stop mails Codex's last message to Claude for each request of that turn. SessionEnd mails Claude about the requests still open.
 

@@ -2671,10 +2671,10 @@ test_mail_to_a_name_in_other_letter_case_is_addressed_to_the_session_on_disk() {
 run_test test_mail_to_a_name_in_other_letter_case_is_addressed_to_the_session_on_disk
 
 # A request the sender's Codex has: its record, as cs -msg --codex writes it.
-_codex_request() {  # id, conversation, turn or ""
+_codex_request() {  # id, conversation, turn or "", [pid of the cs whose codex took it]
     mkdir -p "$CLAUDE_SESSION_META_DIR/local/codex-requests"
-    jq -nc --arg id "$1" --arg conversation "$2" --arg turn "$3" \
-        '{id: $id, thread: "a1b2c3", conversation: $conversation, turn: (if $turn == "" then null else $turn end)}' \
+    jq -nc --arg id "$1" --arg conversation "$2" --arg turn "$3" --arg owner "${4:-}" \
+        '{id: $id, thread: "a1b2c3", conversation: $conversation, turn: (if $turn == "" then null else $turn end), owner: $owner}' \
         > "$CLAUDE_SESSION_META_DIR/local/codex-requests/$1.json"
 }
 
@@ -2796,7 +2796,7 @@ and test it
 
 [cs request $id] Claude Code sent this from the same session. Your last message of this turn goes back to it by itself.|" \
         "$(tr '\0' '|' < "$TEST_TMPDIR/queued")" "what Codex gets" || return 1
-    assert_eq "{\"id\":\"$id\",\"thread\":\"$thread\",\"conversation\":\"$CODEX_TALK\",\"turn\":null,\"closed\":false}" \
+    assert_eq "{\"id\":\"$id\",\"thread\":\"$thread\",\"conversation\":\"$CODEX_TALK\",\"turn\":null,\"owner\":null,\"closed\":false}" \
         "$(cat "$TEST_TMPDIR/queued.record")" "the record is there before Codex has the text" || return 1
     echo "parser fixed" | "$CS_BIN" -msg --codex-answer "$id" || return 1
     out=$(CS_AGENT=codex "$CS_BIN" -msg) || return 1
@@ -2876,7 +2876,7 @@ test_a_request_taken_during_the_send_stays_open() {
     echo "$HOLDER" > "$meta/local/codex.lock"
     echo "$HOLDER $CODEX_TALK" > "$meta/local/codex-conversation"
     record=$(echo "$meta"/local/codex-requests/*.json)
-    jq -c '.turn = "turn-9"' "$record" > "$TEST_TMPDIR/taken" && mv "$TEST_TMPDIR/taken" "$record"
+    jq -c --arg owner "$HOLDER" '.turn = "turn-9" | .owner = $owner' "$record" > "$TEST_TMPDIR/taken" && mv "$TEST_TMPDIR/taken" "$record"
     rm "$TEST_TMPDIR/gate"
     wait "$REQUESTS_HOLDER" "$sending" || return 1
     assert_output_contains "$(cat "$TEST_TMPDIR/send")" "^0:sent to Codex" "the send" || return 1
@@ -2907,8 +2907,8 @@ test_a_turn_takes_no_request_while_another_is_ending_one() {
 # resumes the same conversation. What the first one ends is not the second's.
 test_a_codex_ends_no_request_of_the_one_that_resumed_its_conversation() {
     _codex_beside_sender
-    _codex_request 1-1-1 "$CODEX_TALK" turn-1
-    _codex_request 1-1-2 conv-a turn-1
+    _codex_request 1-1-1 "$CODEX_TALK" turn-1 "$HOLDER"
+    _codex_request 1-1-2 conv-a turn-1 $$
     CS_LEAD_PID=$$ "$CS_BIN" -msg --codex-answer 1-1-1 --closed || return 1
     CS_LEAD_PID=$$ "$CS_BIN" -msg --codex-answer 1-1-1 --interrupted || return 1
     assert_eq "" "$(_answers)" "the codex in the seat answers it" || return 1
@@ -2916,6 +2916,27 @@ test_a_codex_ends_no_request_of_the_one_that_resumed_its_conversation() {
     assert_eq "1-1-1 " "$(_open_requests)" "one of a conversation left ends" || return 1
     CS_LEAD_PID="$HOLDER" "$CS_BIN" -msg --codex-answer 1-1-1 --closed || return 1
     assert_eq "" "$(_open_requests)" "and the codex in the seat ends its own" || return 1
+}
+
+# And the first one goes on with what its turn took, whatever the second does in
+# that conversation. A turn whose codex is gone was cut short.
+test_a_running_codex_keeps_the_request_its_turn_took() {
+    _codex_beside_sender
+    local id
+    _codex_request 1-1-1 "$CODEX_TALK" ""
+    CS_LEAD_PID=$$ _requests cs_codex_requests_bind "$CODEX_TALK" turn-1 "[cs request 1-1-1]" || return 1
+    _codex_request 1-1-2 "$CODEX_TALK" turn-0 99999999
+    _codex_request 1-1-3 "$CODEX_TALK" turn-1 $$
+    for id in $(CS_LEAD_PID="$HOLDER" _requests cs_codex_requests_bind "$CODEX_TALK" turn-2 "something else"); do
+        CS_LEAD_PID="$HOLDER" "$CS_BIN" -msg --codex-answer "$id" --interrupted || return 1
+    done
+    assert_eq "1-1-1 1-1-3 " "$(_open_requests)" "the prompt of the second ends what a gone codex left" || return 1
+    CS_LEAD_PID="$HOLDER" "$CS_BIN" -msg --codex-answer 1-1-1 --closed || return 1
+    CS_LEAD_PID=$$ "$CS_BIN" -msg --codex-answer 1-1-3 --closed || return 1
+    assert_eq "1-1-1 " "$(_open_requests)" "each closes its own" || return 1
+    printf 'the answer' | CS_LEAD_PID=$$ "$CS_BIN" -msg --codex-answer 1-1-1 || return 1
+    assert_eq "$(printf '1-1-1 the answer\n1-1-2 Codex was interrupted before it answered this request.\n1-1-3 Codex closed before it answered this request.')" \
+        "$(_answers | awk -F'|' '{print $5, $6}' | sed 's/request\. .*/request./' | sort)" "one mail for each" || return 1
 }
 
 # An answer wakes an idle claude as any mail does, unless the budget is spent.
@@ -2937,6 +2958,7 @@ run_test test_a_codex_that_closed_during_the_send_is_told
 run_test test_a_request_taken_during_the_send_stays_open
 run_test test_a_turn_takes_no_request_while_another_is_ending_one
 run_test test_a_codex_ends_no_request_of_the_one_that_resumed_its_conversation
+run_test test_a_running_codex_keeps_the_request_its_turn_took
 run_test test_the_send_says_when_the_answer_will_not_wake_claude
 run_test test_codex_answers_a_request_once
 run_test test_codex_answers_that_are_empty_or_too_long
