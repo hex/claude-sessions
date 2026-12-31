@@ -109,7 +109,12 @@ test_what_needs_no_claim_and_what_it_cannot_tell() {
     rm "$META/local/edits"
     ln -s $'b.txt\nclaude\t-\t/x' "$DIR/lines"
     assert_eq "2:" "$(_claim codex "$DIR/lines")" "a link whose target holds a line break" || return 1
-    assert_not_exists "$META/local/edits" "which writes no line of its own" || return 1
+    mkdir "$DIR"/$'two\nlines'
+    ln -s $'two\nlines' "$DIR/folder"
+    assert_eq "2:" "$(_claim codex "$DIR/folder/x.txt")" "a link to a folder with one in its name" || return 1
+    ln -s $'b.txt\n' "$DIR/ending"
+    assert_eq "2:" "$(_claim codex "$DIR/ending")" "a link whose target ends in one" || return 1
+    assert_not_exists "$META/local/edits" "none of them writes a line" || return 1
     mkdir "$META/local/edits"
     assert_eq "2:" "$(_claim codex "$DIR/a.txt")" "a log that cannot be written" || return 1
 }
