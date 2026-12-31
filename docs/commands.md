@@ -406,18 +406,20 @@ Run `cs <name>` in one terminal and `cs <name> --codex` in another, in either or
 - `cs -rm`, `-archive`, `-encrypt` and a retire count the session as live while either agent has it open. A refusal names Codex when Codex holds it. `/finish` in a base goes on beside the base's other agent.
 - An unattended run and a fenced job don't start while Codex has the session open, since Codex has neither the run's rails nor the fence. A group can't send a job to a member that only Codex has open.
 
-**Handing work to Codex.** Claude runs `cs -msg --codex "<text>"`. The text becomes the next prompt in Codex's conversation, and Codex's last message of that turn comes back to Claude as mail, which wakes an idle Claude. `cs -msg --reply <thread>` carries on in the same thread. Claude also gets a mail when you interrupt or close Codex before it answers. If `CS_MAIL_WAKE_MAX` leaves no wake for the answer, the send says so.
+**Handing work to Codex.** Claude runs `cs -msg --codex "<text>"`. The text becomes the next prompt in Codex's conversation, and Codex's last message of that turn comes back to Claude as mail, which wakes an idle Claude. `cs -msg --reply <thread>` carries on in the same thread. If you close Codex before it answers, Claude gets a mail that says so. If you interrupt it, that mail comes with your next prompt there, or when you close it. If `CS_MAIL_WAKE_MAX` leaves no wake for the answer, the send says so.
 
 - Codex must have taken a prompt first, unless you resumed its conversation. Until then cs doesn't know the conversation, so it says so and sends nothing.
 - After `/new` in Codex, and before your first prompt there, the text still goes to the conversation you left.
+- What you type while Codex works on a request joins that turn. Claude gets the last message of the turn, even when it answers you.
 - Codex takes the text as a command-line argument, so `ps` shows it to other users of the machine while the send runs. Don't put a secret in it.
 - `cs -msg` in Codex's shell shows the session's mail and leaves it unread, so Claude still gets it.
 
 **Uncommitted files.** While both are open, neither agent can edit a file that the other changed and hasn't committed. The refusal names the file. A commit or a revert frees it, and so does closing the agent that changed it. cs asks both agents to commit by path (`git commit -- <files>`).
 
 - This covers Claude's Write, Edit and NotebookEdit calls and Codex's patches, not a file that a shell command changes.
+- A file belongs to the one that last went to edit it. If you or a shell command had changed it before, those changes count as that agent's too, until a commit.
 - When Claude Code asks you to approve an edit, the protection starts once the edit lands, so Codex can change the file first.
-- Files under `.cs/` and files outside a git repository aren't covered.
+- Files under `.cs/`, files that git ignores and files outside a git repository aren't covered.
 
 When Codex is the last to close a feature that `/finish` already landed, the base retires the feature at the end of its next turn. An idle Claude in the base isn't woken for it.
 

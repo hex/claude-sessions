@@ -369,7 +369,7 @@ Three events serve the [Claude Code beside it](commands.md#claude-code-and-codex
 - Before an `apply_patch`, PreToolUse refuses the whole patch if Claude changed one of its files and hasn't committed it. Otherwise it claims each file for Codex, as `edit-guard.sh` does for Claude.
 - At the end of a turn, Stop mails Codex's last message to Claude for each request of that turn. SessionEnd mails Claude about the requests still open.
 
-## edit-guard.sh (PreToolUse on Write/Edit/NotebookEdit)
+## edit-guard.sh (PreToolUse on Write/Edit/MultiEdit/NotebookEdit)
 
 Keeps Claude off a file that this session's Codex changed and hasn't committed, while both have [the session open](commands.md#claude-code-and-codex-side-by-side):
 - Refuses the edit with a `deny` that names the file and says what to do. Codex's hook refuses Codex the same way

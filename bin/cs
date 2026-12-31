@@ -2858,9 +2858,11 @@ cs_seat_news_told() {  # meta_dir, claude|codex, conversation id, pid or 0
 # spelling joined to the folder it is relative to, and the letter case a
 # folder was typed in reach the same line; the file's own name is taken as
 # given. Whether a path lies under .cs/ is asked of that folder too, so ".."
-# and a link lead no file past the guard. Not seen: files a shell command changes. Between a claim and the write
-# it was made for (a permission question can stand between them) the path has
-# no change to protect, and the other agent can claim it.
+# and a link lead no file past the guard. Not seen: files a shell command
+# changes, and files git ignores, which no commit could free. A path with
+# changes nobody claimed goes to the seat that claims it. Between a claim and
+# the write it was made for (a permission question can stand between them) the
+# path has no change to protect, and the other agent can claim it.
 cs_edit_claim() {  # meta_dir, claude|codex, absolute path...
     local dir other
     case "$2" in
