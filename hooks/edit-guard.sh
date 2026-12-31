@@ -8,22 +8,35 @@
 trap 'exit 0' EXIT
 set -u
 
-# Outside a session cs opened there is no other agent to tell apart, and none
-# can come where codex is not installed. Neither check starts a process, and
+# No codex comes where none is installed. The check starts no process, since
 # this runs before every edit. The profile `cs <name> --codex` writes counts
 # too, for a hook whose PATH lacks codex; it alone is not enough, since a file
 # changed before the first such open needs its claim when Codex comes.
-[ -n "${CLAUDE_SESSION_META_DIR:-}" ] || exit 0
 command -v codex >/dev/null 2>&1 || [ -f "${CODEX_HOME:-${HOME:-}/.codex}/cs.config.toml" ] || exit 0
 
 # Parse-checked before it is sourced: a truncated library is readable, and
 # sourcing it ends the hook at the syntax error.
-case "$0" in */*) _shared="${0%/*}/cs-shared.sh" ;; *) _shared=cs-shared.sh ;; esac
-# shellcheck source=cs-shared.sh
-[ -r "$_shared" ] && "${BASH:-/bin/bash}" -n "$_shared" 2>/dev/null && . "$_shared" 2>/dev/null
+case "$0" in */*) _hooks="${0%/*}" ;; *) _hooks=. ;; esac
+_library() {  # file name
+    # shellcheck disable=SC1090
+    [ -r "$_hooks/$1" ] && "${BASH:-/bin/bash}" -n "$_hooks/$1" 2>/dev/null && . "$_hooks/$1" 2>/dev/null
+}
+
+input=$(cat)
+
+# Outside a session there is no other agent to tell apart. A claude that cs
+# opened has the session's folder in its environment; an agent-team teammate
+# in a pane of its own has not, and cs_resolve_session finds it.
+if [ -z "${CLAUDE_SESSION_META_DIR:-}" ]; then
+    _library cs-resolve.sh
+    command -v cs_resolve_session >/dev/null 2>&1 && cs_resolve_session "$input" 2>/dev/null || exit 0
+fi
+[ ! -f "$CLAUDE_SESSION_META_DIR/local/disabled" ] || exit 0
+
+_library cs-shared.sh
 command -v cs_edit_claim >/dev/null 2>&1 || exit 0
 
-path=$(jq -r '
+path=$(printf '%s' "$input" | jq -r '
     (.tool_input | .file_path // .notebook_path // "") as $path
     | if $path == "" or ($path | startswith("/")) then $path else "\(.cwd)/\($path)" end' 2>/dev/null) || exit 0
 [ -n "$path" ] || exit 0
