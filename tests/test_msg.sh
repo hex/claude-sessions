@@ -2757,7 +2757,8 @@ test_codex_answers_that_are_empty_or_too_long() {
 # with the conversation it is in on record. The fake codex on PATH keeps the
 # arguments of its last run, ends as $FAKE_CODEX_RC says, and puts the pid
 # $FAKE_CODEX_SEAT in the seat, as a codex that opens meanwhile does, with
-# $FAKE_CODEX_RESUMES in the same conversation.
+# $FAKE_CODEX_RESUMES in the same conversation. $FAKE_CODEX_TAKES is the turn
+# that has taken the request by the time it ends.
 CODEX_TALK=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
 _codex_beside_sender() {
     mkdir -p "$TEST_TMPDIR/bin"
@@ -2768,6 +2769,9 @@ cp "$CLAUDE_SESSION_META_DIR"/local/codex-requests/*.json "$FAKE_CODEX_OUT.recor
 printf '%s\0' "$@" > "$FAKE_CODEX_OUT"
 [ -z "${FAKE_CODEX_SEAT:-}" ] || echo "$FAKE_CODEX_SEAT" > "$CLAUDE_SESSION_META_DIR/local/codex.lock"
 [ -z "${FAKE_CODEX_RESUMES:-}" ] || echo "$FAKE_CODEX_SEAT $3" > "$CLAUDE_SESSION_META_DIR/local/codex-conversation"
+[ -z "${FAKE_CODEX_TAKES:-}" ] || for f in "$CLAUDE_SESSION_META_DIR"/local/codex-requests/*.json; do
+    jq -c --arg turn "$FAKE_CODEX_TAKES" '.turn = $turn' "$f" > "$FAKE_CODEX_OUT.taken" && mv "$FAKE_CODEX_OUT.taken" "$f"
+done
 FAKE
     chmod +x "$TEST_TMPDIR/bin/codex"
     sleep 120 > /dev/null 2>&1 &
@@ -2844,6 +2848,43 @@ test_a_codex_that_closed_during_the_send_is_told() {
     assert_eq "false" "$(jq -r .closed "$CLAUDE_SESSION_META_DIR"/local/codex-requests/*.json)" "the codex that resumed the conversation answers it" || return 1
 }
 
+# A codex can resume the conversation and take the request while the send waits
+# to end it. That turn answers it, so the send leaves it alone.
+test_a_request_taken_during_the_send_stays_open() {
+    _codex_beside_sender
+    assert_output_contains "$(FAKE_CODEX_SEAT=$$ FAKE_CODEX_TAKES=turn-9 _msg --codex hi)" "^0:sent to Codex" "the send" || return 1
+    assert_eq "turn-9 false" "$(jq -r '"\(.turn) \(.closed)"' "$CLAUDE_SESSION_META_DIR"/local/codex-requests/*.json)" "the request" || return 1
+    assert_eq "" "$(_answers)" "Claude is told of no ending" || return 1
+}
+
+# An ending reads a request and writes it back: a turn that took it between the
+# two would be forgotten, and its answer with it.
+test_a_turn_takes_no_request_while_another_is_ending_one() {
+    local meta="$CLAUDE_SESSION_META_DIR" gate="$TEST_TMPDIR/gate" ending binding _
+    _codex_request 1-1-1 conv-a ""
+    touch "$gate"
+    (
+        # shellcheck source=../lib/02-shared.sh
+        source "$SCRIPT_DIR/../lib/02-shared.sh"
+        _cs_lock "$meta/local/codex-requests.mutex.lock" || exit 1
+        touch "$gate.held"
+        while [ -e "$gate" ]; do sleep 0.05; done
+    ) &
+    ending=$!
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e "$gate.held" ] && break; sleep 0.1; done
+    _requests cs_codex_requests_bind conv-a turn-1 "[cs request 1-1-1]" &
+    binding=$!
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        [ "$(jq -r .turn "$meta/local/codex-requests/1-1-1.json")" = null ] || break
+        sleep 0.1
+    done
+    assert_eq null "$(jq -r .turn "$meta/local/codex-requests/1-1-1.json")" "while the ending has the lock" || { rm "$gate"; wait "$ending" "$binding"; return 1; }
+    rm "$gate"
+    wait "$ending" || return 1
+    wait "$binding" || return 1
+    assert_eq turn-1 "$(jq -r .turn "$meta/local/codex-requests/1-1-1.json")" "and once it let it go" || return 1
+}
+
 # An answer wakes an idle claude as any mail does, unless the budget is spent.
 test_the_send_says_when_the_answer_will_not_wake_claude() {
     _codex_beside_sender
@@ -2860,6 +2901,8 @@ run_test test_a_codex_request_belongs_to_the_turn_that_takes_it
 run_test test_claude_sends_codex_work_and_gets_the_answer_in_its_thread
 run_test test_a_message_codex_cannot_take_is_refused_with_the_reason
 run_test test_a_codex_that_closed_during_the_send_is_told
+run_test test_a_request_taken_during_the_send_stays_open
+run_test test_a_turn_takes_no_request_while_another_is_ending_one
 run_test test_the_send_says_when_the_answer_will_not_wake_claude
 run_test test_codex_answers_a_request_once
 run_test test_codex_answers_that_are_empty_or_too_long

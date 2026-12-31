@@ -1068,17 +1068,26 @@ cs_codex_requests_of() {  # meta_dir, conversation id, [turn id]
 # up in the prompt, never read out of it. Exit 0; 1 without a conversation or
 # a turn, or when a record could not be written.
 cs_codex_requests_bind() {  # meta_dir, conversation id, turn id, prompt
-    local dir id file turn rc=0
+    local dir
     [ -n "$2" ] && [ -n "$3" ] || return 1
     dir=$(cs_local_dir "$1") || return 0
-    for id in $(cs_codex_requests_of "$1" "$2"); do
-        file="$dir/codex-requests/$id.json"
+    # Most prompts find no request, and the lock costs a fork or two.
+    [ -n "$(cs_codex_requests_of "$1" "$2")" ] || return 0
+    _cs_with_state_lock "$dir/codex-requests" _cs_codex_requests_take "$dir/codex-requests" "$@"
+}
+
+# cs_codex_requests_bind's work, under the lock that cs -msg --codex-answer
+# ends a request with: that one marks a request closed by writing it back.
+_cs_codex_requests_take() {  # requests folder, meta_dir, conversation id, turn id, prompt
+    local id file turn rc=0
+    for id in $(cs_codex_requests_of "$2" "$3"); do
+        file="$1/$id.json"
         turn=$(jq -r '.turn // ""' "$file" 2>/dev/null) || { rc=1; continue; }
         case "$turn" in
-            "$3") ;;
+            "$4") ;;
             '')
-                case "$4" in *"[cs request $id]"*) ;; *) continue ;; esac
-                cs_write_atomic "$file" jq -c --arg turn "$3" '.turn = $turn' "$file" || rc=1
+                case "$5" in *"[cs request $id]"*) ;; *) continue ;; esac
+                cs_write_atomic "$file" jq -c --arg turn "$4" '.turn = $turn' "$file" || rc=1
                 ;;
             *) printf '%s\n' "$id" ;;
         esac
