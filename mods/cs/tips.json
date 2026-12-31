@@ -81,6 +81,14 @@
       "text": "each prompt can bring up to five lines from this session's earlier conversations that share its rarer words; ask Claude to search those conversations and it uses the session-history skill"
     },
     {
+      "id": "cs.codex-open",
+      "text": "cs <name> --codex opens a session with Codex, in the same folder and with the same notes and secrets, alone or beside Claude Code; the next --codex open offers to continue its conversation"
+    },
+    {
+      "id": "cs.codex-work",
+      "text": "with Codex open beside Claude in one session, ask Claude to hand it work: Claude sends it with cs -msg --codex, and Codex's answer comes back by itself as mail"
+    },
+    {
       "id": "cs.other-sessions",
       "text": "when Claude learns a fact that another of your sessions needs, it sends it there and says so in one line; in /cs, the Other sessions row turns that off"
     }

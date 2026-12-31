@@ -2854,10 +2854,10 @@ cs_seat_news_told() {  # meta_dir, claude|codex, conversation id, pid or 0
 #      The hook lets the edit through
 # So a hook refuses an edit on status 1 with text, and on nothing else.
 # A path under the session's .cs/ and one in no git repository need no claim.
-# A path is recorded by the folder git resolves it to, so a link, a relative
-# spelling joined to the folder it is relative to, and the letter case a
-# folder was typed in reach the same line; the file's own name is taken as
-# given. Whether a path lies under .cs/ is asked of that folder too, so ".."
+# A path is recorded by the folder git resolves it to, so a link to a folder
+# or to the file, a relative spelling joined to the folder it is relative to,
+# and the letter case a folder was typed in reach the same line; the letter
+# case of the file's own name is taken as given. Whether a path lies under .cs/ is asked of that folder too, so ".."
 # and a link lead no file past the guard. Not seen: files a shell command
 # changes, and files git ignores, which no commit could free. A path with
 # changes nobody claimed goes to the seat that claims it. Between a claim and
@@ -2882,21 +2882,42 @@ cs_edit_claim() {  # meta_dir, claude|codex, absolute path...
 
 # cs_edit_claim's work, under the lock when the other seat is live.
 _cs_edit_claim_paths() {  # log, other seat when it is live, meta_dir, seat, path...
-    local log="$1" other="$2" meta="$3" seat="$4" path folder rest left part where up blob last name theirs="" tab=$'\t' nl=$'\n'
+    local log="$1" other="$2" meta="$3" seat="$4" path folder rest left part links where up blob last name theirs="" tab=$'\t' nl=$'\n'
     local claims=()
     shift 4
     for path in "$@"; do
         case "$path" in *"$nl"*) return 2 ;; /*) ;; *) return 2 ;; esac
         # The path from its root on, a name at a time: folder is what exists,
         # which the kernel leads through links and "..", and rest what does not
-        # exist below it, where ".." takes back the name before it.
-        folder="" rest="" left="${path#/}/"
+        # exist below it, where ".." takes back the name before it. A link that
+        # leads to a file is followed to that file, which is what the edit
+        # changes; links that lead in a circle end at the 40th.
+        folder="" rest="" left="${path#/}/" links=0
         while [ -n "$left" ]; do
             part=${left%%/*} left=${left#*/}
             case "$part" in
                 ''|.) ;;
                 ..) if [ -n "$rest" ]; then rest=${rest%/*}; else folder="$folder/.."; fi ;;
-                *) if [ -z "$rest" ] && [ -d "$folder/$part" ]; then folder="$folder/$part"; else rest="$rest/$part"; fi ;;
+                *)
+                    if [ -n "$rest" ]; then
+                        rest="$rest/$part"
+                    elif [ -d "$folder/$part" ]; then
+                        folder="$folder/$part"
+                    elif [ -L "$folder/$part" ] && [ "$links" -lt 40 ]; then
+                        links=$((links + 1))
+                        # The slash keeps a line break at the target's end,
+                        # which the substitution would drop.
+                        part=$(readlink -n "$folder/$part" && echo /) || return 2
+                        part=${part%/}
+                        case "$part" in
+                            *"$nl"*) return 2 ;;
+                            /*) folder="" left="${part#/}/$left" ;;
+                            *) left="$part/$left" ;;
+                        esac
+                    else
+                        rest="/$part"
+                    fi
+                    ;;
             esac
         done
         folder=${folder:-/} rest=${rest#/}
@@ -2905,6 +2926,8 @@ _cs_edit_claim_paths() {  # log, other seat when it is live, meta_dir, seat, pat
         where=$(_cs_git_at "$folder" rev-parse --show-toplevel --show-prefix 2>/dev/null) || continue
         path="${where%%"$nl"*}/"
         case "$where" in *"$nl"*) path="$path${where#*"$nl"}" ;; esac
+        # A link can lead into a folder with a line break in its name.
+        case "$path" in *"$nl"*) return 2 ;; esac
         up=${path%/}
         while [ -n "$up" ] && ! [ "$up" -ef "$meta" ]; do up=${up%/*}; done
         [ -z "$up" ] || continue
@@ -4898,7 +4921,7 @@ Usage: cs                             Open the session manager
 
 Commands:
   <name>              Create or resume session <name> (locks session)
-  <name> --force      Override active session lock
+  <name> --force      Override the active lock of the agent you open (Claude Code, or Codex with --codex)
   <name> --resume     Resume <name> without asking, or start fresh when it has no recorded conversation (for a launcher that cannot press a key)
   <name> --codex      Open <name> with Codex, alone or beside Claude Code, and offer to resume its Codex conversation at the next --codex open
   <name> --remote     Serve <name> through claude remote-control instead of opening claude (in its own window of the cs tmux session when run inside tmux)
@@ -5221,6 +5244,7 @@ _take_session_lock() {  # meta_dir, claude|codex
             # Verify: the create was ours only when the file still says so
             # (a force from another opener could have replaced it meanwhile).
             if [ "$(cat "$lock_file" 2>/dev/null)" = "$$" ]; then
+                [ "$seat" != claude ] || _drop_dead_codex_lock "$meta_dir"
                 _cs_unlock "$mutex"
                 return 0
             fi
@@ -5250,6 +5274,20 @@ _take_session_lock() {  # meta_dir, claude|codex
         # The file vanished between the failed create and the look at it, or
         # was just removed as stale: try the create again.
     done
+}
+
+# Removes the lock of a codex that no longer runs. Only a --codex open takes
+# that seat, so a killed codex would leave its lock for good in a session
+# nobody opens with --codex again, and the session would count as open in
+# Codex once another process gets that pid. Called while the openers' mutex is
+# held, under which a codex's lock is written. A lock no pid could be read
+# from, a link and a directory stay: the next --codex open answers for them.
+_drop_dead_codex_lock() {  # meta_dir
+    local lock_file
+    lock_file=$(cs_seat_file "$1" codex)
+    [ ! -L "$lock_file" ] && [ -f "$lock_file" ] && [ -r "$lock_file" ] || return 0
+    [ -n "$(read_lock_pid "$1" codex)" ] && [ -z "$(cs_seat_pid "$1" codex)" ] || return 0
+    rm -f "$lock_file" || warn "Could not remove $lock_file, the lock of a Codex that has ended"
 }
 
 # Acquire the lock of an open's own seat, through _take_session_lock: codex's
@@ -5322,6 +5360,7 @@ acquire_session_lock() {
     # written through.
     _refuse_session_lock_not_a_file "$lock_file"
     echo "$$" > "$lock_file"
+    [ "$seat" != claude ] || _drop_dead_codex_lock "$meta_dir"
     _cs_unlock "$mutex"
     return 0
 }
@@ -5388,7 +5427,8 @@ _unreadable_session_lock() {  # meta_dir
 # --parent-session-id, with a space or =; or a codex started for it, by the
 # options _run_codex gives its name and folder with. The third argument names
 # the one asked about, or either. The launch's duplicate guard, which asks
-# about the seat it opens; reads CS_PS_BIN, and a ps that fails reads as
+# about the seat it opens; reads CS_PS_BIN, with -ww since a Linux ps cuts
+# each line at an exported COLUMNS; and a ps that fails reads as
 # neither running.
 # [ps output] lets a caller that asks about many sessions run ps once.
 # Prints nothing.
@@ -5404,7 +5444,7 @@ _cs_session_process_running() {  # session_name, uuid ("" when unbound), claude|
     if [ "$#" -ge 4 ]; then
         ps_out="$4"
     else
-        ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null || true)
+        ps_out=$("${CS_PS_BIN:-ps}" -wwAo args= 2>/dev/null || true)
     fi
     claude_name=$(cs_claude_name "$session_name")
     # An in-app /clear rebinds the recorded UUID while the live process's
@@ -19199,7 +19239,7 @@ cs_checkout_sessions() {  # folder -> names, or rc 2 when unknown
     rec=$(cs_checkout_key "$folder") || return 2
     key="${rec%%$'\037'*}"
     top="${rec#*$'\037'}"
-    if ! ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null); then
+    if ! ps_out=$("${CS_PS_BIN:-ps}" -wwAo args= 2>/dev/null); then
         return 2
     fi
     for entry in "$SESSIONS_ROOT"/* "$SESSIONS_ROOT"/.[!.]* "$SESSIONS_ROOT"/..?*; do
@@ -20780,7 +20820,7 @@ _claim_require_stopped() {  # dir, group, id
     taker=$(_claim_taken_field "$1" session)
     _job_closed "$SESSIONS_ROOT/$2/.cs/local/jobs/$3" \
         && [ "$(_claim_taken_field "$1" generation)" = "$(_claim_generation "$1")" ] \
-        && [ -n "$taker" ] && ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null) \
+        && [ -n "$taker" ] && ps_out=$("${CS_PS_BIN:-ps}" -wwAo args= 2>/dev/null) \
         || error "cannot confirm that all writers of $2/$3 stopped; its reservation stays"
     ! cs_session_running "$taker" "$ps_out" \
         || error "session $taker still runs with the fence of $2/$3; its reservation stays until that session is closed"
@@ -24419,7 +24459,7 @@ _group_list() {  # --porcelain
     if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit list; return; fi
     members=$(_group_members "$_GROUP_DIR") || return 0
     states=$(agent_states)
-    ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null || true)
+    ps_out=$("${CS_PS_BIN:-ps}" -wwAo args= 2>/dev/null || true)
     while IFS= read -r m; do
         consent=no
         ! _group_consents "$_GROUP_NAME" "$m" || consent=yes
@@ -30943,7 +30983,7 @@ _encrypt_moves() {  # meta_dir
     for f in $(_private_local_names "$meta"); do
         [ -e "$meta/local/$f" ] && echo "local/$f private/$f"
     done
-    for f in handoffs checkpoints narrative-archive; do
+    for f in handoffs checkpoints narrative-archive task-archive; do
         [ -e "$meta/$f" ] && echo "$f private/$f"
     done
     return 0

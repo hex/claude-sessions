@@ -7,8 +7,25 @@ All notable changes to cs are documented here. Release notes are also available 
 ## Unreleased
 
 ### Features
-- `cs <name> --codex` opens a session with Codex, in the same folder and with the same notes and secrets. The next `--codex` open asks whether to continue the Codex conversation, and `--resume` answers yes. The session's Claude conversation and a pending handoff stay as they were. cs refuses `--codex` with `--remote`, `--panes` or `-finish`, and for a group, a going unattended run, a fenced job or an encrypted session. See [Codex](docs/commands.md#codex).
-- Claude Code and Codex can have one session open at the same time, one of each, opened in either order. Each hears at your next prompt that the other joined or left. Claude hands Codex work with `cs -msg --codex "<text>"`, and Codex's answer comes back by itself as mail. Neither can edit a file that the other changed and hasn't committed. On Claude's side a new hook, `edit-guard.sh`, checks each Write and Edit first. See [Claude Code and Codex side by side](docs/commands.md#claude-code-and-codex-side-by-side).
+- `cs <name> --codex` opens a session with Codex, in the same folder and with the same notes and secrets. Codex asks you once to trust the folder and six cs hooks: accept all six. The next `--codex` open asks whether to continue the Codex conversation, and `--resume` answers yes. The session's Claude conversation and a pending handoff stay as they were. cs refuses `--codex` with `--remote`, `--panes` or `-finish`, and for a group, a going unattended run, a fenced job or an encrypted session. See [Codex](docs/commands.md#codex).
+- Claude Code and Codex can have one session open at the same time, one of each, opened in either order. Each hears at your next prompt that the other joined or left. Claude hands Codex work with `cs -msg --codex "<text>"`, and Codex's answer comes back by itself as mail. Neither can edit a file that the other changed and hasn't committed. On Claude's side a new hook, `edit-guard.sh`, checks each Write and Edit first, which takes about a tenth of a second on a machine with Codex installed. See [Claude Code and Codex side by side](docs/commands.md#claude-code-and-codex-side-by-side).
+
+### Fixes
+- `cs -encrypt` moves `.cs/task-archive/` into the vault. A session you encrypted with an earlier cs can still hold that folder in plaintext, so move it into `.cs/private/` yourself.
+- On Linux, with `COLUMNS` exported, cs could miss a running claude or codex, because `ps` cut its command line short.
+- A new release becomes Latest only once it's signed. Before, the README's install command failed for as long as the release's files took to build.
+
+### Docs
+- The README and the docs pages match the code again. A full check corrected more than 100 older statements.
+
+### Known issues
+- Codex sessions have run live only on a Mac. On Linux only the test suites have run them.
+- The check on uncommitted files works while both agents are open. It doesn't see a file that a shell command changes or one that git ignores, and a name typed in other letter case counts as another file.
+- What you type to Codex while it works on a request from Claude joins that turn, so Claude can get the answer to you in place of its own.
+- When `--force` opens a second Codex, Claude can hear that the first one closed before it took a request, and still get its answer later. The conversation of the first one can also be the one that the next `--codex` open offers.
+- After a crash, Claude can get an answer twice, or a request can stay open until the program that got the old process id ends.
+- When Codex crashes or its terminal closes, its autosave snapshot stays until a Claude Code conversation opens the session 14 days later.
+- `CS_SECRETS_PASSWORD` doesn't reach the commands Codex runs when your Codex config keeps your environment from them.
 
 ## 2026.12.4
 

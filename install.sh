@@ -1813,13 +1813,13 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "b768855509fd052f3c35d0a9fea2b9dff4527ccd29d526dadd94ad12e6fc3aae  bin/cs"
+    "90d2130155def891303ebff368e45569e7d74c604330aeb04308d0d5def0d0d2  bin/cs"
     "bf6d2713171b17151ea2480bb09be1747638ae022827d9e8d290d659b8e01222  bin/cs-secrets"
     "84bfb03d8fbb623128b9c0094e59cf155f7c62ff7d91ea0032071bf539a1ec84  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
     "86585c88b5cba0ce93f2fa9f78cacf63e4583434887d5efe8957a54f48b958cf  hooks/codex-hook.sh"
-    "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "c53487a382052bff9c7342f33b3073b931cedb738bbb759939cad9303d41501c  hooks/cs-shared.sh"
+    "727727c232ded2f3a0e94c2730b3072da401d3b5a3517a90a18140fdac66bc29  hooks/cs-resolve.sh"
+    "5bbc8415a3560cd4cb28710d3c2a99ef12fd7515a9509925a685c92b1963c71c  hooks/cs-shared.sh"
     "d36ce0fea3a23b36b45ce388b94353f6c1cb8d37d00414714cac645be98e8733  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "335f11e1e5d002675b4506150b747edffbe71a8ab0c995de86d065e61c734b7b  hooks/memory-index-guard.sh"
@@ -1842,7 +1842,7 @@ CS_PAYLOAD_SHA256=(
     "2736fd914673827102dd9e1ec60b1c385d8cfef56bac3b8579fde953d22fdbcb  hooks/session-auto-approve.sh"
     "d5f130d55a1f55126544b9c749b4f339d3a5ae213dfde389f4cc9be51bfeaf2b  hooks/scope-prompt.sh"
     "216948bb2f857258ee53ae78e60e9d7df32ab01f6207aa149688afa9cc3f3806  hooks/session-history-mirror.sh"
-    "503f4334874b18a5982079d262ca658772165a982b06a43ff73dcacb4bf72127  hooks/edit-guard.sh"
+    "96303c15c581673ca3e36d6df87b8390b18264f360aa247d91e91b4beee330bc  hooks/edit-guard.sh"
     "9e06eaa16960dff49881234c8a479c2f8d2dd8d672283056e1591c4528e755ab  commands/checkpoint.md"
     "5e2d95e69e5a6fe849ec7301f0f4c5844a308f14564af6089e25cb49763390cb  commands/wrap.md"
     "08f416f3d67c183d466d02f3909c79f8cc00da9b9a396d3cafd77c438f33e898  skills/store-secret/SKILL.md"
@@ -1866,7 +1866,7 @@ CS_PAYLOAD_SHA256=(
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
     "acf1bbb3334ce6b4fd9b6e4041608bf4d58110ed4df6e336e799a6a4c49f57a7  mods/cs/hooks/cs-config.ts"
     "14f5ce0ead8854039f2dce9b29b678f1c1409301e97124317ca2dcc0b3bf0570  mods/cs/hooks/register.tsx"
-    "eef06e1c528836f0ced7e7f50d448e7feb5b61638068819694d578d6966d3b18  mods/cs/tips.json"
+    "60e89bcbb287158ddd07a643fefe97c45898e4dfa35ba00c8173a310a3a587c8  mods/cs/tips.json"
     "2f8d4b45beddd0b27b050f1c2eb08ebb25552b4dea5f33b9398318a2ef636985  mods/cs-update/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-update/hooks/hooks.json"
     "ce3ad400eb5a77f308d1536096adc1fb813747a048cb9529ced97cc0eb05d932  mods/cs-update/hooks/register.tsx"
@@ -1898,7 +1898,7 @@ CS_PAYLOAD_SHA256=(
     "cef22e562812a337d9c8c75e353402bbcd27efff07453b14b590eb1e23e1d183  mods/cs-filter-chat/hooks/words.ts"
     "5931d6e6d31df2842ef60f90e2c5c208db4823e39b6f35865a64fa2b709c6ab6  mods/cs-filter-chat/hooks/draw.tsx"
     "69c1d04e1075f916817f20149af8da53dddcd47fcd2c4dc0f1b2dae9b45af228  completions/cs.bash"
-    "10b872c5b107d1c5cb440c6c6f0267be0e8ea4f8dce2d0183b924808b3a36230  completions/_cs"
+    "3c716d4167c3086a31bcb7aa84b2a9b7a6eeabeeb1205dba510e21ff24421c9b  completions/_cs"
 )
 
 # Everything that lands in HOOKS_DIR, for the copy and cleanup loops. The

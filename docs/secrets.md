@@ -24,7 +24,7 @@ The encrypted file backend uses AES-256-CBC with PBKDF2 key derivation (100,000 
 - Accidental git commits of the secrets directory
 - Backup/sync services copying plaintext credentials
 
-It does not protect against someone who holds a copy of `~/.cs-secrets` (a backup, a synced home directory): the salt is in the copy and the user and host names are guessable, so the default key is recoverable from the copy alone. Set `CS_SECRETS_PASSWORD` to use an explicit master password instead of the derived key, or use the Keychain backend on macOS.
+It does not protect against someone who holds a copy of `~/.cs-secrets` (a backup, a synced home directory): the salt is in the copy and the user and host names are guessable, so the default key is recoverable from the copy alone. Set `CS_SECRETS_PASSWORD` to use an explicit master password instead of the derived key, or use the Keychain backend on macOS. Set it before you store the first secret: a store written without it does not open once you set it, and the reverse.
 
 Check which backend is active: `cs -secrets backend`
 
@@ -68,7 +68,7 @@ cs -secrets set my_secret
 # Delete a secret
 cs -secrets rm API_KEY
 
-# Delete ALL secrets for a session
+# Delete ALL secrets for a session, and its age pins and digest record
 cs -secrets purge
 
 # Export all secrets as environment variables. Each is namespaced as
@@ -84,7 +84,7 @@ cs -secrets --session my-session list
 
 `set`, `rm`, `import-file` and `migrate-backend` refuse a session name the sessions root does not have (`No session named '<name>' in <root>`), on both backends: a value stored under a removed session's name, or under the old name of a renamed one, is a value no session reads. `purge` takes such a name: purging is how you remove the secrets a removed session left. Every command that takes a session, `purge` included, refuses a name that is a path (`.`, `..`, or a name holding `/` or `\`) with the same message.
 
-From inside a cs session, a command that writes another session's secrets (`set`, `rm`, `purge`, `rename`, `import-file`, `migrate`, `migrate-backend`, `export-file`, `age add` and `age remove`) stops with an error while that session's claude or codex is running: `session <caller> cannot change the secrets of session <target> while it is live (pid <pid>); --force does not override that from another session. Close <target> first.` `rename` writes both names' secrets, so it stops when either the old or the new name is live. This holds for `cs <target> -secrets`, `cs -secrets --session <target>` and `cs-secrets -s <target>` alike. The same holds while one of the target's features (`<target>@<task>`) is running, since a base's secrets are its features' too: `session <caller> cannot change the secrets of session <target> while its feature <target>@<task> is live (pid <pid>); ...`. A codex reads `Codex pid <pid>` there, and with both open the message names both. Liveness is the pid in a session's `.cs/session.lock` or `.cs/local/codex.lock`: its text, surrounding whitespace removed, is a decimal number from 1 to 2147483647 that names a running process. A feature session writes its base's secrets, since they are its own, while the base or the feature itself is running. While a sibling feature (`<target>@<other-task>`) is running, the feature's `set` still adds a name the base does not hold yet, and every other write waits for the sibling. A name counts as held when a stored one exports as the same `CS_SECRET_<NAME>` variable, so `api-key` beside a stored `api_key` waits too, and the refusal ends `A feature adds only a name <target> does not hold yet while another feature runs; <target> already stores <name>, exported as CS_SECRET_<NAME>.` A `set` waits as well when cs-secrets cannot read the base's stored names. Only the base writes them whatever its features are doing. Reads (`get`, `list`, `export`), an idle or closed session, and a terminal outside every session are not affected. To store a secret in a session that is running, run `cs -secrets set <name>` inside that session; `cs-secrets --help` says so under `-s, --session`.
+From inside a cs session, a command that writes another session's secrets (`set`, `rm`, `purge`, `rename`, `import-file`, `migrate`, `migrate-backend`, `export-file`, `age add` and `age remove`) stops with an error while that session's claude or codex is running: `session <caller> cannot change the secrets of session <target> while it is live (pid <pid>); --force does not override that from another session. Close <target> first.` `rename` writes both names' secrets, so it stops when either the old or the new name is live. This holds for `cs <target> -secrets`, `cs -secrets --session <target>` and `cs-secrets -s <target>` alike. The same holds while one of the target's features (`<target>@<task>`) is running, since a base's secrets are its features' too: `session <caller> cannot change the secrets of session <target> while its feature <target>@<task> is live (pid <pid>); ...`. A codex reads `Codex pid <pid>` there, and with both open the message names both. Liveness is the pid in a session's `.cs/session.lock` or `.cs/local/codex.lock`: its text, surrounding whitespace removed, is a decimal number from 1 to 2147483647 that names a running process. A feature session writes its base's secrets, since they are its own, while the base or the feature itself is running. While a sibling feature (`<target>@<other-task>`) is running, the feature's `set` still adds a name the base does not hold yet, and cs-secrets refuses every other write. A name counts as held when a stored one exports as the same `CS_SECRET_<NAME>` variable, so it refuses `api-key` beside a stored `api_key` too, and the refusal ends `A feature adds only a name <target> does not hold yet while another feature runs; <target> already stores <name>, exported as CS_SECRET_<NAME>.` It refuses a `set` as well when it cannot read the base's stored names. Only the base writes them whatever its features are doing. Reads (`get`, `list`, `export`), a session with no claude or codex running, and a terminal outside every session are not affected. To store a secret in a session that is running, run `cs -secrets set <name>` inside that session; `cs-secrets --help` says so under `-s, --session`.
 
 cs-secrets refuses a write addressed to a feature session itself (`--session <base>@<task>` or `-s <base>@<task>`) before it writes, locks or creates anything, with `<base>@<task> is a feature of session <base>, and a feature uses its base's secrets and age recipients. Run it with --session <base>.` The one exception is `purge`. It only removes, so it clears a store, Keychain entries or a pin list kept under the feature's own name, and it creates nothing. `cs <base>@<task> -secrets` names the base, so its writes are not affected. Reads addressed to a feature (`get`, `list`, `export`, `age list`) change nothing and find only what the stores hold under the feature's own name.
 
@@ -127,11 +127,11 @@ cs-secrets keys every store by the session's name: the Keychain entries `cs:<ses
 cs -secrets --session old-name rename new-name
 ```
 
-`rename` reads the new name, its last argument, literally, so a session named `purge` or `--redact` is a name here, not a command or an option. Options such as `--session` go before `rename`; `rename` refuses a word before it or after the new name (`rename takes <new-session-name>; got 1 more word`).
+`rename` reads the new name, its last argument, literally, so a session named `purge` or `--redact` is a name here, not a command or an option. Options such as `--session` go before `rename`; `rename` refuses a word after the new name (`rename takes <new-session-name>; got 1 more word`), and a word before it leaves the line without a command (`got 3 words and no command`).
 
 `rename` refuses while the sessions root still has the old name, when it does not have the new one, when either name is a feature session (`<base>@<task>`), which keeps its base's secrets, and when the new name already has Keychain secrets, an encrypted store or age state. It never merges or overwrites. It takes the same per-session locks as `set`, `rm`, `purge`, `export-file`, `age add` and `age remove`, for both names, so a write that lands during a rename moves with the session or waits for the move. An `age add`, `age remove` or `export-file` for the old name that waited then refuses it, since that session no longer exists. On a Mac it reads and moves Keychain entries on either backend, since the Keychain keeps what a session stored there after you switch to the encrypted backend, and it refuses when it cannot read the Keychain. Elsewhere it reads the Keychain only on the Keychain backend.
 
-A move that fails, or gets a Ctrl-C or `kill`, puts back what it moved and exits with an error. Once every value is under the new name, neither Ctrl-C, `kill` nor a lock file it cannot remove stops it: it finishes and exits 0, names any such lock file on stderr for you to remove, and the picker never moves the directory back away from its secrets. A move that `kill -9` ends, or that cannot put a value back, still loses no secret. `rename` stores every Keychain entry under the new name and reads it back before it deletes any old entry, and links each file under the new name before it unlinks the old one. `~/.cs-secrets/.rename.<old>` records the move until it finishes, so running the same command again completes it. While that file exists, `rename` refuses to move the old name to any other name and prints the command that finishes the first move. `rename` reads the file only once it holds both names' write locks, so a second `rename` that waited on the first finds it.
+A move that fails, or gets a Ctrl-C or `kill`, puts back what it moved and exits with an error. Once every value is under the new name, neither Ctrl-C, `kill` nor a lock file it cannot remove stops it: it finishes and exits 0, names any such lock file on stderr for you to remove, and the picker never moves the directory back away from its secrets. A move that `kill -9` ends, or that cannot put a value back, still loses no secret. `rename` stores every Keychain entry under the new name and reads it back before it deletes any old entry, and links each file under the new name before it unlinks the old one. `~/.cs-secrets/.rename.<old>` records the move until it finishes, so running the same command again completes it. A rerun that fails puts nothing back: it keeps the file, and you run the command again. While that file exists, `rename` refuses to move the old name to any other name and prints the command that finishes the first move. `rename` reads the file only once it holds both names' write locks, so a second `rename` that waited on the first finds it.
 
 ### No session name?
 
@@ -198,8 +198,8 @@ cs -secrets export-file
 ```
 
 **How it works:**
-- Each machine has two keys, which cs makes on the first `age init` or
-  export. `ssh-keygen` makes its ssh-ed25519 key pair, `~/.cs-secrets/id_ed25519`
+- Each machine has two keys, which cs makes on the first `age init`, `age pubkey`,
+  `age add` or export. `ssh-keygen` makes its ssh-ed25519 key pair, `~/.cs-secrets/id_ed25519`
   and `id_ed25519.pub`, with no passphrase (exports run unattended) and mode
   600. cs never uses one of your `~/.ssh` keys. `ssh-keygen` signs with it,
   so making the key and signing need `ssh-keygen` from OpenSSH 8.0 or later.
@@ -243,7 +243,8 @@ cs -secrets export-file
   (the refusal says the key is not signed by its ssh key: the owner's export
   signs its own key again), and when any recipient file holds a classic
   `age1...` key
-- `age list` ends each recipient's line with what an export makes of it:
+- `age list` ends each recipient's line with the state of its key, but not whether
+  this machine pinned it; an export refuses a key you have not pinned:
   `post-quantum key verified`, `post-quantum key` for a direct one, `no verified
   post-quantum key: export refused`, `post-quantum key not signed by its ssh
   key: export refused` or `classic key: export refused`
@@ -274,7 +275,9 @@ cs -secrets export-file
   a later session under the same name starts with no pins. Removing a feature
   session (`base@task`) or an adopted session's link leaves that state alone:
   a feature session uses its base's secrets. Neither touches the stored secrets
-  in the Keychain or the encrypted store; `cs -secrets purge` removes those
+  in the Keychain or the encrypted store; `cs -secrets purge` removes those from the
+  active backend, and `~/.cs-secrets/sessions/<name>/` with them, so run `age add`
+  again for each other recipient before the next export
 - `age add` needs the age binary and never downloads one; without it, it says to run
   `cs -secrets age init`. It refuses a classic `age1...` key. It asks age whether it can encrypt to the key before it writes or
   pins it, and refuses a key file whose name already belongs to a recipient with a different
@@ -390,7 +393,8 @@ age's stderr to itself.
 
 ### Password-Based Encryption (Legacy)
 
-For simpler setups or when age isn't available:
+For machines without age. With age 1.3.0 or later, `export-file` always writes an
+age file, also when you set `CS_SECRETS_PASSWORD`.
 
 ```bash
 # Set the same password on all machines
@@ -447,7 +451,9 @@ skipped, not fatal. Per-machine files win key collisions over the legacy
 files; local secrets are preserved unless you pass `--replace`.
 
 Passing an explicit path (`cs -secrets import-file <file>`) imports just that
-one file.
+one file. `import-file` reads the format from the extension, `.age` or `.enc`, and
+refuses any other name. When you export to a path you name, end it in `.age` on a
+machine with age and in `.enc` on one without.
 
 `import-file` reads no sync file through a symbolic link: it skips a sync file
 that is a link, whatever its format, and refuses one you name. It refuses a
@@ -500,11 +506,14 @@ cs -secrets migrate --redact
 
 The migrate command:
 1. Scans the legacy `.cs/artifacts/` files in the session
-2. Detects KEY=value patterns with sensitive key names
+2. Detects lines that hold `KEY=value` or `KEY: value` and nothing more, with sensitive
+   key names. It leaves alone a line that starts with `export` or a list dash, and one
+   with a quoted key. The `=` form drops the quotes around the value; the `:` form
+   stores them
 3. Stores values in the active backend
 4. Optionally replaces plaintext with `[REDACTED: stored in keychain as KEY]`
 
-A key name is sensitive when one of its name segments says so. migrate reads only a name made of letters, digits and `_`, and leaves a `KEY=value` or `KEY: value` line whose name holds `-` alone. It splits the name on `_`, where a lower-case letter meets an upper-case one, before the last capital of an upper-case run that a lower-case letter follows, and where a letter meets a digit or a digit meets a letter, so `dbPassword` is `db` and `password`, `AWSSecretKey` is `aws`, `secret` and `key`, `API_KEY2` is `api`, `key` and `2`, and `S3SECRET` is `s`, `3` and `secret`, and it compares each segment lower-cased. `secret`, `password`, `passwd`, `token`, `credential`, `credentials`, `apikey`, `passphrase` and `authorization` mark a secret as a segment or at a segment's end (`DB_PASSWORD`, `PGPASSWORD`, `NGROK_AUTHTOKEN`); `pat`, `cred` and `creds` only as a whole segment (`GITHUB_PAT`, `AWS_CREDS`; not `pattern`); `auth`, `pass` and `pwd` only as the whole last segment (`BASIC_AUTH`, `OAuth`, `DB_PASS`, `MYSQL_PWD`; not `SSH_AUTH_SOCK`, `OAUTH`, `PASS_RATE` or `passThrough`), and the whole name `PWD`, the shell's working directory, never; `key` right after `api`, `access` or `private` (`OPENAI_API_KEY`, `AWS_ACCESS_KEY_ID`, `PRIVATE_KEY`) or as the last segment or its end (`APP_KEY`, `encryptionKey`, `TS_AUTHKEY`, `KEY`). Trailing segments that are digits alone or `v` and digits do not count when migrate finds the last segment, so `APP_KEY2`, `SSH_KEY_1`, `MASTER_KEY_V2` and `BASIC_AUTH_2` mark a secret and `KEY_FILE`, `SSH_KEY_PATH` and `AUTH_HEADER` do not. A secret word at the start of or inside a longer segment (`author`, `passwordless`, `tokenizers`, `KEYTIMEOUT`), a plural (`keys`, `MAX_TOKENS`, `CS_SECRETS_BACKEND`) and `key` before another segment (`KEY_NUM`, `key_index`) mark none. A value that is only whitespace, bare or inside one pair of matching quotes (`KEY: " "`, `PASSWORD: ' '`, an empty `""`), is never stored or redacted, whatever the name; a lone quote or a mismatched pair (`"1'`) is a value. A name that is sensitive only through plain `key` names a lookup key, not a credential, when its value, with surrounding whitespace, a trailing CR and one pair of matching quotes stripped, is `true`, `false`, `null` (in any case) or digits alone: migrate leaves `isKey=true`, `FILE_KEY=9001` and `rowKey: '1'` alone and stores and redacts `PASSWORD=123456` and `SECRETKEY=123456` (a last segment that is or ends in `secretkey`, `accesskey`, `privatekey` or `authkey` counts as a strong word), each as written.
+A key name is sensitive when one of its name segments says so. migrate reads only a name made of letters, digits and `_`, and leaves a `KEY=value` or `KEY: value` line whose name holds `-` alone. It splits the name on `_`, where a lower-case letter meets an upper-case one, before the last capital of an upper-case run that a lower-case letter follows, and where a letter meets a digit or a digit meets a letter, so `dbPassword` is `db` and `password`, `AWSSecretKey` is `aws`, `secret` and `key`, `API_KEY2` is `api`, `key` and `2`, and `S3SECRET` is `s`, `3` and `secret`, and it compares each segment lower-cased. `secret`, `password`, `passwd`, `token`, `credential`, `credentials`, `apikey`, `passphrase` and `authorization` mark a secret as a segment or at a segment's end (`DB_PASSWORD`, `PGPASSWORD`, `NGROK_AUTHTOKEN`); `pat`, `cred` and `creds` only as a whole segment (`GITHUB_PAT`, `AWS_CREDS`; not `pattern`); `auth`, `pass` and `pwd` only as the whole last segment (`BASIC_AUTH`, `OAuth`, `DB_PASS`, `MYSQL_PWD`; not `SSH_AUTH_SOCK`, `OAUTH`, `PASS_RATE` or `passThrough`), and the whole name `PWD`, the shell's working directory, never; `key` right after `api`, `access` or `private` (`OPENAI_API_KEY`, `AWS_ACCESS_KEY_ID`, `PRIVATE_KEY`) or as the last segment or its end (`APP_KEY`, `encryptionKey`, `TS_AUTHKEY`, `KEY`). Trailing segments that are digits alone or `v` and digits do not count when migrate finds the last segment, so `APP_KEY2`, `SSH_KEY_1`, `MASTER_KEY_V2` and `BASIC_AUTH_2` mark a secret and `KEY_FILE`, `SSH_KEY_PATH` and `AUTH_HEADER` do not. A secret word at the start of or inside a longer segment (`author`, `passwordless`, `tokenizers`, `KEYTIMEOUT`), a plural (`keys`, `MAX_TOKENS`, `CS_SECRETS_BACKEND`) and `key` before another segment (`KEY_NUM`, `key_index`) mark none. A value that is only whitespace, bare or inside one pair of matching quotes (`KEY: " "`, `PASSWORD: ' '`, an empty `""`), is never stored or redacted, whatever the name; in the `KEY: value` form, a lone quote or a mismatched pair (`"1'`) is a value. A name that is sensitive only through plain `key` names a lookup key, not a credential, when its value, with surrounding whitespace, a trailing CR and one pair of matching quotes stripped, is `true`, `false`, `null` (in any case) or digits alone: migrate leaves `isKey=true`, `FILE_KEY=9001` and `rowKey: '1'` alone and stores and redacts `PASSWORD=123456` and `SECRETKEY=123456` (a last segment that is or ends in `secretkey`, `accesskey`, `privatekey` or `authkey` counts as a strong word), each as written.
 
 `--redact` replaces each value as text, in the shell, so no value reaches another process's command line. It replaces the longest value first and puts the markers in only after it has replaced every value, so a value that holds a shorter one leaves no tail and no value can match inside a marker. The replacement reaches every place the file holds a value, a short one included: it replaces a value `as` inside `password` and in prose on other lines too. To mark each value's place while it works, `--redact` uses two control bytes the file does not hold; a file that holds every control byte from `\002` to `\037` but tab, line feed, vertical tab, form feed and carriage return stops the migration before it stores anything from that file.
 
@@ -534,5 +543,5 @@ cs -secrets age remove <name>
 - `CS_SECRETS_SESSION` - Overrides the session namespace; worktree feature sessions export it so their secrets land in the base session's store, and `cs <name> -secrets` sets it so an explicit target outranks ambient env. A base session's launch unsets it, so its claude never inherits another session's target from the shell that ran `cs`
 - `CS_SECRETS_CALLER` - The session the `cs -secrets` arms ran in, empty outside every session; set by `cs` because `cs <name> -secrets` puts the target in `CLAUDE_SESSION_NAME`. cs-secrets reads it to refuse writes to another live session's secrets, and falls back to `CLAUDE_SESSION_NAME` when cs did not set it. Every launch unsets it
 - `CS_SECRETS_BACKEND` - Force a specific backend (`keychain` or `encrypted`)
-- `CS_SECRETS_PASSWORD` - Master password for legacy sync (only needed if not using age)
+- `CS_SECRETS_PASSWORD` - Master password for password-based sync files and for the [encrypted backend's store](#storage-backends)
 - `CS_SECRETS_LOCK_TIMEOUT` - Seconds to wait for a secrets lock (the write lock, the encrypted store's lock, the age lock) before giving up (default 10; a value that is not a positive whole number uses the default)

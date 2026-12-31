@@ -920,7 +920,7 @@ _group_list() {  # --porcelain
     if [ -n "${_GROUP_SUBMIT:-}" ]; then _group_submit list; return; fi
     members=$(_group_members "$_GROUP_DIR") || return 0
     states=$(agent_states)
-    ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null || true)
+    ps_out=$("${CS_PS_BIN:-ps}" -wwAo args= 2>/dev/null || true)
     while IFS= read -r m; do
         consent=no
         ! _group_consents "$_GROUP_NAME" "$m" || consent=yes

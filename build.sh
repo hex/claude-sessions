@@ -10,6 +10,9 @@
 # ABOUTME: spliced in at its marker and the sha256 of every payload file a web install downloads at a second.
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
+# The fragments go in the order the glob lists them, and a locale such as
+# en_US on Linux sorts 54-groups.sh before 54-group-control.sh.
+export LC_ALL=C
 
 LIB_DIR="lib"
 OUT="bin/cs"

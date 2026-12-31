@@ -326,7 +326,7 @@ _cs() {
             '-tag:Manage session tags'
             '-features:List this base session'\''s feature worktrees'
             '-finish:Open the base and run /finish for a feature (integrate, then retire the worktree)'
-            '--force:Override active session lock'
+            '--force:Override the active lock of the agent you open'
             '--resume:Resume without asking'
             '--codex:Open the session with Codex, alone or beside Claude Code'
             '--remote:Serve the session through claude remote-control'

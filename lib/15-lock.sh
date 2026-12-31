@@ -156,6 +156,7 @@ _take_session_lock() {  # meta_dir, claude|codex
             # Verify: the create was ours only when the file still says so
             # (a force from another opener could have replaced it meanwhile).
             if [ "$(cat "$lock_file" 2>/dev/null)" = "$$" ]; then
+                [ "$seat" != claude ] || _drop_dead_codex_lock "$meta_dir"
                 _cs_unlock "$mutex"
                 return 0
             fi
@@ -185,6 +186,20 @@ _take_session_lock() {  # meta_dir, claude|codex
         # The file vanished between the failed create and the look at it, or
         # was just removed as stale: try the create again.
     done
+}
+
+# Removes the lock of a codex that no longer runs. Only a --codex open takes
+# that seat, so a killed codex would leave its lock for good in a session
+# nobody opens with --codex again, and the session would count as open in
+# Codex once another process gets that pid. Called while the openers' mutex is
+# held, under which a codex's lock is written. A lock no pid could be read
+# from, a link and a directory stay: the next --codex open answers for them.
+_drop_dead_codex_lock() {  # meta_dir
+    local lock_file
+    lock_file=$(cs_seat_file "$1" codex)
+    [ ! -L "$lock_file" ] && [ -f "$lock_file" ] && [ -r "$lock_file" ] || return 0
+    [ -n "$(read_lock_pid "$1" codex)" ] && [ -z "$(cs_seat_pid "$1" codex)" ] || return 0
+    rm -f "$lock_file" || warn "Could not remove $lock_file, the lock of a Codex that has ended"
 }
 
 # Acquire the lock of an open's own seat, through _take_session_lock: codex's
@@ -257,6 +272,7 @@ acquire_session_lock() {
     # written through.
     _refuse_session_lock_not_a_file "$lock_file"
     echo "$$" > "$lock_file"
+    [ "$seat" != claude ] || _drop_dead_codex_lock "$meta_dir"
     _cs_unlock "$mutex"
     return 0
 }
@@ -323,7 +339,8 @@ _unreadable_session_lock() {  # meta_dir
 # --parent-session-id, with a space or =; or a codex started for it, by the
 # options _run_codex gives its name and folder with. The third argument names
 # the one asked about, or either. The launch's duplicate guard, which asks
-# about the seat it opens; reads CS_PS_BIN, and a ps that fails reads as
+# about the seat it opens; reads CS_PS_BIN, with -ww since a Linux ps cuts
+# each line at an exported COLUMNS; and a ps that fails reads as
 # neither running.
 # [ps output] lets a caller that asks about many sessions run ps once.
 # Prints nothing.
@@ -339,7 +356,7 @@ _cs_session_process_running() {  # session_name, uuid ("" when unbound), claude|
     if [ "$#" -ge 4 ]; then
         ps_out="$4"
     else
-        ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null || true)
+        ps_out=$("${CS_PS_BIN:-ps}" -wwAo args= 2>/dev/null || true)
     fi
     claude_name=$(cs_claude_name "$session_name")
     # An in-app /clear rebinds the recorded UUID while the live process's

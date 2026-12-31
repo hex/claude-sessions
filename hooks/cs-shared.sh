@@ -945,10 +945,10 @@ cs_seat_news_told() {  # meta_dir, claude|codex, conversation id, pid or 0
 #      The hook lets the edit through
 # So a hook refuses an edit on status 1 with text, and on nothing else.
 # A path under the session's .cs/ and one in no git repository need no claim.
-# A path is recorded by the folder git resolves it to, so a link, a relative
-# spelling joined to the folder it is relative to, and the letter case a
-# folder was typed in reach the same line; the file's own name is taken as
-# given. Whether a path lies under .cs/ is asked of that folder too, so ".."
+# A path is recorded by the folder git resolves it to, so a link to a folder
+# or to the file, a relative spelling joined to the folder it is relative to,
+# and the letter case a folder was typed in reach the same line; the letter
+# case of the file's own name is taken as given. Whether a path lies under .cs/ is asked of that folder too, so ".."
 # and a link lead no file past the guard. Not seen: files a shell command
 # changes, and files git ignores, which no commit could free. A path with
 # changes nobody claimed goes to the seat that claims it. Between a claim and
@@ -973,21 +973,42 @@ cs_edit_claim() {  # meta_dir, claude|codex, absolute path...
 
 # cs_edit_claim's work, under the lock when the other seat is live.
 _cs_edit_claim_paths() {  # log, other seat when it is live, meta_dir, seat, path...
-    local log="$1" other="$2" meta="$3" seat="$4" path folder rest left part where up blob last name theirs="" tab=$'\t' nl=$'\n'
+    local log="$1" other="$2" meta="$3" seat="$4" path folder rest left part links where up blob last name theirs="" tab=$'\t' nl=$'\n'
     local claims=()
     shift 4
     for path in "$@"; do
         case "$path" in *"$nl"*) return 2 ;; /*) ;; *) return 2 ;; esac
         # The path from its root on, a name at a time: folder is what exists,
         # which the kernel leads through links and "..", and rest what does not
-        # exist below it, where ".." takes back the name before it.
-        folder="" rest="" left="${path#/}/"
+        # exist below it, where ".." takes back the name before it. A link that
+        # leads to a file is followed to that file, which is what the edit
+        # changes; links that lead in a circle end at the 40th.
+        folder="" rest="" left="${path#/}/" links=0
         while [ -n "$left" ]; do
             part=${left%%/*} left=${left#*/}
             case "$part" in
                 ''|.) ;;
                 ..) if [ -n "$rest" ]; then rest=${rest%/*}; else folder="$folder/.."; fi ;;
-                *) if [ -z "$rest" ] && [ -d "$folder/$part" ]; then folder="$folder/$part"; else rest="$rest/$part"; fi ;;
+                *)
+                    if [ -n "$rest" ]; then
+                        rest="$rest/$part"
+                    elif [ -d "$folder/$part" ]; then
+                        folder="$folder/$part"
+                    elif [ -L "$folder/$part" ] && [ "$links" -lt 40 ]; then
+                        links=$((links + 1))
+                        # The slash keeps a line break at the target's end,
+                        # which the substitution would drop.
+                        part=$(readlink -n "$folder/$part" && echo /) || return 2
+                        part=${part%/}
+                        case "$part" in
+                            *"$nl"*) return 2 ;;
+                            /*) folder="" left="${part#/}/$left" ;;
+                            *) left="$part/$left" ;;
+                        esac
+                    else
+                        rest="/$part"
+                    fi
+                    ;;
             esac
         done
         folder=${folder:-/} rest=${rest#/}
@@ -996,6 +1017,8 @@ _cs_edit_claim_paths() {  # log, other seat when it is live, meta_dir, seat, pat
         where=$(_cs_git_at "$folder" rev-parse --show-toplevel --show-prefix 2>/dev/null) || continue
         path="${where%%"$nl"*}/"
         case "$where" in *"$nl"*) path="$path${where#*"$nl"}" ;; esac
+        # A link can lead into a folder with a line break in its name.
+        case "$path" in *"$nl"*) return 2 ;; esac
         up=${path%/}
         while [ -n "$up" ] && ! [ "$up" -ef "$meta" ]; do up=${up%/*}; done
         [ -z "$up" ] || continue

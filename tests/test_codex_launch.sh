@@ -153,7 +153,9 @@ test_codex_opens_a_feature_it_creates() {
 }
 
 # An interrupt during the create ends cs once the feature is there, and leaves
-# it: no Claude conversation is recorded in that one either.
+# it: no Claude conversation is recorded in that one either. SIGINT is reset to
+# its default first: run_all.sh runs a suite as a background job, which starts
+# with SIGINT ignored, and a shell cannot undo that.
 test_codex_records_no_conversation_in_an_interrupted_create() {
     _codex_machine
     local base dir="$CS_SESSIONS_ROOT/base@cut"
@@ -161,7 +163,7 @@ test_codex_records_no_conversation_in_an_interrupted_create() {
     printf '#!/bin/sh\nkill -INT "$(cat "%s")"\n' "$TEST_TMPDIR/cs.pid" > "$base/.git/hooks/post-checkout"
     chmod +x "$base/.git/hooks/post-checkout"
     RC=0
-    OUT=$(sh -c 'echo $$ > "$1"; shift; exec "$@"' - "$TEST_TMPDIR/cs.pid" "$CS_BIN" base@cut --codex 2>&1 < /dev/null) || RC=$?
+    OUT=$(perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV or exit 127' sh -c 'echo $$ > "$1"; shift; exec "$@"' - "$TEST_TMPDIR/cs.pid" "$CS_BIN" base@cut --codex 2>&1 < /dev/null) || RC=$?
     assert_eq 130 "$RC" "cs ends as interrupted" || { printf '%s\n' "$OUT"; return 1; }
     assert_not_exists "$FAKE_CODEX/1" "codex must not start" || return 1
     assert_eq base "$(_state "$dir" cs_base)" "the feature stays" || return 1
@@ -303,10 +305,7 @@ test_an_open_that_lost_its_seat_leaves_the_record() {
         : > "$out"
         rm -f "$dir/.cs/local/codex.lock"
         {
-            for _ in $(seq 100); do
-                ! grep -q 'Continue previous' "$out" || break
-                sleep 0.1
-            done
+            wait_until grep -q 'Continue previous' "$out" || exit 1
             echo "$holder" > "$dir/.cs/local/codex.lock"
             echo "$holder theirs" > "$dir/.cs/local/codex-conversation"
             printf '%s' "$key"
@@ -622,7 +621,7 @@ open_again() {
     "$CS_BIN" "$CLAUDE_SESSION_NAME" "$@" < /dev/null > "$run/out" 2>&1 || rc=$?
     printf '%s:%s\n' "$rc" "$(tail -1 "$run/out" | sed $'s/\033\\[[0-9;]*m//g')" >> "$run/inner"
 }
-open_again --codex
+COLUMNS=80 open_again --codex
 CS_SESSIONS_ROOT="$CS_SESSIONS_ROOT/" open_again --codex
 open_again
 open_again --codex --force

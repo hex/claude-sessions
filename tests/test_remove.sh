@@ -170,10 +170,7 @@ test_remove_keeps_a_session_opened_while_it_asked() {
         echo mine > "$dir/mine.txt"
         : > "$out"
         {
-            for _ in $(seq 100); do
-                ! grep -q 'Also deletes' "$out" || break
-                sleep 0.1
-            done
+            wait_until grep -q 'Also deletes' "$out" || exit 1
             echo "$$" > "$dir/.cs/local/codex.lock"
             echo y
         } | CS_ASSUME_TTY=1 "$CS_BIN" -rm "$name" > "$out" 2>&1 || rc=$?
