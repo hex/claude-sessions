@@ -254,7 +254,7 @@ test_encrypt_refuses_an_existing_container() {
 # A closed session holding one of everything the vault takes, plus files that stay.
 _populated_session() {  # name
     local s="$CS_SESSIONS_ROOT/$1/.cs"
-    mkdir -p "$s/memory" "$s/plans" "$s/local/mail/inbox" "$s/handoffs" "$s/checkpoints" "$s/narrative-archive"
+    mkdir -p "$s/memory" "$s/plans" "$s/local/mail/inbox" "$s/handoffs" "$s/checkpoints" "$s/narrative-archive" "$s/task-archive"
     printf -- '---\nstatus: active\ntags: []\n---\n\n## Objective\ntest\n' > "$s/README.md"
     echo "narrative" > "$s/memory/narrative.alice.md"
     echo "plan" > "$s/plans/p.md"
@@ -264,6 +264,7 @@ _populated_session() {  # name
     echo "handoff" > "$s/handoffs/h.md"
     echo "cp" > "$s/checkpoints/c.md"
     echo "old" > "$s/narrative-archive/a.md"
+    echo "done" > "$s/task-archive/tasks.md"
     echo "claude_session_id=x" > "$s/local/state"
     echo "42" > "$s/local/context-pct"
 }
@@ -291,8 +292,9 @@ test_encrypt_builds_the_vault_and_detaches() {
     assert_eq "handoff" "$(cat "$v/private/handoffs/h.md")" "handoffs moved" || return 1
     assert_eq "cp" "$(cat "$v/private/checkpoints/c.md")" "checkpoints moved" || return 1
     assert_eq "old" "$(cat "$v/private/narrative-archive/a.md")" "narrative archive moved" || return 1
+    assert_eq "done" "$(cat "$v/private/task-archive/tasks.md")" "task archive moved" || return 1
     local gone
-    for gone in local/session.log local/mail local/pending-handoff handoffs checkpoints narrative-archive; do
+    for gone in local/session.log local/mail local/pending-handoff handoffs checkpoints narrative-archive task-archive; do
         [ ! -e "$s/$gone" ] || { echo "  FAIL: plaintext .cs/$gone left behind"; return 1; }
     done
     assert_eq "claude_session_id=x" "$(cat "$s/local/state")" "ids stay in .cs/local" || return 1
@@ -1216,7 +1218,7 @@ test_encrypt_leaves_no_cut_conversation_in_a_vault_without_room() {
     assert_eq "" "$(find "$s/vault-mnt" -name '*.jsonl')" "the vault holds nothing of the conversation" || return 1
     assert_eq "conversation" "$(cat "$proj/$id.jsonl")" "the conversation outside is whole" || return 1
     assert_eq "1" "$rc" "cs -encrypt stops: $out" || return 1
-    assert_output_contains "$out" "enc: could not copy the session's conversations ($proj) into the vault. They are all still there, whole, and the vault holds none of them. Already moved: .cs/memory .cs/plans .cs/local/session.log .cs/local/mail .cs/local/pending-handoff .cs/handoffs .cs/checkpoints .cs/narrative-archive. The vault is still mounted at .cs/vault-mnt; finish by hand or move those back, then detach it. cp said: cp: " "names the whole copy and what moved" || return 1
+    assert_output_contains "$out" "enc: could not copy the session's conversations ($proj) into the vault. They are all still there, whole, and the vault holds none of them. Already moved: .cs/memory .cs/plans .cs/local/session.log .cs/local/mail .cs/local/pending-handoff .cs/handoffs .cs/checkpoints .cs/narrative-archive .cs/task-archive. The vault is still mounted at .cs/vault-mnt; finish by hand or move those back, then detach it. cp said: cp: " "names the whole copy and what moved" || return 1
     [ ! -L "$s/memory" ] && [ ! -e "$s/local/pre-open" ] || { echo "  FAIL: the session was linked into the vault"; return 1; }
 }
 

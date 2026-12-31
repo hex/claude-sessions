@@ -30976,7 +30976,7 @@ _encrypt_moves() {  # meta_dir
     for f in $(_private_local_names "$meta"); do
         [ -e "$meta/local/$f" ] && echo "local/$f private/$f"
     done
-    for f in handoffs checkpoints narrative-archive; do
+    for f in handoffs checkpoints narrative-archive task-archive; do
         [ -e "$meta/$f" ] && echo "$f private/$f"
     done
     return 0
