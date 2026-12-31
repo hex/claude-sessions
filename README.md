@@ -6,7 +6,7 @@ cs creates persistent workspaces for [Claude Code](https://github.com/anthropics
 
 ## Install
 
-Requires macOS or Linux, Bash 3.2+, git, jq, perl, Claude Code, and a UTF-8 locale.
+Requires macOS or Linux, Bash 3.2+, git, jq, perl, Claude Code (or Codex, for sessions you open only with `cs <name> --codex`), and a UTF-8 locale.
 Session history needs ripgrep (`rg`), which macOS does not ship; everything else works without it.
 Remote control needs Claude Code 2.1.299+.
 Non-UTF-8 locales such as `ja_JP.eucJP`, `ko_KR.eucKR`, and `zh_CN.eucCN` cause syntax errors in cs and two of its hooks.
