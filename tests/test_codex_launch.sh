@@ -153,7 +153,9 @@ test_codex_opens_a_feature_it_creates() {
 }
 
 # An interrupt during the create ends cs once the feature is there, and leaves
-# it: no Claude conversation is recorded in that one either.
+# it: no Claude conversation is recorded in that one either. SIGINT is reset to
+# its default first: run_all.sh runs a suite as a background job, which starts
+# with SIGINT ignored, and a shell cannot undo that.
 test_codex_records_no_conversation_in_an_interrupted_create() {
     _codex_machine
     local base dir="$CS_SESSIONS_ROOT/base@cut"
@@ -161,7 +163,7 @@ test_codex_records_no_conversation_in_an_interrupted_create() {
     printf '#!/bin/sh\nkill -INT "$(cat "%s")"\n' "$TEST_TMPDIR/cs.pid" > "$base/.git/hooks/post-checkout"
     chmod +x "$base/.git/hooks/post-checkout"
     RC=0
-    OUT=$(sh -c 'echo $$ > "$1"; shift; exec "$@"' - "$TEST_TMPDIR/cs.pid" "$CS_BIN" base@cut --codex 2>&1 < /dev/null) || RC=$?
+    OUT=$(perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV or exit 127' sh -c 'echo $$ > "$1"; shift; exec "$@"' - "$TEST_TMPDIR/cs.pid" "$CS_BIN" base@cut --codex 2>&1 < /dev/null) || RC=$?
     assert_eq 130 "$RC" "cs ends as interrupted" || { printf '%s\n' "$OUT"; return 1; }
     assert_not_exists "$FAKE_CODEX/1" "codex must not start" || return 1
     assert_eq base "$(_state "$dir" cs_base)" "the feature stays" || return 1
