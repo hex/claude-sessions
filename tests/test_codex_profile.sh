@@ -26,11 +26,30 @@ type = "command"
 command = "'/work/agent'\\''s dir/hooks/cs/codex-hook.sh' session-start"
 timeout = 10
 
+[[hooks.UserPromptSubmit]]
+[[hooks.UserPromptSubmit.hooks]]
+type = "command"
+command = "'/work/agent'\\''s dir/hooks/cs/codex-hook.sh' user-prompt"
+timeout = 10
+
+[[hooks.PreToolUse]]
+matcher = "apply_patch"
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "'/work/agent'\\''s dir/hooks/cs/codex-hook.sh' pre-tool-use"
+timeout = 10
+
 [[hooks.PostToolUse]]
 matcher = "apply_patch"
 [[hooks.PostToolUse.hooks]]
 type = "command"
 command = "'/work/agent'\\''s dir/hooks/cs/codex-hook.sh' post-tool-use"
+timeout = 10
+
+[[hooks.Stop]]
+[[hooks.Stop.hooks]]
+type = "command"
+command = "'/work/agent'\\''s dir/hooks/cs/codex-hook.sh' stop"
 timeout = 10
 
 [[hooks.SessionEnd]]

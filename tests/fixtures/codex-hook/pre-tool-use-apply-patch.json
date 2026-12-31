@@ -1,0 +1,15 @@
+{
+  "session_id": "01a2c63b-51cd-7163-83fc-d038c6ce70fe",
+  "turn_id": "01a2c81a-cc13-7b01-a700-3d0c3e6d63f9",
+  "transcript_path": "/home/dev/.codex/sessions/sample.jsonl",
+  "cwd": "/work/session/A",
+  "model": "gpt-6.3-astra",
+  "permission_mode": "default",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "apply_patch",
+  "tool_target_is_remote": false,
+  "tool_use_id": "exec-1d868d8d-45b6-4f6b-8d2d-2d8d9962e478",
+  "tool_input": {
+    "command": "*** Begin Patch\n*** Add File: new note.md\n+added\n*** Update File: src/old.txt\n*** Move to: src/moved.txt\n@@\n-before\n+after\n*** Delete File: gone.txt\n*** End Patch"
+  }
+}

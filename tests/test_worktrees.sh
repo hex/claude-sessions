@@ -2235,6 +2235,36 @@ _foreign_base_lock() {  # base_dir
     echo "$!" > "$1/.cs/session.lock"
 }
 
+# cs runs in one seat of the base while the other agent has the other seat: the
+# base's own pair stops nothing. In the feature, whose folder goes, a codex
+# holds the retire back as a claude does.
+test_finish_goes_on_beside_the_bases_other_agent_and_waits_for_the_features_codex() {
+    local base_dir output status=0 holder sha wt="$CS_SESSIONS_ROOT/myproj@fix-auth"
+    # The machine's own ps shows cs to run under this test.
+    local -x CS_PS_BIN=ps CLAUDE_SESSION_NAME=myproj
+    base_dir=$(create_test_session_with_git "myproj")
+    (unset CLAUDE_SESSION_NAME; cs_launch "myproj@fix-auth")
+    mkdir -p "$base_dir/.cs/local" "$wt/.cs/local"
+    sleep 120 > /dev/null 2>&1 &
+    holder=$!
+    echo "$holder" > "$base_dir/.cs/session.lock"
+    echo "$$" > "$base_dir/.cs/local/codex.lock"
+    sha=$(git -C "$wt" rev-parse HEAD)
+    output=$("$CS_BIN" "myproj" -integrate-feature "fix-auth" "$sha" -- true 2>&1) || status=$?
+    assert_eq 0 "$status" "the integrate goes on beside the base's claude" || { printf '%s\n' "$output"; kill "$holder"; return 1; }
+    echo "$holder" > "$wt/.cs/local/codex.lock"
+    output=$("$CS_BIN" "myproj" -retire-feature "fix-auth" "$sha" 2>&1) || status=$?
+    assert_eq "0:staged fix-auth $sha: the 'myproj@fix-auth' conversation is live in its worktree (Codex PID $holder); the worktree and branch are removed from this session once that conversation closes" \
+        "$status:$output" "the retire waits for the feature's codex" || { kill "$holder"; return 1; }
+    assert_dir "$wt" "worktree preserved" || { kill "$holder"; return 1; }
+    rm "$base_dir/.cs/local/codex.lock"
+    status=0
+    output=$("$CS_BIN" "myproj" -retire-feature "fix-auth" "$sha" 2>&1) || status=$?
+    kill "$holder" 2>/dev/null
+    assert_eq "1:Error: Base session 'myproj' is live elsewhere (PID $holder); run /finish fix-auth from that conversation" \
+        "$status:$output" "a caller holding neither seat of the base is refused" || return 1
+}
+
 test_retire_refuses_a_foreign_caller_before_it_stages() {
     local base_dir output status=0
     base_dir=$(create_test_session_with_git "myproj")
@@ -3172,6 +3202,7 @@ run_test test_stop_hook_reports_a_missing_cs_binary_and_keeps_the_stage
 run_test test_stop_hook_keeps_a_stage_whose_run_restaged_behind_a_warning
 run_test test_stop_hook_leaves_a_run_still_going
 run_test test_stop_hook_reports_a_staged_success_that_outran_the_settle
+run_test test_finish_goes_on_beside_the_bases_other_agent_and_waits_for_the_features_codex
 run_test test_retire_refuses_a_foreign_caller_before_it_stages
 run_test test_retire_staged_runs_a_recorded_stage_without_the_base_ancestry
 run_test test_retire_refuses_while_an_opener_holds_the_feature_mutex

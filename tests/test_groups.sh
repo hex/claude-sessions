@@ -3054,6 +3054,28 @@ test_job_send_mails_a_running_or_unconsenting_member() {
     assert_not_exists "$FAKE_TMUX_DIR/log" "and opens no window" || return 1
 }
 
+# Codex takes no mail, so a job for a member open in Codex alone would wait
+# there unread; with a claude beside it the job goes by mail as ever.
+test_job_send_refuses_a_member_open_in_codex_alone() {
+    local id holder out rc=0 game="$CS_SESSIONS_ROOT/game"
+    _studio_with_consenting_game || return 1
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    mkdir -p "$game/.cs/local"
+    sleep 120 > /dev/null 2>&1 &
+    holder=$!
+    echo "$holder" > "$game/.cs/local/codex.lock"
+    out=$(_in_group studio job-send "$id" 2>&1) || rc=$?
+    assert_eq "1:Error: cs -group job-send: game is open in Codex alone, which takes no job. Open it in Claude Code beside it (cs game), or close Codex there; job $id is not sent" \
+        "$rc:$out" "the refusal" || { kill "$holder"; return 1; }
+    assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent" "the job stays unsent" || { kill "$holder"; return 1; }
+    assert_eq "" "$(find "$game/.cs/local/mail/new" "$CS_SESSIONS_ROOT/.spawn" -type f 2> /dev/null)" "no mail and no seed" || { kill "$holder"; return 1; }
+    printf '%s\n' "claude --name game" > "$TEST_TMPDIR/ps-lines"
+    _in_group studio job-send "$id" > /dev/null 2>&1
+    kill "$holder" 2> /dev/null
+    assert_eq "mail" "$(cut -f 2 "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent")" "with claude there, it is sent by mail" || return 1
+}
+
 # Only job-send puts a job on a mail: cs -msg, with _MAIL_JOB_ID in its
 # environment, sends a plain task (architecture 5.7).
 test_cs_msg_never_takes_a_job_from_the_environment() {
@@ -4195,6 +4217,7 @@ run_test test_a_hand_open_that_takes_the_jobs_seed_shares_nothing
 run_test test_the_checkout_gate_asks_before_a_remote_serve
 run_test test_the_checkout_gate_names_a_stale_claim_and_refuses_a_broken_one
 run_test test_job_send_mails_a_running_or_unconsenting_member
+run_test test_job_send_refuses_a_member_open_in_codex_alone
 run_test test_cs_msg_never_takes_a_job_from_the_environment
 run_test test_accepting_job_mail_takes_the_job_before_it_queues_the_task
 run_test test_accepting_forged_job_mail_is_refused_with_nothing_queued

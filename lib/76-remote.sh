@@ -182,11 +182,13 @@ _remote_refuse_live() {  # session_name, meta_dir, lock_pid, [remote]
 # here (_CS_REMOTE_BIN, an absolute path): the window serves this session
 # with that claude, whatever the tmux server's own settings and PATH say.
 _remote_open_window() {  # session_name, permission_mode
-    local name="$1" mode="$2" meta="$SESSIONS_ROOT/$1/.cs"
-    if session_is_live "$meta"; then
-        _remote_refuse_live "$name" "$meta" "$(read_lock_pid "$meta")" remote
-    fi
-    _spawn_precheck "$name" "remote:$name" "cs --remote"
+    local name="$1" mode="$2" meta="$SESSIONS_ROOT/$1/.cs" pid beside=""
+    pid=$(cs_seat_pid "$meta" claude)
+    [ -z "$pid" ] || _remote_refuse_live "$name" "$meta" "$pid" remote
+    # The server works beside a codex, so the session itself is no writer that
+    # refuses it unless a claude runs there too.
+    cs_claude_running "$name" || beside="$name"
+    _spawn_precheck "$name" "remote:$name" "cs --remote" "" "$beside"
     _cs_tmux_window "remote:$name" \
         "sh -c $(_sq '"$@" || { s=$?; printf "\nclaude remote-control exited with status %s. Press Enter to close this window.\n" "$s"; read -r _; exit "$s"; }') cs-remote env CS_REMOTE_WINDOW=1 $(_sq "CS_SESSIONS_ROOT=$SESSIONS_ROOT") $(_sq "CLAUDE_CODE_BIN=$_CS_REMOTE_BIN") $(_sq "$(_cs_self)") $(_sq "$name") --remote --permission-mode $(_sq "$mode")"
     info "remote:$name runs in tmux session cs (window $_CS_TMUX_WID). Attach: $(_spawn_attach_hint)"

@@ -616,7 +616,7 @@ _doctor_check_codex_profile() {
     [ -e "$file" ] || [ -L "$file" ] || return 0
     script=$(_codex_hook_file)
     if ! _codex_profile check 2>/dev/null; then
-        _doctor_warn "Codex profile: missing or changed cs hooks in $file. Delete any codex-hook.sh definition there, open the session with --codex and trust all three hooks in /hooks."
+        _doctor_warn "Codex profile: missing or changed cs hooks in $file. Delete any codex-hook.sh definition there, open the session with --codex and trust all six hooks in /hooks."
         return
     fi
     if [ ! -f "$script" ] || [ ! -x "$script" ]; then
@@ -629,7 +629,7 @@ _doctor_check_codex_profile() {
     folder=$(cd -- "${file%/*}" && pwd -P) || return 1
     prefix=$(jq -nr --arg file "$folder/${file##*/}" '$file | @json') || return 1
     prefix="[hooks.state.${prefix%\"}:"
-    local key='^(session_start|post_tool_use|session_end):[0-9]+:[0-9]+"\]$'
+    local key='^(session_start|user_prompt_submit|pre_tool_use|post_tool_use|stop|session_end):[0-9]+:[0-9]+"\]$'
     while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in
             "$prefix"*)
@@ -642,7 +642,8 @@ _doctor_check_codex_profile() {
                 trusted="$trusted $event" ;;
         esac
     done < "$file"
-    for entry in session_start:SessionStart post_tool_use:PostToolUse session_end:SessionEnd; do
+    for entry in session_start:SessionStart user_prompt_submit:UserPromptSubmit pre_tool_use:PreToolUse \
+        post_tool_use:PostToolUse stop:Stop session_end:SessionEnd; do
         case "$trusted " in
             *" ${entry%%:*} "*) ;;
             *) untrusted="${untrusted:+$untrusted, }${entry#*:}" ;;
@@ -651,7 +652,7 @@ _doctor_check_codex_profile() {
     if [ -n "$untrusted" ]; then
         _doctor_warn "Codex profile: no trust entry for $untrusted. Open the session with --codex and trust the hooks in /hooks."
     else
-        _doctor_ok "Codex profile: $file has all three trust entries and $script is executable"
+        _doctor_ok "Codex profile: $file has all six trust entries and $script is executable"
     fi
 }
 

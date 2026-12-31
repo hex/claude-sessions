@@ -460,6 +460,28 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
         || error "$held, and cs cannot record in $cdir/shared that $name shares it; not opened"
 }
 
+# True when the other agent has the session open as this open begins. The
+# session was prepared for that one, and a conversation is at work in it: such
+# an open runs no pre-open command, moves no conversation and migrates nothing.
+_open_beside() {  # meta_dir, set for a --codex open
+    local other=codex
+    [ -z "$2" ] || other=claude
+    [ -n "$(cs_seat_pid "$1" "$other")" ]
+}
+
+# Empties the log of the files each agent claimed (cs_edit_claim) at an open
+# that finds the other agent gone and none of those files changed: no line of
+# it can refuse an edit then. When git cannot tell, the log stays.
+_drop_settled_edits() {  # session_dir, set for a --codex open
+    local log="$1/.cs/local/edits" path paths=() changed
+    [ -s "$log" ] && ! _open_beside "$1/.cs" "$2" || return 0
+    while IFS= read -r path; do
+        paths+=("$path")
+    done <<< "$(awk '{ sub(/^[^\t]*\t[^\t]*\t/, "") } !seen[$0]++' "$log")"
+    changed=$(git -C "$1" --no-optional-locks --literal-pathspecs status --porcelain --untracked-files=normal -- "${paths[@]}" 2>/dev/null) || return 0
+    [ -n "$changed" ] || rm -f "$log"
+}
+
 launch_claude_code() {
     local session_name="$1"
     local session_dir="$2"
@@ -512,11 +534,13 @@ launch_claude_code() {
     # step that fails under errexit (a write to a terminal hung up under
     # cs) would otherwise end the trap, leaving a run unparked and the
     # session locked.
-    trap 'reset_tab_title || true; _unattended_refused_start || true; _spawn_put_back_claim || true; release_session_lock "$_CS_LOCK_META_DIR" || true; _detach_opened_vault' EXIT
+    trap 'reset_tab_title || true; _unattended_refused_start || true; _spawn_put_back_claim || true; release_session_lock "$_CS_LOCK_META_DIR" || true; _codex_close_requests || true; _detach_opened_vault' EXIT
     # An INT that lands while cs_tmux_title_window holds the title lock makes
     # release_session_lock skip (one _cs_lock at a time); the lock left names
     # a dead pid and the next open reclaims it. Decided; do not re-fix.
     trap 'reset_tab_title; release_session_lock "$_CS_LOCK_META_DIR"; exit 130' INT TERM
+
+    _drop_settled_edits "$session_dir" "$codex"
 
     # Opening an archived session revives it. Placed after lock acquisition so
     # a cancelled collision menu leaves the marker in place; the removal is
@@ -546,7 +570,9 @@ launch_claude_code() {
     # dropped non-UUID leaves the slot empty with the transcript still on disk.
     # Look once at the folder's transcripts before calling the session unbound,
     # so a real conversation is offered rather than abandoned.
-    if [ -z "$claude_session_id" ] && [ "$is_new" = "false" ]; then
+    # A --codex open binds none: it starts no claude, and the claude beside it
+    # records its own.
+    if [ -z "$claude_session_id" ] && [ "$is_new" = "false" ] && [ -z "$codex" ]; then
         local _found
         _found=$(_discover_session_uuid_in "$(_claude_project_dir "$session_dir")")
         if _is_uuid "$_found"; then
@@ -571,7 +597,8 @@ launch_claude_code() {
     [ -n "$claude_session_color" ] && color_arg="/color $claude_session_color"
 
     # Live-duplicate guard: refuse to spawn a second claude process for the
-    # same session UUID. Mostly catches "I opened this in two tabs" accidents.
+    # same session UUID, or a second codex for the session. Mostly catches
+    # "I opened this in two tabs" accidents.
     # --force overrides. Tests stub `ps` via CS_PS_BIN to inject canned output;
     # production runs the real `ps`. Best-effort — ps failures fall through.
     #
@@ -580,8 +607,10 @@ launch_claude_code() {
     # be holding it. Spares the ps fork on fresh-spawn. An unbound session
     # has no UUID to match, so only the --name half runs for it.
     if [ "$force" != "true" ] && [ "$is_new" != "true" ]; then
-        if _cs_session_process_running "$session_name" "$claude_session_id"; then
-            error "Session $session_name is live elsewhere${claude_session_id:+ (UUID $claude_session_id)}. Use --force to override."
+        local _seat=claude _seat_uuid="$claude_session_id"
+        [ -z "$codex" ] || { _seat=codex; _seat_uuid=""; }
+        if _cs_session_process_running "$session_name" "$_seat_uuid" "$_seat"; then
+            error "Session $session_name is live elsewhere${_seat_uuid:+ (UUID $_seat_uuid)}. Use --force to override."
         fi
     fi
 
@@ -692,11 +721,15 @@ launch_claude_code() {
     # someone put there, so it is not removed: the open stops and names it.
     # CS_LEAD_CLAIM tells the hooks this launch clears the file and takes the
     # claim; under a launch without it they know the lead by the pid alone.
-    local claim_file="$session_dir/.cs/local/lead-pid"
-    if [ -d "$claim_file" ] && [ ! -L "$claim_file" ]; then
-        error "$claim_file is a directory, where cs keeps the lead's claim on its launch; remove it and open the session again"
+    # A --codex launch has no lead and takes no claim (_run_codex), and the one
+    # in the file can be that of the claude beside it, so it is left alone.
+    if [ -z "$codex" ]; then
+        local claim_file="$session_dir/.cs/local/lead-pid"
+        if [ -d "$claim_file" ] && [ ! -L "$claim_file" ]; then
+            error "$claim_file is a directory, where cs keeps the lead's claim on its launch; remove it and open the session again"
+        fi
+        rm -f "$claim_file"
     fi
-    rm -f "$claim_file"
     export CS_LEAD_CLAIM=1
 
     # Where this cs is, for the mods: `$.process.run` takes no shell and the
@@ -1561,6 +1594,25 @@ EOF
     fi
 }
 
+# Refuses to start the claude of an unattended run or of a fenced job in
+# session <name> while a codex has it open, since codex has neither the rails
+# nor the fence. A --codex open takes its seat first and then looks for the run
+# and the fence (_codex_refuse), and this looks for the seat once both are on
+# record, so of two opens at the same moment one sees the other. Called
+# directly, so the error ends cs.
+_refuse_rails_beside_codex() {  # name
+    local pid what
+    if _unattended_rails_on "$1"; then
+        what="an unattended run's"
+    elif [ -n "${_CS_FENCED_REF:-}" ]; then
+        what="a fenced job's"
+    else
+        return 0
+    fi
+    pid=$(cs_seat_pid "$SESSIONS_ROOT/$1/.cs" codex)
+    [ -z "$pid" ] || error "Codex has $1 open (PID $pid) and would work beside $what claude without its limits. Close Codex there, then open $1 again."
+}
+
 # claude's arguments for one start, in _CS_CLAUDE_ARGS: the rails of the
 # session's unattended run while it is going (_unattended_add_rails), then a
 # group's member folders (_group_attach_args), then the fence of the
@@ -1585,6 +1637,7 @@ _claude_launch_args() {  # session_name, launch_prompt, site arguments...
     local name="$1" prompt="$2"
     shift 2
     _CS_CLAUDE_ARGS=()
+    _refuse_rails_beside_codex "$name"
     _unattended_add_rails "$name"
     _group_attach_args "$name"
     _fence_launch_args "$name" "${_CS_FENCED_REF:-}" || error "cannot prepare fenced settings for $name"

@@ -41,6 +41,7 @@ CS_HOOKS=(
     session-auto-approve.sh
     scope-prompt.sh
     session-history-mirror.sh
+    edit-guard.sh
 )
 
 # Files under hooks/ that the hooks source, or that cs points other tools at,
@@ -284,6 +285,7 @@ CS_COMPLETION_FILES=(
 # shellcheck disable=SC2034  # read by install.sh
 CS_HOOK_EVENTS=(
     SessionStart
+    PreToolUse
     PostToolUse
     Stop
     SessionEnd

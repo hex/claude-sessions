@@ -154,7 +154,29 @@ test_release_tags_match_changelog_headings() {
     _check_release_headings "$REPO" "$REPO/CHANGELOG.md"
 }
 
+# Print each line of <files> that reads a seat's lock file itself. A reader
+# that takes one file for the session misses the agent in the other seat, and
+# one with a pid test of its own takes "0" for a running process, so all but
+# the helpers of lib/02-shared.sh, their copy and cs-secrets' twin ask
+# cs_seat_pid or live_lock_pid. A comment, a message, a path that is written
+# or removed, and a name in an ignore list read nothing.
+_lock_readers() {  # file...
+    grep -nE '(cat|read|head|<|-[efrs]) *[^|;&]*(session|codex)\.lock' "$@" /dev/null \
+        | grep -vE ':[0-9]+: *#|\\.lock|rm -f'
+}
+
+test_only_the_helpers_read_a_seats_lock() {
+    local file="$TEST_TMPDIR/reader.sh" out
+    printf '%s\n' '# reads session.lock' 'pid=$(cat "$meta/session.lock")' \
+        '[ -f "$meta/local/codex.lock" ] && live=1' 'rm -f "$meta/session.lock"' > "$file"
+    assert_eq "2 3" "$(_lock_readers "$file" | cut -d: -f2 | tr '\n' ' ' | sed 's/ $//')" "the rule sees a reader" || return 1
+    out=$(cd "$REPO" && _lock_readers lib/*.sh hooks/*.sh install.sh.in bin/cs-secrets \
+        | grep -vE '^(lib/02-shared|hooks/cs-shared)\.sh:')
+    assert_eq "" "$out" "no reader of its own outside the helpers" || return 1
+}
+
 run_test test_guard_detects_late_transitive_helper
+run_test test_only_the_helpers_read_a_seats_lock
 run_test test_every_test_function_is_registered_before_results
 run_test test_release_tags_match_changelog_headings
 

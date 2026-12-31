@@ -1,4 +1,4 @@
-# ABOUTME: Keep cs's three hook definitions in Codex's per-profile TOML file.
+# ABOUTME: Keep cs's hook definitions in Codex's per-profile TOML file.
 # ABOUTME: Codex writes project and hook trust records into the same file.
 
 _codex_profile_file() {
@@ -20,11 +20,27 @@ _codex_profile_block() {
         "type = \"command\"",
         ("command = " + ($path + " session-start" | @json)),
         "timeout = 10", "",
+        "[[hooks.UserPromptSubmit]]",
+        "[[hooks.UserPromptSubmit.hooks]]",
+        "type = \"command\"",
+        ("command = " + ($path + " user-prompt" | @json)),
+        "timeout = 10", "",
+        "[[hooks.PreToolUse]]",
+        "matcher = \"apply_patch\"",
+        "[[hooks.PreToolUse.hooks]]",
+        "type = \"command\"",
+        ("command = " + ($path + " pre-tool-use" | @json)),
+        "timeout = 10", "",
         "[[hooks.PostToolUse]]",
         "matcher = \"apply_patch\"",
         "[[hooks.PostToolUse.hooks]]",
         "type = \"command\"",
         ("command = " + ($path + " post-tool-use" | @json)),
+        "timeout = 10", "",
+        "[[hooks.Stop]]",
+        "[[hooks.Stop.hooks]]",
+        "type = \"command\"",
+        ("command = " + ($path + " stop" | @json)),
         "timeout = 10", "",
         "[[hooks.SessionEnd]]",
         "[[hooks.SessionEnd.hooks]]",

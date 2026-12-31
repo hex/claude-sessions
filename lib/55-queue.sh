@@ -368,7 +368,7 @@ _queue_clear() {  # qdir
 # hook's armed branch replaces queue.current without reading it, so re-arming
 # mid-drain would hand out the first task again, log nothing done for the one
 # in progress, and lose a cs-task-failed line from that turn. A draining state
-# with no live lock holder is left by a crash or a close, with no turn in
+# with no live claude in the session is left by a crash or a close, with no turn in
 # progress to run twice, so it re-arms like any other state. The read and the
 # writes are not one step: a drain that ends in between costs one more start,
 # never a task.
@@ -380,7 +380,7 @@ _queue_start() {  # qdir, [mode]
     esac
     state=$(cat "$qdir/queue.state" 2>/dev/null | tr -d '[:space:]' || true)
     if [ "$state" = draining ]; then
-        pid=$(live_lock_pid "$CLAUDE_SESSION_META_DIR")
+        pid=$(cs_seat_pid "$CLAUDE_SESSION_META_DIR" claude)
         [ -z "$pid" ] || error "the queue is draining in the running session (pid $pid); the next Stop hands out the next task by itself. To stop the run, cs -queue clear removes the queued tasks with it."
     fi
     cs_mkdir_inside "$qdir"

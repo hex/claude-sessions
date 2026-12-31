@@ -981,6 +981,19 @@ test_remote_inside_tmux_opens_its_own_window_in_the_cs_session() {
     assert_file_not_exists "$FAKE_CLAUDE_LOG" "the caller's own terminal starts no server" || return 1
 }
 
+# The server takes claude's seat, so a codex in the session is no reason to
+# refuse its window, and the lock codex holds stays.
+test_remote_window_opens_beside_a_live_codex() {
+    local rc=0 out lock="$CS_SESSIONS_ROOT/demo/.cs/local/codex.lock" pid
+    "$CS_BIN" demo > /dev/null 2>&1 <<< "" || return 1
+    make_open_session demo
+    pid=$(cat "$CS_SESSIONS_ROOT/demo/.cs/session.lock")
+    mv "$CS_SESSIONS_ROOT/demo/.cs/session.lock" "$lock"
+    out=$(TMUX="/tmp/fake,1,0" "$CS_BIN" demo --remote --permission-mode plan 2>&1) || rc=$?
+    assert_eq "0:1" "$rc:$(grep -c '^new-session' "$FAKE_TMUX_LOG")" "the window opens" || { printf '%s\n' "$out"; return 1; }
+    assert_eq "$pid" "$(cat "$lock")" "codex keeps its seat" || return 1
+}
+
 # tmux starts a window with the tmux server's environment, not the caller's.
 # The window still serves the caller's sessions root with the claude the
 # caller checked, here against a server whose root and PATH lead elsewhere.
@@ -1249,6 +1262,7 @@ run_test test_remote_stops_cleanly_when_its_terminal_closes
 run_test test_remote_stops_cleanly_on_ctrl_c_typed_at_its_terminal
 run_test test_remote_refuses_force_finish_and_a_mode_without_remote
 run_test test_remote_inside_tmux_opens_its_own_window_in_the_cs_session
+run_test test_remote_window_opens_beside_a_live_codex
 run_test test_remote_inside_tmux_asks_before_opening_a_window_for_a_new_name
 run_test test_remote_asks_before_creating_a_name_with_a_staged_seed
 run_test test_remote_inside_tmux_without_tmux_names_remote

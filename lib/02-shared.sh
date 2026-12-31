@@ -768,10 +768,30 @@ _cs_lock_open_error() {  # lock file
     printf '%s\n' "${err##*: }"
 }
 
-# Print the PID recorded in a session's lock file (empty if none). Arg: meta_dir.
-read_lock_pid() {  # meta_dir
+# The seats of a session. One claude and one codex can have a session open at
+# the same time, each holding a lock file of its own:
+#   claude  .cs/session.lock       cs <name>, and cs <name> --remote
+#   codex   .cs/local/codex.lock   cs <name> --codex
+# Either file holds one pid, read by cs_seat_pid's rule, and is taken and let
+# go under .cs/session.mutex.lock (lib/15-lock.sh). Outside the helpers here
+# and in lib/15-lock.sh nothing reads a lock file by its path: a reader that
+# asks whether anyone works in a session calls live_lock_pid, and one that
+# asks about one agent names its seat to cs_seat_pid.
+
+# Print the lock file of a seat. Exit 1, with a line on stderr, for a seat
+# that does not exist.
+cs_seat_file() {  # meta_dir, claude|codex
+    case "$2" in
+        claude) printf '%s\n' "$1/session.lock" ;;
+        codex) printf '%s\n' "$1/local/codex.lock" ;;
+        *) echo "cs_seat_file: no such seat: $2" >&2; return 1 ;;
+    esac
+}
+
+# Print the text a seat's lock file holds, whatever it is (empty if none).
+read_lock_pid() {  # meta_dir, claude|codex
     local f
-    f=$1/session.lock
+    f=$(cs_seat_file "$1" "$2") || return 1
     [ -f "$f" ] || return 0
     cat "$f" 2>/dev/null || true
 }
@@ -780,24 +800,25 @@ read_lock_pid() {  # meta_dir
 # machine can have: 1 to 2147483647, a pid_t. A larger number is not one kill
 # can ask about: bash's builtin and macOS's /bin/kill refuse it, and procps
 # kill on Linux truncates it to a pid_t and answers for whatever process that
-# is. live_lock_pid and doctor's integrate-lock check decide the range here;
-# live_lock_pid in bin/cs-secrets, which cannot source this file, keeps the
-# same two clauses.
+# is. cs_seat_pid and doctor's integrate-lock check decide the range here;
+# seat_pid in bin/cs-secrets, which cannot source this file, keeps the same
+# two clauses.
 _cs_pid_in_range() {  # digits
     [ -n "$1" ] && [ "${#1}" -le 10 ] && [ "$1" -le 2147483647 ]
 }
 
-# Print the pid a session's lock names when that process is running on this
+# Print the pid a seat's lock names when that process is running on this
 # machine; print nothing otherwise. The rule: the lock's text, surrounding
 # whitespace removed, is a decimal number from 1 to 2147483647 (a pid_t;
 # leading zeros allowed) and kill -0 reaches it. "0" and "-1" name process
 # groups, not a process, and a larger number wraps on Linux. Every reader of
 # a session lock in cs and in its hooks decides "running" here. Twin of
-# live_lock_pid in bin/cs-secrets, which cannot source this file; the two
-# keep this rule together. Arg: meta_dir.
-live_lock_pid() {  # meta_dir
+# seat_pid in bin/cs-secrets, which cannot source this file; the two keep
+# this rule together. Exit 0 whether or not the seat is held, 1 for a seat
+# that does not exist.
+cs_seat_pid() {  # meta_dir, claude|codex
     local text pid
-    text="$(read_lock_pid "$1")"
+    text="$(read_lock_pid "$1" "$2")" || return 1
     text="${text#"${text%%[![:space:]]*}"}"
     text="${text%"${text##*[![:space:]]}"}"
     case "$text" in
@@ -807,6 +828,272 @@ live_lock_pid() {  # meta_dir
     _cs_pid_in_range "$pid" || return 0
     kill -0 "$pid" 2>/dev/null || return 0
     echo "$pid"
+}
+
+# Print the pid of the process that has the session open, in EITHER seat:
+# the claude's when one is there, else the codex's; nothing when both seats
+# are empty. This is the question of everything that would remove, move or
+# take over a session. A reader that acts on one agent's lock, or that leaves
+# out its own, asks cs_seat_pid for each seat instead: this answer hides a
+# codex behind a claude. Exit 0.
+live_lock_pid() {  # meta_dir
+    local seat pid
+    for seat in claude codex; do
+        pid=$(cs_seat_pid "$1" "$seat")
+        [ -n "$pid" ] || continue
+        echo "$pid"
+        return 0
+    done
+}
+
+# Say who has a session open, for a refusal that has a person close it:
+#   pid N                     claude alone
+#   Codex pid N               codex alone
+#   Claude pid N, Codex pid M both
+# and nothing when both seats are empty. <word> takes the place of "pid" in a
+# message that spells it PID. Twin of live_seats in bin/cs-secrets. Exit 0.
+cs_live_seats() {  # meta_dir, [word]
+    local word="${2:-pid}" claude codex
+    claude=$(cs_seat_pid "$1" claude)
+    codex=$(cs_seat_pid "$1" codex)
+    if [ -n "$claude" ] && [ -n "$codex" ]; then
+        echo "Claude $word $claude, Codex $word $codex"
+    elif [ -n "$codex" ]; then
+        echo "Codex $word $codex"
+    elif [ -n "$claude" ]; then
+        echo "$word $claude"
+    fi
+}
+
+# True when a session has a lock file, whoever it names. Starts no process, so
+# a listing of many sessions asks this before live_lock_pid.
+cs_has_lock_file() {  # meta_dir
+    [ -f "$1/session.lock" ] || [ -f "$1/local/codex.lock" ]
+}
+
+# What the agent in <seat> has yet to hear about the other seat. <seat> is the
+# hearer's own. Sets two variables in the calling shell and prints nothing, so
+# it is called directly, never in $(...):
+#   CS_SEAT_NEWS      the text for the agent, empty when there is nothing to say
+#   CS_SEAT_NEWS_PID  the live pid in the other seat it was made for, 0 for none
+# What the agent heard last is .cs/local/seat-told.<seat>, one line:
+#   <conversation id> <pid of the other seat, or 0>
+# A missing file, and one that names another conversation, read as 0:
+#   heard   now          text
+#   0       nobody       none
+#   0       a pid        the other has joined
+#   a pid   the same     none
+#   a pid   another pid  the other has joined (it closed and opened again)
+#   a pid   nobody       the other has left
+# The hook gives the text to its agent first and then calls cs_seat_news_told
+# with CS_SEAT_NEWS_PID, so a hook that is killed says it twice, never not at
+# all. Exit 0; 1 for a seat that does not exist, with both variables empty.
+# shellcheck disable=SC2034  # both are read by the hooks that call it
+cs_seat_news() {  # meta_dir, claude|codex, conversation id
+    local other told="" heard=0 name
+    CS_SEAT_NEWS="" CS_SEAT_NEWS_PID=""
+    case "$2" in
+        claude) other=codex name=Codex ;;
+        codex) other=claude name="Claude Code" ;;
+        *) echo "cs_seat_news: no such seat: $2" >&2; return 1 ;;
+    esac
+    CS_SEAT_NEWS_PID=$(cs_seat_pid "$1" "$other")
+    CS_SEAT_NEWS_PID=${CS_SEAT_NEWS_PID:-0}
+    if [ -f "$1/local/seat-told.$2" ]; then
+        { IFS= read -r told < "$1/local/seat-told.$2"; } 2>/dev/null || true
+        [ "${told% *}" != "$3" ] || heard=${told##* }
+    fi
+    [ "$heard" != "$CS_SEAT_NEWS_PID" ] || return 0
+    if [ "$CS_SEAT_NEWS_PID" = 0 ]; then
+        CS_SEAT_NEWS="$name has closed this session. What it changed and did not commit is still in the folder."
+        return 0
+    fi
+    CS_SEAT_NEWS="$name has this session open beside you, in the same folder."
+    case "$2" in
+        claude) CS_SEAT_NEWS="$CS_SEAT_NEWS Send it work with cs -msg --codex \"<text>\", or cs -msg --codex - with the text on stdin; its answer comes back to you as mail." ;;
+        codex) CS_SEAT_NEWS="$CS_SEAT_NEWS A prompt whose last line starts with [cs request is work it sent you: your last message of that turn goes back to it by itself." ;;
+    esac
+    CS_SEAT_NEWS="$CS_SEAT_NEWS A file one of you changed and has not committed is refused to the other, so commit your own files by path: git commit -- <files>."
+}
+
+# Record what the agent in <seat> has just heard: the pid cs_seat_news left in
+# CS_SEAT_NEWS_PID. Exit 0 when it is recorded, else 1, and the agent hears it
+# again at its next prompt. Nothing is written while git tracks the session's
+# control files (cs_local_dir).
+cs_seat_news_told() {  # meta_dir, claude|codex, conversation id, pid or 0
+    local dir
+    dir=$(cs_local_dir "$1") || return 1
+    cs_write_atomic "$dir/seat-told.$2" printf '%s %s\n' "$3" "$4"
+}
+
+# Claim files for <seat> before it edits them, or say which of them the agent
+# in the other seat has changed and not committed. Both agents' hooks call it
+# before an edit, with every path of that edit, each absolute. It reads and
+# writes .cs/local/edits, one line per claim, only ever appended to:
+#   <seat> TAB <HEAD's blob of the path, or -> TAB <absolute path>
+# The last line of a path names its owner. A path is the other's when that
+# line is the other seat's, HEAD still holds the blob it names, git status
+# shows the path changed, and the other seat is live.
+# Exit status and output:
+#   0  every path is claimed for <seat>, or needs no claim; nothing is printed
+#   1  at least one path is the other's; the reason is on stdout, for the
+#      agent to read, and nothing is claimed for any path of the call
+#   2  it could not tell (git failed, the log cannot be written, a path that
+#      is not absolute or holds a line break); nothing is printed on stdout.
+#      The hook lets the edit through
+# So a hook refuses an edit on status 1 with text, and on nothing else.
+# A path under the session's .cs/ and one in no git repository need no claim.
+# A path is recorded by the folder git resolves it to, so a link, a relative
+# spelling joined to the folder it is relative to, and the letter case a
+# folder was typed in reach the same line; the file's own name is taken as
+# given. Whether a path lies under .cs/ is asked of that folder too, so ".."
+# and a link lead no file past the guard. Not seen: files a shell command
+# changes, and files git ignores, which no commit could free. A path with
+# changes nobody claimed goes to the seat that claims it. Between a claim and
+# the write it was made for (a permission question can stand between them) the
+# path has no change to protect, and the other agent can claim it.
+cs_edit_claim() {  # meta_dir, claude|codex, absolute path...
+    local dir other
+    case "$2" in
+        claude) other=codex ;;
+        codex) other=claude ;;
+        *) echo "cs_edit_claim: no such seat: $2" >&2; return 2 ;;
+    esac
+    dir=$(cs_local_dir "$1") && [ -d "$dir" ] || return 2
+    # Alone, nobody else reads or writes a claim, and the lock costs a fork
+    # or two on every edit.
+    if [ -n "$(cs_seat_pid "$1" "$other")" ]; then
+        _cs_with_state_lock "$dir/edits" _cs_edit_claim_paths "$dir/edits" "$other" "$@"
+    else
+        _cs_edit_claim_paths "$dir/edits" "" "$@"
+    fi
+}
+
+# cs_edit_claim's work, under the lock when the other seat is live.
+_cs_edit_claim_paths() {  # log, other seat when it is live, meta_dir, seat, path...
+    local log="$1" other="$2" meta="$3" seat="$4" path folder rest left part where up blob last name theirs="" tab=$'\t' nl=$'\n'
+    local claims=()
+    shift 4
+    for path in "$@"; do
+        case "$path" in *"$nl"*) return 2 ;; /*) ;; *) return 2 ;; esac
+        # The path from its root on, a name at a time: folder is what exists,
+        # which the kernel leads through links and "..", and rest what does not
+        # exist below it, where ".." takes back the name before it.
+        folder="" rest="" left="${path#/}/"
+        while [ -n "$left" ]; do
+            part=${left%%/*} left=${left#*/}
+            case "$part" in
+                ''|.) ;;
+                ..) if [ -n "$rest" ]; then rest=${rest%/*}; else folder="$folder/.."; fi ;;
+                *) if [ -z "$rest" ] && [ -d "$folder/$part" ]; then folder="$folder/$part"; else rest="$rest/$part"; fi ;;
+            esac
+        done
+        folder=${folder:-/} rest=${rest#/}
+        # A folder is no file to edit.
+        [ -n "$rest" ] || continue
+        where=$(_cs_git_at "$folder" rev-parse --show-toplevel --show-prefix 2>/dev/null) || continue
+        path="${where%%"$nl"*}/"
+        case "$where" in *"$nl"*) path="$path${where#*"$nl"}" ;; esac
+        up=${path%/}
+        while [ -n "$up" ] && ! [ "$up" -ef "$meta" ]; do up=${up%/*}; done
+        [ -z "$up" ] || continue
+        path="$path$rest"
+        blob=$(_cs_git_at "$folder" rev-parse -q --verify "HEAD:./$rest" 2>/dev/null) || blob=-
+        last=""
+        if [ -f "$log" ]; then
+            last=$(CS_EDIT_PATH="$path" env LC_ALL=C awk '
+                BEGIN { path = ENVIRON["CS_EDIT_PATH"] }
+                { a = index($0, "\t"); b = a + index(substr($0, a + 1), "\t") }
+                a && b > a && substr($0, b + 1) == path { last = substr($0, 1, b - 1) }
+                END { print last }' "$log") || return 2
+        fi
+        if [ -n "$other" ] && [ "$last" = "$other$tab$blob" ]; then
+            where=$(_cs_git_at "$folder" --no-optional-locks --literal-pathspecs status --porcelain --untracked-files=normal -- "./$rest" 2>/dev/null) || return 2
+            [ -z "$where" ] || { theirs="$theirs$nl  $path"; continue; }
+        fi
+        [ "$last" = "$seat$tab$blob" ] || claims+=("$seat$tab$blob$tab$path")
+    done
+    if [ -n "$theirs" ]; then
+        case "$other" in codex) name=Codex ;; *) name="Claude Code" ;; esac
+        printf '%s has changed and not committed:%s\n' "$name" "$theirs"
+        printf 'Until %s commits them they are not yours to edit, and nothing of this edit was made. Work on something else, or ' "$name"
+        case "$other" in
+            codex) printf '%s\n' 'ask Codex to commit them (cs -msg --codex "<text>"), or ask the user.' ;;
+            *) printf '%s\n' 'say in your answer that you need them.' ;;
+        esac
+        return 1
+    fi
+    [ "${#claims[@]}" -gt 0 ] || return 0
+    cs_append_inside "$log" printf '%s\n' "${claims[@]}" 2>/dev/null || return 2
+}
+
+# The requests Claude sent this session's Codex and has no answer to yet. Each
+# is .cs/local/codex-requests/<id>.json, one JSON object:
+#   id            the id of the mail that carried it (digits and dashes), as in
+#                 the file name, and as Codex reads it: the queued text ends
+#                 with a line that starts "[cs request <id>]"
+#   thread        that mail's thread, which the answer joins
+#   conversation  the Codex conversation it was queued in
+#   turn          the turn working on it, null until that conversation takes it
+#   owner         the pid of the cs whose codex runs that turn, null until then
+#   closed        true once Claude was told that Codex closed before taking it
+# cs -msg --codex writes a record; cs -msg --codex-answer removes it.
+
+# Print the id of each request of <conversation>, a line each, oldest first:
+# those bound to <turn>, or every one of the conversation when no turn is
+# given. For Codex's hook: at Stop with the turn that ended, at SessionEnd
+# without one. Exit 0, also with nothing to print.
+cs_codex_requests_of() {  # meta_dir, conversation id, [turn id]
+    local dir file
+    dir=$(cs_local_dir "$1") || return 0
+    for file in "$dir"/codex-requests/*.json; do
+        [ -f "$file" ] && [ ! -L "$file" ] || continue
+        # The name is the id: what the document says of itself is not used, so
+        # nothing in it can name another file.
+        jq -e --arg conversation "$2" --arg turn "${3:-}" \
+            '.conversation == $conversation and ($turn == "" or .turn == $turn)' "$file" > /dev/null 2>&1 || continue
+        file=${file##*/} file=${file%.json}
+        case "$file" in *[!0-9-]*) continue ;; esac
+        printf '%s\n' "$file"
+    done
+}
+
+# Bind the requests a prompt carries to the turn that begins with it. For
+# Codex's hook, at every prompt: each request of <conversation> that no turn
+# has taken, and whose "[cs request <id>]" stands in <prompt>, gets <turn>.
+# Prints the id of each request of the conversation that an EARLIER turn took
+# and never answered, a line each: that turn was interrupted, and the hook
+# answers it with cs -msg --codex-answer <id> --interrupted, which leaves a
+# request to another codex that still runs the turn. An id is looked up in the
+# prompt, never read out of it. The turn's codex is the one under CS_LEAD_PID.
+# Exit 0; 1 without a conversation or a turn, or when a record could not be
+# written.
+cs_codex_requests_bind() {  # meta_dir, conversation id, turn id, prompt
+    local dir
+    [ -n "$2" ] && [ -n "$3" ] || return 1
+    dir=$(cs_local_dir "$1") || return 0
+    # Most prompts find no request, and the lock costs a fork or two.
+    [ -n "$(cs_codex_requests_of "$1" "$2")" ] || return 0
+    _cs_with_state_lock "$dir/codex-requests" _cs_codex_requests_take "$dir/codex-requests" "$@"
+}
+
+# cs_codex_requests_bind's work, under the lock that cs -msg --codex-answer
+# ends a request with: that one marks a request closed by writing it back.
+_cs_codex_requests_take() {  # requests folder, meta_dir, conversation id, turn id, prompt
+    local id file turn rc=0
+    for id in $(cs_codex_requests_of "$2" "$3"); do
+        file="$1/$id.json"
+        turn=$(jq -r '.turn // ""' "$file" 2>/dev/null) || { rc=1; continue; }
+        case "$turn" in
+            "$4") ;;
+            '')
+                case "$5" in *"[cs request $id]"*) ;; *) continue ;; esac
+                cs_write_atomic "$file" jq -c --arg turn "$4" --arg owner "${CS_LEAD_PID:-}" '.turn = $turn | .owner = $owner' "$file" || rc=1
+                ;;
+            *) printf '%s\n' "$id" ;;
+        esac
+    done
+    return "$rc"
 }
 
 # The name claude is given for session <name>: the same, with a '+' for the

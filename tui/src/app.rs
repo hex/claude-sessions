@@ -1753,7 +1753,7 @@ impl App {
             MenuAction::Open => {
                 // Open: same as old Enter logic
                 if let Some(session) = self.selected_session() {
-                    if session.liveness.is_locked() {
+                    if session.liveness.claude_locked() {
                         self.mode = Mode::ConfirmForceOpen;
                         Action::None
                     } else {
@@ -1797,7 +1797,7 @@ impl App {
                 // Same liveness guard as Delete: this rewrites the narrative
                 // and commits inside a checkout a live conversation is still
                 // appending to, and nothing downstream refuses.
-                if let Some(refusal) = self.locked_selection_refusal() {
+                if let Some(refusal) = self.live_selection_refusal_now() {
                     self.set_status(refusal, StatusLevel::Error);
                 } else if self.selected_session().is_some() {
                     self.mode = Mode::ConfirmRotate;
@@ -2218,39 +2218,25 @@ impl App {
         self.apply_filter_and_sort();
     }
 
-    /// Why the selected session may not be deleted, when it may not be.
-    ///
-    /// `cs -rm` refuses a lock-held session without `--force`, and the TUI
-    /// reaches the same removal. Lock, not heartbeat: the shell's
-    /// `session_is_live` reads the lock pid and `kill(0)`s it, and so does
-    /// this, now: the row's pid was read at the last scan and its process
-    /// may have exited since.
-    fn locked_selection_refusal(&self) -> Option<String> {
-        let name = &self.selected_session()?.name;
-        let pid = self.live_lock_pid(name)?;
-        Some(session::live_refusal(name, pid))
-    }
-
-    /// The pid holding `name`'s lock as its row was scanned, when that
-    /// process is alive now.
-    fn live_lock_pid(&self, name: &str) -> Option<u32> {
-        self.sessions
-            .iter()
-            .find(|s| s.name == name)
-            .and_then(|s| s.liveness.lock_pid())
-            .filter(|&pid| session::is_pid_alive(pid))
-    }
-
-    /// `locked_selection_refusal`, then the selected session's lock read
-    /// again from disk, as delete's removal reads it: rescans wait while a
-    /// modal is open, so the session may have opened since its row was
-    /// scanned. Rename and rotate ask this when they act.
+    /// Rename and rotate refuse a live lock, not a heartbeat.
     fn live_selection_refusal_now(&self) -> Option<String> {
-        self.locked_selection_refusal().or_else(|| {
-            let session = self.selected_session()?;
-            let pid = session::read_lock_pid(&self.sessions_root.join(&session.name).join(".cs"))?;
-            Some(session::live_refusal(&session.name, pid))
-        })
+        let name = &self.selected_session()?.name;
+        let holders = self.live_lock_label(name)?;
+        Some(session::live_refusal(name, &holders))
+    }
+
+    /// Rescans wait while a modal is open. Check disk for either seat
+    /// and keep protecting a scanned holder while its process lives.
+    fn live_lock_label(&self, name: &str) -> Option<String> {
+        session::read_lock_label(&self.sessions_root.join(name).join(".cs"))
+            .or_else(|| self.sessions.iter().find(|s| s.name == name)?.liveness.live_lock_label())
+    }
+
+    /// A newly occupied row goes through removal's caller and remote checks
+    /// before the ordinary live-lock refusal.
+    fn delete_lock_label(&self, name: &str) -> Option<String> {
+        let row = self.sessions.iter().find(|s| s.name == name)?;
+        if row.liveness.is_locked() { self.live_lock_label(name) } else { None }
     }
 
     /// The confirm lines for `names` and the escalations they need: a line
@@ -2277,8 +2263,8 @@ impl App {
             if let Some(refusal) = session::unreadable_lock_refusal(name, &path) {
                 return Err(refusal);
             }
-            if let Some(pid) = self.live_lock_pid(name) {
-                lines.push(session::DeleteWarning::line(format!("{name} is live (pid {pid})")));
+            if let Some(holders) = self.live_lock_label(name) {
+                lines.push(session::DeleteWarning::line(format!("{name} is live ({holders})")));
                 offers.past_live_lock = true;
             }
             let entries = session::unowned_entries(name, &path)?;
@@ -2309,8 +2295,8 @@ impl App {
 
     fn execute_delete(&mut self, name: &str, grants: session::RemoveGrants) {
         if !grants.past_live_lock {
-            if let Some(pid) = self.live_lock_pid(name) {
-                self.set_status(session::live_refusal(name, pid), StatusLevel::Error);
+            if let Some(holders) = self.delete_lock_label(name) {
+                self.set_status(session::live_refusal(name, &holders), StatusLevel::Error);
                 return;
             }
         }
@@ -2364,9 +2350,9 @@ impl App {
         for name in names {
             // Resolved per name rather than from the selection: a batch mixes
             // states, and a row can take the lock between marking and confirming.
-            let lock_pid = if grants.past_live_lock { None } else { self.live_lock_pid(name) };
-            if let Some(pid) = lock_pid {
-                live.push(format!("{} (pid {})", name, pid));
+            let holders = if grants.past_live_lock { None } else { self.delete_lock_label(name) };
+            if let Some(holders) = holders {
+                live.push(format!("{name} ({holders})"));
                 errors += 1;
                 self.flash_row(name.clone(), FlashKind::Error);
                 continue;
@@ -2446,7 +2432,7 @@ impl App {
             self.mode = Mode::Normal;
             return;
         }
-        // Same liveness guard as Delete and Rotate: a live claude keeps
+        // Same liveness guard as Delete and Rotate: a live agent keeps
         // writing under the old path, and the move takes its lock and
         // transcripts from under it.
         if let Some(refusal) = self.live_selection_refusal_now() {
@@ -3983,6 +3969,28 @@ mod tests {
     }
 
     #[test]
+    fn menu_enter_opens_beside_codex_but_asks_when_claude_is_there_too() {
+        let pid = std::process::id();
+        let root = std::env::temp_dir().join(format!("cs-seat-open-{pid}"));
+        let meta = root.join("busy/.cs");
+        std::fs::create_dir_all(meta.join("local")).unwrap();
+        std::fs::write(meta.join("local/codex.lock"), pid.to_string()).unwrap();
+        let _guard = session::test_root::scoped(root.clone());
+        let mut app = app_on(&root, "busy");
+        app.mode = Mode::SessionMenu;
+        let beside = app.handle_key(KeyEvent::from(KeyCode::Enter));
+        std::fs::write(meta.join("session.lock"), pid.to_string()).unwrap();
+        let mut both = app_on(&root, "busy");
+        both.mode = Mode::SessionMenu;
+        let action = both.handle_key(KeyEvent::from(KeyCode::Enter));
+        std::fs::remove_dir_all(root).unwrap();
+        assert!(matches!(beside, Action::Open(name) if name == "busy"), "Codex leaves Claude free to open");
+        assert_eq!(app.mode, Mode::Normal);
+        assert!(matches!(action, Action::None));
+        assert_eq!(both.mode, Mode::ConfirmForceOpen);
+    }
+
+    #[test]
     fn menu_enter_on_open_enters_force_open_for_locked() {
         let mut app = App::new(sample_sessions());
         // gamma (index 2) is locked
@@ -4241,6 +4249,73 @@ mod tests {
         let pos = app.filtered.iter().position(|&i| app.sessions[i].name == select).unwrap();
         app.table_state.select(Some(pos));
         app
+    }
+
+    #[test]
+    fn codex_alone_marks_the_row_and_requires_force_to_delete() {
+        let pid = std::process::id();
+        let root = std::env::temp_dir().join(format!("cs-seat-delete-{pid}"));
+        std::fs::create_dir_all(root.join("busy/.cs/local")).unwrap();
+        std::fs::write(root.join("busy/.cs/local/codex.lock"), pid.to_string()).unwrap();
+        let _guard = session::test_root::scoped(root.clone());
+        let mut app = app_on(&root, "busy");
+        let state = app.selected_session().unwrap().liveness;
+        app.handle_key(KeyEvent::from(KeyCode::Char('d')));
+        let confirm = open_confirm(&mut app);
+        let offers = confirm.offers;
+        let warnings = confirm.warnings.clone();
+        let result = session::remove_session_path(&root, "busy", &root.join("busy"), Default::default());
+        std::fs::remove_dir_all(root).unwrap();
+        assert!(state.is_live() && state.is_locked(), "Codex holds the row live");
+        assert!(offers.past_live_lock);
+        assert_eq!(warnings, vec![session::DeleteWarning::line(format!("busy is live (Codex pid {pid})"))]);
+        assert_eq!(result.unwrap_err().to_string(), format!("busy is live (Codex pid {pid}) — close it first"));
+    }
+
+    #[test]
+    fn rename_refusal_names_both_live_seats() {
+        let pid = std::process::id();
+        let root = std::env::temp_dir().join(format!("cs-seat-rename-{pid}"));
+        let meta = root.join("busy/.cs");
+        std::fs::create_dir_all(meta.join("local")).unwrap();
+        let mut codex = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        std::fs::write(meta.join("session.lock"), pid.to_string()).unwrap();
+        std::fs::write(meta.join("local/codex.lock"), codex.id().to_string()).unwrap();
+        let _guard = session::test_root::scoped(root.clone());
+        let refusal = app_on(&root, "busy").live_selection_refusal_now();
+        codex.kill().unwrap();
+        codex.wait().unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(refusal, Some(format!("busy is live (Claude pid {pid}, Codex pid {}) — close it first", codex.id())));
+    }
+
+    #[test]
+    fn delete_reports_a_second_seat_taken_during_confirmation() {
+        let pid = std::process::id();
+        let root = std::env::temp_dir().join(format!("cs-seat-confirm-{pid}"));
+        let meta = root.join("busy/.cs");
+        std::fs::create_dir_all(meta.join("local")).unwrap();
+        std::fs::write(meta.join("session.lock"), pid.to_string()).unwrap();
+        let _guard = session::test_root::scoped(root.clone());
+        let mut app = app_on(&root, "busy");
+        app.handle_key(KeyEvent::from(KeyCode::Char('d')));
+        std::fs::write(meta.join("local/codex.lock"), pid.to_string()).unwrap();
+        app.execute_delete("busy", session::RemoveGrants::default());
+        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(app.status_message.unwrap().text, format!("busy is live (Claude pid {pid}, Codex pid {pid}) — close it first"));
+    }
+
+    #[test]
+    fn delete_confirm_checks_for_codex_after_the_row_was_scanned() {
+        let pid = std::process::id();
+        let root = std::env::temp_dir().join(format!("cs-seat-late-{pid}"));
+        std::fs::create_dir_all(root.join("busy/.cs/local")).unwrap();
+        let _guard = session::test_root::scoped(root.clone());
+        let mut app = app_on(&root, "busy");
+        std::fs::write(root.join("busy/.cs/local/codex.lock"), pid.to_string()).unwrap();
+        app.handle_key(KeyEvent::from(KeyCode::Char('d')));
+        std::fs::remove_dir_all(root).unwrap();
+        assert!(open_confirm(&mut app).offers.past_live_lock, "a late Codex lock requires F");
     }
 
     #[test]

@@ -215,9 +215,10 @@ _spawn_refuse_unclaimed_job() {  # name, group/id
 # session has taken yet.
 # The window to open is named <window>, the session name unless given, and
 # <asker> names the cs command that wants it (cs -spawn unless given).
-# <members>, names one per line, is given by cs <group> --panes alone: the
-# group's roster, whose members may run in its checkout, as a subfolder
-# member does, since the panes loop names each one already open. The
+# <members>, names one per line, are the sessions that may run in the
+# checkout. cs <group> --panes gives the group's roster, as a subfolder
+# member does run there, and the panes loop names each one already open; cs
+# <name> --remote gives <name> itself, when only its codex is open. The
 # session that refuses is then the first other one running there
 # (_spawn_nonmember_writer), and with none there is no writer.
 _spawn_precheck() {  # name, [window], [asker], [job], [members]

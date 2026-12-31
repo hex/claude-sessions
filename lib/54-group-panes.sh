@@ -98,7 +98,7 @@ _group_opens_panes() {  # name, flag (on, off or empty)
 # selected. cs never sends keys to a pane.
 _group_open_window() {  # group
     local group="$1" pid members m folder wid reason
-    pid=$(live_lock_pid "$SESSIONS_ROOT/$group/.cs")
+    pid=$(cs_seat_pid "$SESSIONS_ROOT/$group/.cs" claude)
     [ -z "$pid" ] \
         || error "Session $group is live (PID $pid); cs $group --panes opens only a group that is not live. Close it first."
     members=$(_group_members "$SESSIONS_ROOT/$group") \
@@ -108,7 +108,7 @@ _group_open_window() {  # group
     wid="$_CS_TMUX_WID"
     # The roster is read on fd 3, so nothing the loop runs can read it away.
     while IFS= read -r m <&3; do
-        if cs_session_running "$m"; then
+        if cs_claude_running "$m"; then
             warn "$m is already open; no pane for it"
             continue
         fi
@@ -143,7 +143,7 @@ _group_open_pane() {  # member
         [ "$line" != "$m" ] || found=1
     done <<< "$members"
     [ -n "$found" ] || error "cs -group open: $m is not a member of $_GROUP_NAME"
-    ! cs_session_running "$m" || error "$m is already open; no pane for it"
+    ! cs_claude_running "$m" || error "$m is already open; no pane for it"
     command -v "${CS_TMUX_BIN:-tmux}" > /dev/null 2>&1 || error "cs -group open needs tmux"
     while IFS=' ' read -r id name; do
         if [ "$name" = "$_GROUP_NAME" ]; then

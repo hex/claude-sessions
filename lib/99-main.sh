@@ -517,6 +517,9 @@ main() {
                     thread)
                         error "cs $session_name -msg is send-only; to read a thread, run 'cs -msg thread ${2:-<id>}' inside that session"
                         ;;
+                    --codex)
+                        error "cs $session_name -msg sends mail to $session_name; its Codex takes work from its own Claude Code alone, with 'cs -msg --codex' inside that session"
+                        ;;
                 esac
                 run_mail "$session_name" "$@"
                 return 0
@@ -860,14 +863,17 @@ main() {
             # Mail and queue migration DO run: a worktree can hold a legacy
             # inbox.jsonl or queue file from the shipped versions, and both
             # conversions touch only .cs/local — never project files.
-            migrate_mailbox "$session_dir"
-            _queue_convert_legacy "$session_dir/.cs/local"
-            # Phase 18 alone: create_worktree_session writes this file once,
-            # so an earlier secrets wording would stay for the feature's life.
-            # The file is cs's own only when it carries the protocol sentinel,
-            # the test create_worktree_session writes it under.
-            if grep -q 'cs:session-protocol' "$session_dir/CLAUDE.local.md" 2>/dev/null; then
-                _secrets_section_migrate "$session_dir/CLAUDE.local.md"
+            # None of it runs under a conversation the other agent has open.
+            if ! _open_beside "$session_dir/.cs" "$codex_flag"; then
+                migrate_mailbox "$session_dir"
+                _queue_convert_legacy "$session_dir/.cs/local"
+                # Phase 18 alone: create_worktree_session writes this file once,
+                # so an earlier secrets wording would stay for the feature's life.
+                # The file is cs's own only when it carries the protocol sentinel,
+                # the test create_worktree_session writes it under.
+                if grep -q 'cs:session-protocol' "$session_dir/CLAUDE.local.md" 2>/dev/null; then
+                    _secrets_section_migrate "$session_dir/CLAUDE.local.md"
+                fi
             fi
         fi
     elif [ ! -d "$session_dir" ]; then
@@ -908,11 +914,19 @@ main() {
         # command, the migration and the lock all come after. The spawn
         # token is read here, not taken: launch_claude_code takes it.
         _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended" first "${CS_SPAWN_TOKEN:-}"
-        _run_pre_open "$session_name" "$session_dir"
-        _refuse_unmounted_meta "$session_name" "$session_dir"
-        # Before migrate binds the conversation, so it binds one in the vault.
-        _move_plain_conversations_at_open "$session_name" "$session_dir"
-        migrate_session "$session_dir"
+        # Asked here and not earlier: the gate can wait on a person.
+        if _open_beside "$session_dir/.cs" "$codex_flag"; then
+            # The refusals the steps below make before they write. No vault is
+            # involved: an encrypted session does not open in Codex.
+            cs_assert_local_untracked "$session_dir"
+            _refuse_unmounted_meta "$session_name" "$session_dir"
+        else
+            _run_pre_open "$session_name" "$session_dir"
+            _refuse_unmounted_meta "$session_name" "$session_dir"
+            # Before migrate binds the conversation, so it binds one in the vault.
+            _move_plain_conversations_at_open "$session_name" "$session_dir"
+            migrate_session "$session_dir" "$codex_flag"
+        fi
     fi
 
     if [ -n "$merge_feature" ]; then

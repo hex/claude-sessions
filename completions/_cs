@@ -207,6 +207,7 @@ _cs() {
                 log:"Full mail history"
                 thread:"Show one thread as a conversation"
                 --reply:"Reply into a thread"
+                --codex:"Hand work to the Codex that has this session open"
             )'
         fi
         _cs_sessions
@@ -327,7 +328,7 @@ _cs() {
             '-finish:Open the base and run /finish for a feature (integrate, then retire the worktree)'
             '--force:Override active session lock'
             '--resume:Resume without asking'
-            '--codex:Open the session with Codex in place of Claude Code'
+            '--codex:Open the session with Codex, alone or beside Claude Code'
             '--remote:Serve the session through claude remote-control'
             '--permission-mode:With --remote, the permission mode of the sessions it starts'
             '--panes:Open a group in one tmux window with a pane per member'

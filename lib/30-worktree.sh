@@ -675,17 +675,35 @@ _untracked_listing() {  # checkout_dir paths
     printf '%s\n' "$input" | _untracked_listing_render
 }
 
-# Print the PID of a live lock on a session that the invoker does not own:
-# empty when the lock is absent, names no running process by live_lock_pid's
-# rule, or is the invoking conversation's own (session_lock_owned_by_invoker).
-# The integrate and retire entries both refuse on a non-empty answer, and
-# -features reports it as the lock that would refuse them.
-_foreign_live_lock_pid() {  # session_name meta_dir
-    local pid
-    pid=$(live_lock_pid "$2")
-    [ -n "$pid" ] || return 0
-    session_lock_owned_by_invoker "$1" "$pid" && return 0
-    printf '%s\n' "$pid"
+# Say who has a session open (cs_live_seats) when the invoker does not own one
+# of its live locks: empty when each lock is absent, names no running process by
+# cs_seat_pid's rule, or is the invoking conversation's own
+# (session_lock_owned_by_invoker). A retire asks this of the feature whose
+# folder it removes, so the agent beside the invoker counts too. -features
+# reports it as the lock that would refuse the retire.
+_foreign_live_seats() {  # session_name meta_dir
+    local seat pid
+    for seat in claude codex; do
+        pid=$(cs_seat_pid "$2" "$seat")
+        [ -n "$pid" ] || continue
+        ! session_lock_owned_by_invoker "$1" "$pid" || continue
+        cs_live_seats "$2" PID
+        return 0
+    done
+}
+
+# The same for a base, which /finish works in and removes nothing of: whoever
+# holds one of its seats may land a feature there, and the agent in its other
+# seat is no stranger. The integrate and retire entries both refuse on a
+# non-empty answer.
+_foreign_live_base_seats() {  # base_name meta_dir
+    local seat pid
+    for seat in claude codex; do
+        pid=$(cs_seat_pid "$2" "$seat")
+        [ -n "$pid" ] || continue
+        ! session_lock_owned_by_invoker "$1" "$pid" || return 0
+    done
+    cs_live_seats "$2" PID
 }
 
 # Absolute form of a `git rev-parse` path answer (--git-dir, --git-common-dir).
@@ -861,17 +879,11 @@ _feature_readiness() {  # base_name task
 
     # Gate order: base lock, then worktree lock. A lock owned by this invoker
     # is exempt, exactly as the merge gate treats it.
-    local lock_session lock_meta
-    for lock_session in "$base_name" "$wt_name"; do
-        if [ "$lock_session" = "$base_name" ]; then
-            lock_meta="$base_dir/.cs"
-        else
-            lock_meta="$wt_dir/.cs"
-        fi
-        [ -n "$(_foreign_live_lock_pid "$lock_session" "$lock_meta")" ] || continue
-        if [ "$lock_session" = "$base_name" ]; then lock="base"; else lock="worktree"; fi
-        break
-    done
+    if [ -n "$(_foreign_live_base_seats "$base_name" "$base_dir/.cs")" ]; then
+        lock="base"
+    elif [ -n "$(_foreign_live_seats "$wt_name" "$wt_dir/.cs")" ]; then
+        lock="worktree"
+    fi
 
     # State is the first blocker retire_feature_worktree would hit, in its order.
     local state="ready"
@@ -1763,29 +1775,29 @@ retire_feature_worktree() (  # base_name task sha [--force] [--staged]
     # is no descendant of the base's claude once detached: the stage, written
     # only after the base-lock check below passed, stands in for that
     # ancestry. It must exist and record this very decision.
-    local pid stage="$base_dir/.cs/local/retire-staged/$task"
+    local who stage="$base_dir/.cs/local/retire-staged/$task"
     if [ -n "$staged" ]; then
         local force_word=0
         [ -z "$force" ] || force_word=1
         [ "$(cat "$stage" 2>/dev/null)" = "sha: $sha
 force: $force_word" ] || error "No stage at $stage records retiring $task at $sha with force=$force_word; run /finish $task to stage it"
     else
-        pid=$(_foreign_live_lock_pid "$base_name" "$base_dir/.cs")
-        if [ -n "$pid" ]; then
-            error "Base session '$base_name' is live elsewhere (PID $pid); run /finish $task from that conversation"
+        who=$(_foreign_live_base_seats "$base_name" "$base_dir/.cs")
+        if [ -n "$who" ]; then
+            error "Base session '$base_name' is live elsewhere ($who); run /finish $task from that conversation"
         fi
     fi
-    pid=$(_foreign_live_lock_pid "$wt_name" "$wt_dir/.cs")
-    if [ -n "$pid" ]; then
+    who=$(_foreign_live_seats "$wt_name" "$wt_dir/.cs")
+    if [ -n "$who" ]; then
         # A directory can't be removed from under a running Claude, so the
         # decision this retire already made (the commit, --force or not) is
         # staged in the base, and the base's Stop hook runs this entry again
         # once that conversation's lock is gone. Every refusal below runs
         # then as it would now.
         _write_retire_stage "$stage" "$sha" "$force" \
-            || error "The feature is landed, but its worktree is still here: the '$wt_name' conversation is live in it (PID $pid), and cs could not stage its removal at $stage. Close that session yourself (/exit there), then run /finish $task here again and it will be removed."
-        printf "staged %s %s: the '%s' conversation is live in its worktree (PID %s); the worktree and branch are removed from this session once that conversation closes\n" \
-            "$task" "$sha" "$wt_name" "$pid"
+            || error "The feature is landed, but its worktree is still here: the '$wt_name' conversation is live in it ($who), and cs could not stage its removal at $stage. Close that session yourself (/exit there), then run /finish $task here again and it will be removed."
+        printf "staged %s %s: the '%s' conversation is live in its worktree (%s); the worktree and branch are removed from this session once that conversation closes\n" \
+            "$task" "$sha" "$wt_name" "$who"
         return 0
     fi
 
@@ -1799,10 +1811,11 @@ force: $force_word" ] || error "No stage at $stage records retiring $task at $sh
     local inside
     inside=$(_live_session_inside "$wt_name")
     case "$inside" in
-        'unread '*) error "The feature is landed, but cs cannot read $SESSIONS_ROOT/${inside#* }/.cs/session.lock, so it cannot tell whether session ${inside#* } is live, and its folder lies inside the worktree, which would go with it. Make that file readable, or delete it if ${inside#* } is closed, then run /finish $task here again." ;;
+        'unread '*) error "The feature is landed, but cs cannot read $(_unreadable_session_lock "$SESSIONS_ROOT/${inside#* }/.cs"), so it cannot tell whether session ${inside#* } is live, and its folder lies inside the worktree, which would go with it. Make that file readable, or delete it if ${inside#* } is closed, then run /finish $task here again." ;;
     esac
+    [ -z "$inside" ] || who=$(cs_live_seats "$SESSIONS_ROOT/${inside#* }/.cs" PID)
     [ -z "$inside" ] \
-        || error "The feature is landed, but session ${inside#* } is live (PID ${inside%% *}) and its folder lies inside the worktree, which would go with it. Close ${inside#* }, then run /finish $task here again."
+        || error "The feature is landed, but session ${inside#* } is live (${who:-PID ${inside%% *}}) and its folder lies inside the worktree, which would go with it. Close ${inside#* }, then run /finish $task here again."
 
     if _project_tree_is_dirty "$wt_dir"; then
         error "Worktree has uncommitted changes; commit them in $wt_dir first (cs never commits for you)"
@@ -1932,13 +1945,13 @@ $(_retire_shown rule "$missing")"
     # more under it, since a conversation can have reopened meanwhile.
     _cs_lock "$wt_dir/.cs/session.mutex.lock" \
         || error "Could not take the openers' mutex of $wt_dir (another cs is opening or closing it); nothing was removed. Run /finish $task again."
-    pid=$(live_lock_pid "$wt_dir/.cs")
-    if [ -n "$pid" ]; then
+    who=$(cs_live_seats "$wt_dir/.cs" PID)
+    if [ -n "$who" ]; then
         _cs_unlock "$wt_dir/.cs/session.mutex.lock"
         _write_retire_stage "$stage" "$sha" "$force" \
-            || error "The '$wt_name' conversation reopened its worktree (PID $pid) before the removal, and cs could not stage it again at $stage; nothing was removed. Run /finish $task here again once it closes."
-        printf "staged %s %s: the '%s' conversation reopened its worktree (PID %s) before the removal; the worktree and branch are removed from this session once that conversation closes\n" \
-            "$task" "$sha" "$wt_name" "$pid"
+            || error "The '$wt_name' conversation reopened its worktree ($who) before the removal, and cs could not stage it again at $stage; nothing was removed. Run /finish $task here again once it closes."
+        printf "staged %s %s: the '%s' conversation reopened its worktree (%s) before the removal; the worktree and branch are removed from this session once that conversation closes\n" \
+            "$task" "$sha" "$wt_name" "$who"
         return 0
     fi
     # What an unattended run left for a person outlives the worktree and the
@@ -2402,9 +2415,9 @@ integrate_feature_worktree() {  # base_name task sha [--from-remote [--ci-green]
     # Only the base lock matters: the feature worktree is never touched, so
     # its conversation may stay open. A live base that is not this
     # conversation is a refusal, never a wait.
-    local pid
-    pid=$(_foreign_live_lock_pid "$base_name" "$base_dir/.cs")
-    [ -z "$pid" ] || error "Base session '$base_name' is live elsewhere (PID $pid); run /finish $task from that conversation"
+    local who
+    who=$(_foreign_live_base_seats "$base_name" "$base_dir/.cs")
+    [ -z "$who" ] || error "Base session '$base_name' is live elsewhere ($who); run /finish $task from that conversation"
 
     local commit
     commit=$(git -C "$base_dir" rev-parse -q --verify "$sha^{commit}" 2>/dev/null) \

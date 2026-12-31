@@ -1,5 +1,5 @@
-# ABOUTME: PID-based session lock: acquire, release, and the already-open collision menu.
-# ABOUTME: Prevents opening one session in two terminals without --force.
+# ABOUTME: PID-based session locks, one for each agent's seat: acquire, release, the already-open menu.
+# ABOUTME: Prevents opening one session twice in the same agent without --force.
 
 # Emit one numbered menu row and register its action, keeping the printed number
 # and the dispatch table in lockstep so a keypress N maps to dispatch[N-1]. The
@@ -111,13 +111,15 @@ _refuse_session_lock_not_a_file() {  # lock_file
     [ ! -e "$1" ] || [ -f "$1" ] || error "$1 is not a regular file, where cs keeps the session lock; remove it and open the session again"
 }
 
-# Take the PID-based session lock of <meta_dir> to prevent concurrent access.
+# Take the PID-based lock of a seat of <meta_dir> (cs_seat_file) to prevent a
+# second claude, or a second codex, in one session. The other agent's seat
+# has no say here: the two work side by side.
 # The lock is taken by creating the file, which the filesystem does for
 # exactly one process (noclobber: the open fails when the file exists), never
 # by a check followed by a write: two opens started together both saw no
 # lock, both wrote their pid, and both launched a claude on one UUID. A loser
 # reads the winner's pid and takes the live-lock path; a lock that names no
-# running process by live_lock_pid's rule ("0" and "-1" included) is removed
+# running process by cs_seat_pid's rule ("0" and "-1" included) is removed
 # and the create tried again, with a bound so a lock that
 # keeps reappearing cannot spin forever. Creating and reclaiming take turns
 # under the .cs/session.mutex.lock mutex (_cs_lock): an opener that read a
@@ -133,12 +135,13 @@ _refuse_session_lock_not_a_file() {  # lock_file
 # may be between reading a dead pid and removing the file.
 # Returns 0 holding the lock; 1 when a live process holds it, with its pid in
 # _CS_LOCK_LIVE_PID and the mutex released; 2 when the mutex cannot be taken,
-# with session.lock untouched. Exits when perl is missing or the bound is hit.
-_take_session_lock() {  # meta_dir
-    local meta_dir="$1"
-    local lock_file="$meta_dir/session.lock" mutex="$meta_dir/session.mutex.lock"
+# with the lock untouched. Exits when perl is missing or the bound is hit.
+_take_session_lock() {  # meta_dir, claude|codex
+    local meta_dir="$1" seat="$2"
+    local lock_file mutex="$meta_dir/session.mutex.lock"
     local lock_pid attempt=0
     _CS_LOCK_LIVE_PID=""
+    lock_file=$(cs_seat_file "$meta_dir" "$seat") || exit 1
 
     # Without perl the mutex can never be taken, which is no sign of another
     # opener: say what is missing instead.
@@ -158,7 +161,7 @@ _take_session_lock() {  # meta_dir
             fi
         fi
         attempt=$((attempt + 1))
-        lock_pid="$(live_lock_pid "$meta_dir")"
+        lock_pid="$(cs_seat_pid "$meta_dir" "$seat")"
 
         if [ -n "$lock_pid" ]; then
             # PID is alive — session is in use
@@ -166,7 +169,7 @@ _take_session_lock() {  # meta_dir
             _CS_LOCK_LIVE_PID="$lock_pid"
             return 1
         fi
-        lock_pid="$(read_lock_pid "$meta_dir")"
+        lock_pid="$(read_lock_pid "$meta_dir" "$seat")"
 
         if [ "$attempt" -ge 5 ]; then
             _cs_unlock "$mutex"
@@ -184,7 +187,8 @@ _take_session_lock() {  # meta_dir
     done
 }
 
-# Acquire the session lock for an open, through _take_session_lock. An opener
+# Acquire the lock of an open's own seat, through _take_session_lock: codex's
+# for `cs <name> --codex`, claude's for every other. An opener
 # that cannot take the mutex refuses. A live holder meets the collision menu
 # at a terminal, which waits on a person, so the mutex is let go before it. A
 # force (flag or collision menu) replaces the lock outright: that is what
@@ -192,7 +196,8 @@ _take_session_lock() {  # meta_dir
 # SessionEnd clearing its own lock reads and removes it under the mutex.
 # Before any of that, a live holder that is a `cs <name> --remote` server
 # refuses every open, and an open for --remote (remote set) refuses any live
-# holder (_remote_refuse_live).
+# holder (_remote_refuse_live). Both concern claude's seat alone: a live codex
+# holds up no open but another --codex one.
 acquire_session_lock() {
     local meta_dir="$1"
     local force="${2:-}"
@@ -205,10 +210,12 @@ acquire_session_lock() {
     # Set for `cs <name> --codex`: the same, and every command printed below
     # opens in Codex too.
     local codex="${6:-}"
-    local lock_file="$meta_dir/session.lock" mutex="$meta_dir/session.mutex.lock"
+    local seat=claude lock_file mutex="$meta_dir/session.mutex.lock"
     local lock_pid taken=0
+    [ -z "$codex" ] || seat=codex
+    lock_file=$(cs_seat_file "$meta_dir" "$seat") || exit 1
 
-    _take_session_lock "$meta_dir" || taken=$?
+    _take_session_lock "$meta_dir" "$seat" || taken=$?
     case "$taken" in
         0) return 0 ;;
         1) lock_pid="$_CS_LOCK_LIVE_PID" ;;
@@ -220,7 +227,7 @@ acquire_session_lock() {
         *) error "_take_session_lock returned $taken for $meta_dir" ;;
     esac
 
-    _remote_refuse_live "$session_name" "$meta_dir" "$lock_pid" "$remote"
+    [ -n "$codex" ] || _remote_refuse_live "$session_name" "$meta_dir" "$lock_pid" "$remote"
     if [ "$force" = "true" ]; then
         warn "Overriding active session lock (PID $lock_pid)"
     elif cs_interactive; then
@@ -254,8 +261,8 @@ acquire_session_lock() {
     return 0
 }
 
-# Release session lock if owned by current process. The read of the pid and
-# the removal happen under the openers' mutex (.cs/session.mutex.lock): a
+# Release every seat of a session the current process holds: an open holds one,
+# cs -encrypt both. The read of the pid and the removal happen under the openers' mutex (.cs/session.mutex.lock): a
 # forced open that replaced the lock between the two would otherwise have its
 # lock removed here and run on unlocked. This runs from cs's exit traps, so
 # when the mutex cannot be taken for any reason (perl missing, this process
@@ -267,48 +274,57 @@ acquire_session_lock() {
 # and is left where it is, as a directory is.
 release_session_lock() {
     local meta_dir="$1"
-    local lock_file="$meta_dir/session.lock"
     local mutex="$meta_dir/session.mutex.lock"
+    local seat lock_file
 
-    if [ ! -L "$lock_file" ] && [ -f "$lock_file" ]; then
+    for seat in claude codex; do
+        lock_file=$(cs_seat_file "$meta_dir" "$seat")
+        [ ! -L "$lock_file" ] && [ -f "$lock_file" ] || continue
         _cs_lock "$mutex" 2>/dev/null || return 0
-        local lock_pid
-        lock_pid=$(cat "$lock_file" 2>/dev/null || echo "")
-        if [ "$lock_pid" = "$$" ]; then
+        if [ "$(read_lock_pid "$meta_dir" "$seat")" = "$$" ]; then
             rm -f "$lock_file"
         fi
         _cs_unlock "$mutex"
-    fi
+    done
 }
 
-# read_lock_pid and live_lock_pid live in lib/02-shared.sh, so the hooks read
-# a session lock by the same rule.
+# cs_seat_pid and live_lock_pid live in lib/02-shared.sh, so the hooks read a
+# session's locks by the same rule.
 
-# True (exit 0) when a session's process is currently alive on this machine,
+# True (exit 0) when a claude or a codex has the session open on this machine,
 # by live_lock_pid's rule. Arg: meta_dir (the session's .cs dir).
 session_is_live() {  # meta_dir
     [ -n "$(live_lock_pid "$1")" ]
 }
 
-# Whether this user cannot read the session lock in <meta_dir>, or cannot look
-# into <meta_dir> to see whether there is one. A link that leads to nothing,
-# or into a folder this user cannot look into, is such a lock. live_lock_pid
-# prints no pid for the session, though it may be live, so what deletes a
-# session's folder asks this too. Twin of lock_unreadable in
-# tui/src/session.rs.
-_session_lock_unreadable() {  # meta_dir
-    if [ -e "$1/session.lock" ] || [ -L "$1/session.lock" ]; then
-        [ ! -r "$1/session.lock" ]
-    else
-        [ -d "$1" ] && [ ! -x "$1" ]
-    fi
+# Print the first of the two lock files of <meta_dir> this user cannot read, or
+# cannot look for because its folder is closed; fail when both can be told. A
+# link that leads to nothing, or into a folder this user cannot look into, is
+# such a lock. live_lock_pid prints no pid for the session, though it may be
+# live, so what deletes a session's folder asks this too. Twin of
+# lock_unreadable in tui/src/session.rs.
+_unreadable_session_lock() {  # meta_dir
+    local seat file
+    for seat in claude codex; do
+        file=$(cs_seat_file "$1" "$seat")
+        if [ -e "$file" ] || [ -L "$file" ]; then
+            [ ! -r "$file" ] || continue
+        else
+            [ -d "${file%/*}" ] && [ ! -x "${file%/*}" ] || continue
+        fi
+        printf '%s\n' "$file"
+        return 0
+    done
+    return 1
 }
 
 # True when ps shows a claude started for session <name>: --name in either
 # spelling (cs_claude_name), or <uuid> after --session-id, --resume, -r or
 # --parent-session-id, with a space or =; or a codex started for it, by the
-# options _run_codex gives its name and folder with. The launch's duplicate guard;
-# reads CS_PS_BIN, and a ps that fails reads as neither running.
+# options _run_codex gives its name and folder with. The third argument names
+# the one asked about, or either. The launch's duplicate guard, which asks
+# about the seat it opens; reads CS_PS_BIN, and a ps that fails reads as
+# neither running.
 # [ps output] lets a caller that asks about many sessions run ps once.
 # Prints nothing.
 #
@@ -318,10 +334,10 @@ _session_lock_unreadable() {  # meta_dir
 # UUID and ps sees it, producing a false-positive self-match. The
 # builtin substring test runs entirely in-process and never exposes
 # the UUID as a subprocess argv.
-_cs_session_process_running() {  # session_name, uuid ("" when unbound), [ps output]
-    local session_name="$1" uuid="$2" ps_out claude_name flag codex_name line dir
-    if [ "$#" -ge 3 ]; then
-        ps_out="$3"
+_cs_session_process_running() {  # session_name, uuid ("" when unbound), claude|codex|either, [ps output]
+    local session_name="$1" uuid="$2" seat="$3" ps_out claude_name flag codex_name line dir
+    if [ "$#" -ge 4 ]; then
+        ps_out="$4"
     else
         ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null || true)
     fi
@@ -339,7 +355,7 @@ _cs_session_process_running() {  # session_name, uuid ("" when unbound), [ps out
     # conversation as an orphan. Each flag in both spellings, with a space
     # or with `=`.
     ps_out="$ps_out"$'\n'
-    if [ -n "$uuid" ]; then
+    if [ -n "$uuid" ] && [ "$seat" != codex ]; then
         for flag in "--session-id " "--session-id=" "--resume " "--resume=" " -r " "--parent-session-id " "--parent-session-id="; do
             if [[ "$ps_out" == *"$flag$uuid "* ]] \
                 || [[ "$ps_out" == *"$flag$uuid"$'\n'* ]]; then
@@ -349,12 +365,14 @@ _cs_session_process_running() {  # session_name, uuid ("" when unbound), [ps out
     fi
     # Both spellings of the name: a claude launched before cs mapped the
     # '@' still runs under it (cs_claude_name).
-    if [[ "$ps_out" == *"--name $claude_name "* ]] \
-        || [[ "$ps_out" == *"--name $claude_name"$'\n'* ]] \
-        || [[ "$ps_out" == *"--name $session_name "* ]] \
-        || [[ "$ps_out" == *"--name $session_name"$'\n'* ]]; then
+    if [ "$seat" != codex ] \
+        && { [[ "$ps_out" == *"--name $claude_name "* ]] \
+            || [[ "$ps_out" == *"--name $claude_name"$'\n'* ]] \
+            || [[ "$ps_out" == *"--name $session_name "* ]] \
+            || [[ "$ps_out" == *"--name $session_name"$'\n'* ]]; }; then
         return 0
     fi
+    [ "$seat" != claude ] || return 1
     # codex names the session's folder too, in the option after the name: another
     # sessions root can hold a session of that name, and two opens can spell one
     # root in two ways. A folder that cannot be read out of the line counts as
@@ -370,20 +388,28 @@ _cs_session_process_running() {  # session_name, uuid ("" when unbound), [ps out
     return 1
 }
 
-# True when session <name> runs: live_lock_pid names a pid, or
-# _cs_session_process_running with the uuid from its .cs/local/state.
+# True when session <name> runs, in claude or in codex: live_lock_pid names a
+# pid, or _cs_session_process_running with the uuid from its .cs/local/state.
 # Asks about ANOTHER session: inside <name>'s own launch or its own cs
 # commands the lock names the caller. Prints nothing.
 cs_session_running() {  # session_name, [ps output]
-    local meta="$SESSIONS_ROOT/$1/.cs" uuid
-    [ -z "$(live_lock_pid "$meta")" ] || return 0
-    uuid=$(_read_local_state "$meta/local/state" claude_session_id)
-    _is_uuid "$uuid" || uuid=""
-    if [ "$#" -ge 2 ]; then
-        _cs_session_process_running "$1" "$uuid" "$2"
-    else
-        _cs_session_process_running "$1" "$uuid"
-    fi
+    [ -z "$(live_lock_pid "$SESSIONS_ROOT/$1/.cs")" ] || return 0
+    _cs_session_process_running "$1" "$(_recorded_claude_uuid "$1")" either ${2+"$2"}
+}
+
+# The same about claude alone: what sends a session mail to work on, or opens
+# a claude for it, asks whether a claude is there.
+cs_claude_running() {  # session_name, [ps output]
+    [ -z "$(cs_seat_pid "$SESSIONS_ROOT/$1/.cs" claude)" ] || return 0
+    _cs_session_process_running "$1" "$(_recorded_claude_uuid "$1")" claude ${2+"$2"}
+}
+
+# The conversation .cs/local/state records for a session, empty when it
+# records none or a value that is no UUID.
+_recorded_claude_uuid() {  # session_name
+    local uuid
+    uuid=$(_read_local_state "$SESSIONS_ROOT/$1/.cs/local/state" claude_session_id)
+    ! _is_uuid "$uuid" || printf '%s\n' "$uuid"
 }
 
 # True when target_pid is this cs process or one of its live ancestors. A cs
@@ -434,7 +460,7 @@ _called_from_other_session() {  # name
 }
 
 # Refuses <verb> (remove, archive, rotate the narrative of) on session <name>
-# while its claude is running when cs runs inside a session that does not own
+# while its claude or its codex is running when cs runs inside a session that does not own
 # it, --force or not: the flag skips the live check only from a terminal
 # outside every session and for the caller's own sessions. A session owns itself and, from its base,
 # its own features (<base>@<task>); a feature owns neither its base nor a
@@ -446,10 +472,10 @@ _refuse_live_other_session() {  # name meta_dir verb
         *@*) ;;
         *) case "$1" in *@*) _feature_of_base "$1" "$CLAUDE_SESSION_NAME" && return 0 ;; esac ;;
     esac
-    local pid
-    pid="$(live_lock_pid "$2")"
-    [ -n "$pid" ] || return 0
-    error "session $CLAUDE_SESSION_NAME cannot $3 session $1 while it is live (pid $pid); --force does not override that from another session. Close $1 first."
+    local who
+    who="$(cs_live_seats "$2")"
+    [ -n "$who" ] || return 0
+    error "session $CLAUDE_SESSION_NAME cannot $3 session $1 while it is live ($who); --force does not override that from another session. Close $1 first."
 }
 
 # Refuses <verb> (remove, archive) on base session <name> while one of its
@@ -466,14 +492,14 @@ _refuse_base_with_live_feature() {  # name verb
     [ -n "${CLAUDE_SESSION_NAME:-}" ] || return 0
     [ "$CLAUDE_SESSION_NAME" != "$1" ] || return 0
     case "$1" in *@*) return 0 ;; esac
-    local feature entry pid
+    local feature entry who
     for feature in "$SESSIONS_ROOT"/*@*; do
         entry="${feature##*/}"
         [ "$SESSIONS_ROOT/$1@${entry#*@}" -ef "$feature" ] || continue
         [ -d "$feature/.cs" ] || continue
-        pid="$(live_lock_pid "$feature/.cs")"
-        [ -n "$pid" ] || continue
-        error "session $CLAUDE_SESSION_NAME cannot $2 session $1 while its feature ${feature##*/} is live (pid $pid); --force does not override that from another session. Close ${feature##*/} first."
+        who="$(cs_live_seats "$feature/.cs")"
+        [ -n "$who" ] || continue
+        error "session $CLAUDE_SESSION_NAME cannot $2 session $1 while its feature ${feature##*/} is live ($who); --force does not override that from another session. Close ${feature##*/} first."
     done
 }
 
@@ -515,10 +541,15 @@ session_display_live() {  # meta_dir, now_epoch
     session_is_live "$1" || session_heartbeat_alive "$1" "$2"
 }
 
-# Seconds since a session was last launched (its lock file's mtime).
+# Seconds since a session was last launched (its lock file's mtime): claude's
+# lock, or codex's when codex alone has it open.
 # Args: meta_dir, now_epoch. Prints 0 if the lock is absent/unreadable.
 session_uptime_secs() {  # meta_dir, now_epoch
-    local f="$1/session.lock" now="$2" started
+    local f now="$2" started
+    f=$(cs_seat_file "$1" claude)
+    if [ -z "$(cs_seat_pid "$1" claude)" ] && [ -n "$(cs_seat_pid "$1" codex)" ]; then
+        f=$(cs_seat_file "$1" codex)
+    fi
     [ -f "$f" ] || { echo 0; return 0; }
     started="$(_epoch_mtime "$f")"
     case "$started" in ''|*[!0-9]*) echo 0; return 0;; esac

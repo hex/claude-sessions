@@ -177,6 +177,7 @@ CS_HOOKS=(
     session-auto-approve.sh
     scope-prompt.sh
     session-history-mirror.sh
+    edit-guard.sh
 )
 
 # Files under hooks/ that the hooks source, or that cs points other tools at,
@@ -420,6 +421,7 @@ CS_COMPLETION_FILES=(
 # shellcheck disable=SC2034  # read by install.sh
 CS_HOOK_EVENTS=(
     SessionStart
+    PreToolUse
     PostToolUse
     Stop
     SessionEnd
@@ -1811,13 +1813,13 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "bac9d346c6aa8eaa2bbdae5ad0e9faa0bbc4bb057a07088317609e6e3232180b  bin/cs"
-    "bfc5430e763286af86640f384d3be60a3a9949fc74d5a01b6af89c0dd49c71a2  bin/cs-secrets"
+    "b768855509fd052f3c35d0a9fea2b9dff4527ccd29d526dadd94ad12e6fc3aae  bin/cs"
+    "bf6d2713171b17151ea2480bb09be1747638ae022827d9e8d290d659b8e01222  bin/cs-secrets"
     "84bfb03d8fbb623128b9c0094e59cf155f7c62ff7d91ea0032071bf539a1ec84  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
-    "79aa02c18e23e246b298b37905293f8859d5a3f99dd4dfd077b24a937ceb6c0f  hooks/codex-hook.sh"
+    "86585c88b5cba0ce93f2fa9f78cacf63e4583434887d5efe8957a54f48b958cf  hooks/codex-hook.sh"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "4f1521de3276e7706e234cb2eb66869ad3a51a147dea2568c613b57a1798635e  hooks/cs-shared.sh"
+    "c53487a382052bff9c7342f33b3073b931cedb738bbb759939cad9303d41501c  hooks/cs-shared.sh"
     "d36ce0fea3a23b36b45ce388b94353f6c1cb8d37d00414714cac645be98e8733  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "335f11e1e5d002675b4506150b747edffbe71a8ab0c995de86d065e61c734b7b  hooks/memory-index-guard.sh"
@@ -1830,16 +1832,17 @@ CS_PAYLOAD_SHA256=(
     "8e19bcc32f085302c67a52eb2b2efe51483562a00daba8c6fcdf4a4a47114660  hooks/fence-guard.sh"
     "b1092bad7ccb756c224d455d70565f284d04ba0a7914261a91591ee0b47d613f  hooks/unattended-policy.md"
     "96456fdef85868b4473ffd483a6ee97a4cede8bdda026d3f67ed431cdab635a3  hooks/unattended-check.sh"
-    "617c872440ddb2c60fe6b417fffe96811a135dc46e9d86645c6d9b0c8fe1714d  hooks/session-start.sh"
+    "8dcc4796afff56cb4f705eb50d04a8e20d6ee642c612c3eb40365849884fcb92  hooks/session-start.sh"
     "618a900db9af05434ab3461c22082cda1238fb2f10ca00e642630050d193fcba  hooks/autosave-commits.sh"
     "391b390a23a2aef59c69c976e271150a07b534f9d7fea095008e3f64c03c7fdb  hooks/stop-blocks.sh"
     "d1d7bc470680663d918dc7bc1c38402358de2010afcc60d856da7f07e59b540b  hooks/stop-notices.sh"
-    "5ca67d285943a589aed3e928b3b4fc9c1fec261bd0fa144d336ef6714fc6dfea  hooks/session-end.sh"
+    "dba06743b29408b059d253697dac6e789cfadfdd31061e8dcc6a9650b1c72c44  hooks/session-end.sh"
     "bf1cdbf270093f926a8cae23742f24d5b02b44322529cc33f22c7e99a0103bbd  hooks/subagent-context.sh"
     "53b16016dd6d087c3cc3db7e4acf8de6629e149e3b7f326f0731b36809574156  hooks/tool-failure-logger.sh"
     "2736fd914673827102dd9e1ec60b1c385d8cfef56bac3b8579fde953d22fdbcb  hooks/session-auto-approve.sh"
-    "d6c9876b6d1f1abf0ad6e7e8418ad1d08349f595837031f13272453f6d9e53bb  hooks/scope-prompt.sh"
+    "d5f130d55a1f55126544b9c749b4f339d3a5ae213dfde389f4cc9be51bfeaf2b  hooks/scope-prompt.sh"
     "216948bb2f857258ee53ae78e60e9d7df32ab01f6207aa149688afa9cc3f3806  hooks/session-history-mirror.sh"
+    "503f4334874b18a5982079d262ca658772165a982b06a43ff73dcacb4bf72127  hooks/edit-guard.sh"
     "9e06eaa16960dff49881234c8a479c2f8d2dd8d672283056e1591c4528e755ab  commands/checkpoint.md"
     "5e2d95e69e5a6fe849ec7301f0f4c5844a308f14564af6089e25cb49763390cb  commands/wrap.md"
     "08f416f3d67c183d466d02f3909c79f8cc00da9b9a396d3cafd77c438f33e898  skills/store-secret/SKILL.md"
@@ -1894,8 +1897,8 @@ CS_PAYLOAD_SHA256=(
     "b587acc9f6327d6645d2b0baa389ab1542de5205ab07e269d9d7b8cdd26c5228  mods/cs-filter-chat/hooks/verdict.ts"
     "cef22e562812a337d9c8c75e353402bbcd27efff07453b14b590eb1e23e1d183  mods/cs-filter-chat/hooks/words.ts"
     "5931d6e6d31df2842ef60f90e2c5c208db4823e39b6f35865a64fa2b709c6ab6  mods/cs-filter-chat/hooks/draw.tsx"
-    "0380812bfd18707098b63d6181e1bad5684701fe63aee95abe5d09f1999b137a  completions/cs.bash"
-    "27096e3cd2b883500371f8e2269fa1d6e78429dec20bc42a6ad9460796e35f6b  completions/_cs"
+    "69c1d04e1075f916817f20149af8da53dddcd47fcd2c4dc0f1b2dae9b45af228  completions/cs.bash"
+    "10b872c5b107d1c5cb440c6c6f0267be0e8ea4f8dce2d0183b924808b3a36230  completions/_cs"
 )
 
 # Everything that lands in HOOKS_DIR, for the copy and cleanup loops. The
@@ -2788,6 +2791,7 @@ else
     # its additionalContext reaches the model with the next prompt.
     _register_cs_hooks() {
         _merge_cs_hook SessionStart       session-start.sh       30
+        _merge_cs_hook PreToolUse         edit-guard.sh          10 "Write|Edit|MultiEdit|NotebookEdit"
         _merge_cs_hook PostToolUse        autosave-commits.sh    10 "Write|Edit" true
         _merge_cs_hook PostToolUse        session-history-mirror.sh 10 "*"
         _merge_cs_hook Stop               stop-blocks.sh         30

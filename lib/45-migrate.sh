@@ -232,9 +232,10 @@ _harden_session_meta() {  # session_dir
 # copies it like any other file).
 # It runs in the session directory on the user's terminal (a password prompt
 # needs the TTY), and any non-zero exit aborts the open. CS_LIVE_LOCK_PID
-# carries the pid live_lock_pid reads from the session lock, empty when no
-# running process holds it, so the hook needs no lock rule of its own. The
-# open has not taken the lock yet, so the pid is the previous holder's.
+# carries the pid live_lock_pid reads from the session's locks, empty when no
+# running process holds one, so the hook needs no lock rule of its own. The
+# open has not taken its lock yet, so the pid is the previous holder's. An open
+# beside a live other agent runs none (_open_beside in lib/75-launch.sh).
 # A hook that asks for a vault password draws the rows cs hands it in
 # CS_VAULT_PROMPT_*. Exit 130 is Ctrl-C at the hook's prompt: the person
 # cancelled, so cs ends the same way and says nothing.
@@ -1726,8 +1727,9 @@ _write_migration_stamp() {  # session_dir, actor_raw, actor_slug
     cs_write_atomic "$dir/.cs/local/migrated" printf '%s\t%s\t%s\n%s\n' "$VERSION" "$2" "$encrypted" "$listed"
 }
 
-# Migrate existing session to latest format
-migrate_session() {
+# Migrate existing session to latest format. An open in Codex, the second
+# argument set, binds no Claude conversation (Phase 8).
+migrate_session() {  # session_dir, [codex]
     local session_dir="$1"
 
     # Per-actor local state must never be committed or linked elsewhere;
@@ -1918,8 +1920,9 @@ migrate_session() {
     # transcript exists") is the fast path; cold paths run discovery. A linked
     # worktree's conversation whose transcript `claude --worktree` moved into
     # the parent repo's project dir still exists and still resumes, so it is
-    # bound too (_relocated_worktree_transcript).
-    {
+    # bound too (_relocated_worktree_transcript). An open in Codex starts no
+    # claude, so what it finds waits for the next open in Claude Code.
+    if [ -z "${2:-}" ]; then
         local _existing _proj _bind_uuid=""
         _existing=$(_read_local_state "$_state" claude_session_id)
         _proj=$(_claude_project_dir "$session_dir")
@@ -1947,7 +1950,7 @@ migrate_session() {
                 notice .cs/local/state "repaired orphan claude_session_id (was $_existing)"
             fi
         fi
-    }
+    fi
 
     if [ "$repair" = all ]; then
         _ensure_claude_local_sections "$session_dir"

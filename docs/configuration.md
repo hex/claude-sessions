@@ -30,15 +30,15 @@ See [hook and mod behavior](hooks.md) and [rotate and wrap keys](#rotate-and-wra
 
 ### Codex profile
 
-The first `cs <name> --codex` writes three hooks to
+The first `cs <name> --codex` writes six hooks to
 `$CODEX_HOME/cs.config.toml`. With `CODEX_HOME` unset or empty, the file
 is `~/.codex/cs.config.toml`. The directory must already exist. The
 installer leaves it alone. If cs can't write the file, it says why and
 stops before it creates or changes the session.
 
-Review all three in `/hooks`. Codex saves project trust under `projects`
+Review all six in `/hooks`. Codex saves project trust under `projects`
 and hook trust under `hooks.state` in the same file. `cs -doctor` checks
-for the three entries and the executable script. Only Codex checks the hashes.
+for the six entries and the executable script. Only Codex checks the hashes.
 
 The `cs` profile runs Codex in its own process. `claude-errands` can only
 reach sessions on the shared server, so it cannot send jobs to this one.
@@ -812,7 +812,7 @@ process and its hooks can find the session:
 - `CS_BIN` - Exported by every cs launch, never set by hand: the absolute path of the running cs, replacing any value inherited from a parent launch. The mods run cs through it (`cs -update`, `/queue`), since the claude process's `PATH` is not the launching shell's
 - `CS_UPDATE_AVAILABLE` - Exported by a cs launch, never set by hand: the version a newer cs was found at. The cs-update mod reads it to draw the release-notes pane, and the settings pane (cs-panel) to name it on a second line of its masthead, `cs <version> available · run cs -update`. Absent when nothing is pending
 - `CS_UPDATE_DECLINED` - Exported by a cs launch, never set by hand: the pending version, when you declined it at a launch's offer to update. The cs-update mod then says in one line that the release is there instead of opening its pane. Absent otherwise
-- `CS_LIVE_LOCK_PID` - Set only for `.cs/local/pre-open`, never by hand: the pid in `.cs/session.lock` when that pid is a running process, empty otherwise. A pre-open reads it to tell whether the session is running instead of reading the lock (see [session-layout.md](session-layout.md))
+- `CS_LIVE_LOCK_PID` - Set only for `.cs/local/pre-open`, never by hand: the pid in `.cs/session.lock`, or else in `.cs/local/codex.lock`, when that pid is a running process, empty otherwise. A pre-open reads it to tell whether the session is running instead of reading the lock (see [session-layout.md](session-layout.md))
 
 ## Variables cs does not pass on
 

@@ -1344,6 +1344,10 @@ _job_send() {  # id
     if [ "$_JOB_FENCED" = yes ]; then
         _claim_check_incomplete "$_JOB_MEMBER"
     fi
+    # Codex takes no mail and has no fence, and a claude spawned beside it would
+    # be refused, so a member open in Codex alone gets no job.
+    cs_claude_running "$_JOB_MEMBER" || ! cs_session_running "$_JOB_MEMBER" \
+        || error "cs -group job-send: $_JOB_MEMBER is open in Codex alone, which takes no job. Open it in Claude Code beside it (cs $_JOB_MEMBER), or close Codex there; job $id is not sent"
     _job_send_take_back_seed "$jobdir" "$_JOB_MEMBER"
     writer=$(cs_checkout_writer "$folder" "$_GROUP_NAME") || wrc=$?
     local generation="" dir route=spawn
@@ -1367,7 +1371,7 @@ _job_send() {  # id
                 # The job's own claim stands in front of the session check in
                 # cs_checkout_writer: a member that runs behind it gets mail.
                 held=1
-                cs_session_running "$_JOB_MEMBER" || spawn=1
+                cs_claude_running "$_JOB_MEMBER" || spawn=1
                 ;;
             0:*) ;;
             *) error "cs -group job-send: cs could not tell who writes in $folder$(_claim_fenced_detail "$writer"); job $id is not sent" ;;
