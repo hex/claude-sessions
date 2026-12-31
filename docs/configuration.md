@@ -84,7 +84,7 @@ Preserved files have these rules:
 
 - Retired user files warn once per content. Paths with newlines cannot enter the record and warn each time.
 - FIFOs, devices, and links to them stay unread.
-- Symlinked skill directories stay untouched.
+- Symlinked skill directories stay untouched. A deployed copy replaces a symlinked mod directory whose files are all cs's own; one that points at anything else stays.
 - Retired commands disappear only when cs wrote them.
 - Content checking and replacement are separate operations. A concurrent rewrite can occur between them.
 
@@ -140,6 +140,9 @@ export CS_SECRETS_PASSWORD="your-secure-password"
 
 # Override secrets backend (keychain or encrypted)
 export CS_SECRETS_BACKEND="keychain"
+
+# Seconds to wait for a secrets lock before giving up (see secrets.md)
+export CS_SECRETS_LOCK_TIMEOUT="10"   # this is the default
 
 # Override Claude Code binary (default: claude). A wrapper script must exec
 # claude, or start exactly one claude: see hooks.md on how a hook knows the lead
@@ -198,8 +201,9 @@ export CS_USAGE_DIR="$HOME/.claude-sessions/.usage"
 # Render the `fable` segment from cache only, never triggering a refresh
 export CS_USAGE_NO_REFRESH="1"
 
-# Every switch below that silences something the model would otherwise see is
-# listed by `cs -doctor` under "Authority", with its live on/off state.
+# `cs -doctor` lists the switches below that silence something the model would
+# otherwise see under "Authority", with their live on/off state. It leaves out
+# CS_NO_MAIL_WAKE, CS_NO_ROTATION_WAKE and CS_NO_TASK_TOOLS.
 
 # Opt a session out of the scope-prompt stage trace (see hooks.md)
 export CS_SCOPE_TRACE_DISABLE="1"
@@ -298,11 +302,15 @@ export CS_REWRITE_PROVIDER="claude"          # claude | openai | gemini | grok |
 # reasoning and return a rewrite truncated mid-sentence, which cs declines — so
 # ctrl+g intermittently does nothing at all.
 export CS_REWRITE_MODEL="gemini-3.6-flash-low"        # agy's id, for the gemini CLI arm
+# The default claude rewriter needs `timeout` or `gtimeout` to keep the bound.
+# Stock macOS has neither; `brew install coreutils` adds `gtimeout`. cs never
+# times out a CS_REWRITE_CMD.
 export CS_REWRITE_TIMEOUT="25"                        # whole seconds; 0 or a non-number means 25
 
 # What fills the blank screen while the rewrite runs. `screen` holds your prompt
 # in a margin rule that breathes while the rewrite runs, with the engine, the
-# model and the time remaining beneath it. `native` is one anchored line
+# model and the time remaining beneath it, or the time elapsed when nothing
+# bounds the rewrite. `native` is one anchored line
 # in Claude Code's own idiom, with the elapsed appearing only after five
 # seconds. `line` is one centred line with a spinner and a clock. `static`
 # prints once and never animates, so a wedged rewrite looks the same as a
@@ -344,6 +352,10 @@ export CS_IMAGE_COLUMNS="80"   # this is the default
 export CS_NARRATIVE_MAX_BYTES="131072"
 export CS_NARRATIVE_KEEP_BYTES="65536"
 
+# Seconds one `## Done when` command of an unattended run may take (see
+# commands.md)
+export CS_UNATTENDED_CHECK_TIMEOUT="1800"   # this is the default
+
 # Queue circuit breakers: per-task tool failures, context %, 5h rate-limit %
 export CS_QUEUE_MAX_FAILURES="5"
 export CS_QUEUE_MAX_CTX="85"
@@ -373,12 +385,12 @@ export CS_ROTATION_KICK_DELAY="2"   # this is the default
 export CS_NO_ROTATION_WAKE="1"
 
 # Disable the iTerm2 attention bounce (the dock bounce a finished turn starts
-# with shell integration, until the next prompt, and the attention marker
-# the status line reads). Under tmux it also starts
+# with shell integration, until the next prompt) and the tab title cs sets
+# through iTerm2 under tmux. Under tmux it also starts
 # claude as found on PATH and with tmux's TERM_PROGRAM, so the tab gets no
 # progress line and no Claude icon. Unset, cs enables both under tmux. The
 # status line also stops reading its theme and background from the iTerm2
-# profile (docs/statusline.md, Terminal theme).
+# profile (docs/statusline.md, Terminal theme), but keeps the attention marker.
 # cs -doctor reports the integration state.
 export CS_NO_ITERM2="1"
 
@@ -525,7 +537,9 @@ A launch reads the session it opens and exports no value it read from a file
 to claude, so nothing a file set can later pose as your shell's export. The
 terminal theme cs measures at launch is a measurement, not an export of yours:
 `CS_TERM_THEME` in a file wins over it. A teammate pane and a Claude Code
-started outside cs carry no session, so they read this machine's file only.
+started outside cs carry no session, so their hooks read this machine's file
+only. The filter chat mod goes by the folder, and a `cs` run from a teammate's
+shell knows the session, so both read the session's file too.
 
 **Format.** One `KEY=value` per line. Readers read the file line by line and
 never run it as shell: they strip no quotes, trim no spaces and expand
@@ -578,7 +592,7 @@ stays with its session.
 | `CS_MAIL_WAKE_MAX` | a whole number of 1 to 3 digits | 5 | when the next turn ends |
 | `CS_NO_MAIL_WAKE` | `1` (on) or `0` (off) | off | when the next turn ends |
 | `CS_NARRATIVE_MAX_BYTES` | a byte count above 0, at most 15 digits | 131072 | when the next turn ends |
-| `CS_NARRATIVE_KEEP_BYTES` | a byte count above 0, at most 15 digits | 65536 | when the next turn ends |
+| `CS_NARRATIVE_KEEP_BYTES` | a byte count above 0, at most 15 digits | 65536 | at the next `cs -narrative rotate` |
 | `CS_BAND_PROMPTS` | `1` (on) or `0` (off) | off | by your next prompt |
 | `CS_BAND_PROMPT` | `latest`, `read` | latest | by your next prompt |
 | `CS_BAND_BARS` | a whole number of 1 to 3 digits | 10 | by your next prompt |
@@ -734,9 +748,9 @@ Bare `/cs` (or `/cs-panel`) opens a pane of these switches and of cs's settings
 together: the `/config` rows of `cs-update`, `cs-mermaid`, `cs-images` and `cs-filter-chat`, then every
 setting `cs -config list` names. Type to filter the rows, then press Enter on
 one to open its choices under it: a new value, `Default` (which removes it from
-the file that holds it), or `Keep`; the scope line under the keys says which
-file a write goes to. An on/off setting no file holds, and a `/config` toggle,
-flip at once instead. A setting your environment pins is read-only there. See
+the file that holds it), or `Keep`. A value this session's file holds changes
+there, and any other goes to the file the scope line under the keys names. An
+on/off setting no file holds, and a `/config` toggle, flip at once instead. A setting your environment pins is read-only there. See
 [the panel mod](hooks.md#cs-panel-not-a-hook-script--a-claude-code-mod).
 
 The release-notes pane is a Claude Code `/config` row, `cs-update.showReleaseNotes`
@@ -800,10 +814,11 @@ These are exported automatically when you start a session, so the Claude Code
 process and its hooks can find the session:
 
 - `CLAUDE_SESSION_NAME` - The session name (e.g., `myproject`)
-- `CS_CLAUDE_SESSION_ID` - The conversation UUID cs launched or resumed, exported so hooks can tell the launched conversation from any other claude that resolves the same session
-- `CS_LEAD_PID` - Exported by every cs launch, never set by hand: the pid cs hands to claude. A hook takes a claude as the one cs launched when its `CLAUDE_PID` equals this or when the claim that claude's SessionStart wrote to `.cs/local/lead-pid` names it (see [hooks.md](hooks.md#how-a-hook-finds-its-session-cs-resolvesh))
-- `CS_LEAD_CLAIM` - Exported as `1` by every cs launch, never set by hand: says the launch clears `.cs/local/lead-pid` and takes the lead's claim there. Under a launch without it, which a cs from before the claim made, the hooks take only the claude whose `CLAUDE_PID` equals `CS_LEAD_PID` for the lead
-- `CS_REAL_EDITOR` - Your own `$EDITOR`, captured before cs repoints `EDITOR`/`VISUAL` at the prompt-rewriter shim. The shim hands every file that is not a composer buffer back to it, so `/memory` and commit messages still open your editor. Set it yourself to pin which editor that is
+- `CS_CLAUDE_SESSION_ID` - The conversation UUID cs launched or resumed, exported so hooks can tell the launched conversation from any other claude that resolves the same session. Absent under `--codex`
+- `CS_AGENT` - `codex` in a `cs <name> --codex` launch, never set by hand; absent in any other
+- `CS_LEAD_PID` - Exported by every cs launch, never set by hand: the pid of the cs that launched, which claude takes over when cs execs it. Under `--codex` it stays cs's own. A hook takes a claude as the one cs launched when its `CLAUDE_PID` equals this or when the claim that claude's SessionStart wrote to `.cs/local/lead-pid` names it (see [hooks.md](hooks.md#how-a-hook-finds-its-session-cs-resolvesh))
+- `CS_LEAD_CLAIM` - Exported as `1` by every cs launch of Claude Code, never set by hand: says the launch clears `.cs/local/lead-pid` and takes the lead's claim there. A `--codex` launch has no lead, so it unsets the variable and leaves the file alone. Under a launch without it, which a cs from before the claim made, the hooks take only the claude whose `CLAUDE_PID` equals `CS_LEAD_PID` for the lead
+- `CS_REAL_EDITOR` - Your own editor (`$VISUAL`, else `$EDITOR`, else `vi`), captured before cs repoints `EDITOR`/`VISUAL` at the prompt-rewriter shim. Absent when `CS_REWRITE_DISABLE=1`. The shim hands every file that is not a composer buffer back to it, so `/memory` and commit messages still open your editor. Set it yourself to pin which editor that is
 - `CS_SECRETS_SESSION` - For a worktree session, the base session its secrets key to, so a feature worktree reads the same store as its parent (see [secrets.md](secrets.md))
 - `CLAUDE_SESSION_DIR` - Full path to the session directory (workspace root)
 - `CLAUDE_SESSION_META_DIR` - Path to the `.cs/` metadata directory
