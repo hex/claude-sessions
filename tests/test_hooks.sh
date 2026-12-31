@@ -6143,7 +6143,7 @@ test_session_start_publishes_the_contract_to_a_teammate() {
     session_start_setup
     local envfile="$TEST_TMPDIR/envfile" dir="$CLAUDE_SESSION_DIR" script="$TEST_TMPDIR/fake-claude.sh"
     : > "$envfile"
-    printf '#!/usr/bin/env bash\nsleep 30\n' > "$script"; chmod +x "$script"
+    printf '#!/bin/bash\nsleep 30\n' > "$script"; chmod +x "$script"
     "$script" --agent-id a1 --agent-name mate --team-name t >/dev/null 2>&1 &
     local pid=$!
     wait_until pid_args_match "$pid" fake-claude \

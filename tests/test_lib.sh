@@ -902,7 +902,9 @@ wait_until() {  # command...
 # Exits 0 when ps shows <pattern> in the command line of <pid>, printing
 # nothing. A script started in the background shows the shell that forked it
 # until it has exec'd, so a test that hands its pid on for its argv to be read
-# waits on this first: wait_until pid_args_match "$pid" fake-claude.
+# waits on this first: wait_until pid_args_match "$pid" fake-claude. Such a
+# script starts with #!/bin/bash. #!/usr/bin/env bash execs twice, and on a Mac
+# ps shows no arguments for a moment at the second exec, after this has matched.
 pid_args_match() {  # pid, pattern
     ps -o args= -p "$1" 2>/dev/null | grep -q -- "$2"
 }

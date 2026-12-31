@@ -80,7 +80,7 @@ test_a_nested_child_does_not_raise_the_attention_flag() {
 # A stand-in for a claude process: its command line carries whatever the test
 # passes, and a kill takes its sleep down with it, so nothing outlives a test.
 _fake_claude_script() {
-    printf '#!/usr/bin/env bash\nsleep 300 &\ntrap "kill $!" TERM\nwait\n' > "$TEST_TMPDIR/fake-claude.sh"
+    printf '#!/bin/bash\nsleep 300 &\ntrap "kill $!" TERM\nwait\n' > "$TEST_TMPDIR/fake-claude.sh"
     chmod +x "$TEST_TMPDIR/fake-claude.sh"
 }
 

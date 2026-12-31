@@ -519,7 +519,7 @@ run_test test_a_front_end_resolves_an_adopted_session_through_its_link
 # the caller's assertions fail.
 _fake_claude() {  # [extra_args...]
     local script="$TEST_TMPDIR/fake-claude.sh" pid
-    printf '#!/usr/bin/env bash\nsleep 30\n' > "$script"
+    printf '#!/bin/bash\nsleep 30\n' > "$script"
     chmod +x "$script"
     "$script" "$@" >/dev/null 2>&1 &
     pid=$!
