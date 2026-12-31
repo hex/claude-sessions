@@ -247,10 +247,11 @@ similar gitignored transient at the `.cs/` root — the narrative reminder's
 the hook can read.
 
 `CLAUDE.local.md`, also at the session root, carries the cs session protocol:
-it is machine-local and gitignored, and cs regenerates it on each machine. In a
-`CLAUDE.md` cs changes only text it wrote there itself: everything from the first
-`<!-- cs:` marker on moves to `CLAUDE.local.md`, a `## Discovered Commands`
-section goes, and a `/summary` line in cs's own protocol names `/wrap` instead. Its `cs:session-commits` section says
+it is machine-local and gitignored, and cs regenerates it on each machine. cs adds
+nothing to a `CLAUDE.md`. It moves everything from the first `<!-- cs:` marker to the
+end of that file into `CLAUDE.local.md`, takes out a `## Discovered Commands` section,
+and names `/wrap` in place of `/summary` in a session protocol it wrote there. The
+`cs:session-commits` section of `CLAUDE.local.md` says
 that cs, its skills and its commands commit files under `.cs/` only in the
 commit that creates a new session and the merge `/finish` makes to integrate
 a feature, and the model commits them only when the user asks: `/rotate` leaves the handoff, its
@@ -509,8 +510,8 @@ from a terminal, with the session closed. It:
    stdin both times, never as an argument, and shows `diskutil`'s output only
    when a step fails.
 4. Moves `.cs/memory`, `.cs/plans`, the `.cs/local/` files listed under
-   `.cs/private` above, and `.cs/handoffs`, `.cs/checkpoints`,
-   `.cs/task-archive` and `.cs/narrative-archive` into the volume.
+   `.cs/private` above, and `.cs/handoffs`, `.cs/checkpoints` and
+   `.cs/narrative-archive` into the volume.
 5. Moves the session's conversations from your Claude Code config dir
    (`projects/<session path>/` under `$CLAUDE_CONFIG_DIR`, or `~/.claude`)
    into the volume's `claude-config/projects/`, where the encrypted session's
@@ -826,7 +827,8 @@ the next open skips the one-time phases while that stamp still holds: same cs
 version, same actor, same encrypted state, every file it listed still there,
 and none of `.gitignore`, `.gitattributes`, `CLAUDE.local.md`, `CLAUDE.md` or
 `.cs/README.md` modified after it, and `merge.ours.driver` still set in a
-checkout cs keeps merge attributes in, every one but those two (cs reads the value: git rewrites `.git/config` on
+checkout cs keeps merge attributes in, every one but an adopted Claude Code
+worktree or an adopted repository subfolder (cs reads the value: git rewrites `.git/config` on
 every `git config` write). When only `.cs/memory/MEMORY.md` changed,
 the open re-checks the narrative pointer and nothing else. The refusals (a
 tracked `.cs/local/`, an unmounted vault) run on every open. The checks that only
