@@ -2757,8 +2757,7 @@ test_codex_answers_that_are_empty_or_too_long() {
 # with the conversation it is in on record. The fake codex on PATH keeps the
 # arguments of its last run, ends as $FAKE_CODEX_RC says, and puts the pid
 # $FAKE_CODEX_SEAT in the seat, as a codex that opens meanwhile does, with
-# $FAKE_CODEX_RESUMES in the same conversation. $FAKE_CODEX_TAKES is the turn
-# that has taken the request by the time it ends.
+# $FAKE_CODEX_RESUMES in the same conversation.
 CODEX_TALK=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
 _codex_beside_sender() {
     mkdir -p "$TEST_TMPDIR/bin"
@@ -2769,9 +2768,6 @@ cp "$CLAUDE_SESSION_META_DIR"/local/codex-requests/*.json "$FAKE_CODEX_OUT.recor
 printf '%s\0' "$@" > "$FAKE_CODEX_OUT"
 [ -z "${FAKE_CODEX_SEAT:-}" ] || echo "$FAKE_CODEX_SEAT" > "$CLAUDE_SESSION_META_DIR/local/codex.lock"
 [ -z "${FAKE_CODEX_RESUMES:-}" ] || echo "$FAKE_CODEX_SEAT $3" > "$CLAUDE_SESSION_META_DIR/local/codex-conversation"
-[ -z "${FAKE_CODEX_TAKES:-}" ] || for f in "$CLAUDE_SESSION_META_DIR"/local/codex-requests/*.json; do
-    jq -c --arg turn "$FAKE_CODEX_TAKES" '.turn = $turn' "$f" > "$FAKE_CODEX_OUT.taken" && mv "$FAKE_CODEX_OUT.taken" "$f"
-done
 FAKE
     chmod +x "$TEST_TMPDIR/bin/codex"
     sleep 120 > /dev/null 2>&1 &
@@ -2848,41 +2844,78 @@ test_a_codex_that_closed_during_the_send_is_told() {
     assert_eq "false" "$(jq -r .closed "$CLAUDE_SESSION_META_DIR"/local/codex-requests/*.json)" "the codex that resumed the conversation answers it" || return 1
 }
 
+# Holds the lock of sender's requests in the background, as an ending does,
+# until $TEST_TMPDIR/gate is removed.
+_hold_requests() {
+    local _
+    mkdir -p "$CLAUDE_SESSION_META_DIR/local/codex-requests"
+    touch "$TEST_TMPDIR/gate"
+    (
+        # shellcheck source=../lib/02-shared.sh
+        source "$SCRIPT_DIR/../lib/02-shared.sh"
+        _cs_lock "$CLAUDE_SESSION_META_DIR/local/codex-requests.mutex.lock" || exit 1
+        touch "$TEST_TMPDIR/held"
+        while [ -e "$TEST_TMPDIR/gate" ]; do sleep 0.05; done
+    ) &
+    REQUESTS_HOLDER=$!
+    for _ in $(seq 100); do [ ! -e "$TEST_TMPDIR/held" ] || return 0; sleep 0.1; done
+    echo "  FAIL: the lock of the requests was not taken" >&2
+    return 1
+}
+
 # A codex can resume the conversation and take the request while the send waits
-# to end it. That turn answers it, so the send leaves it alone.
+# to see whether it ended. That codex answers it.
 test_a_request_taken_during_the_send_stays_open() {
     _codex_beside_sender
-    assert_output_contains "$(FAKE_CODEX_SEAT=$$ FAKE_CODEX_TAKES=turn-9 _msg --codex hi)" "^0:sent to Codex" "the send" || return 1
-    assert_eq "turn-9 false" "$(jq -r '"\(.turn) \(.closed)"' "$CLAUDE_SESSION_META_DIR"/local/codex-requests/*.json)" "the request" || return 1
+    local meta="$CLAUDE_SESSION_META_DIR" sending record _
+    _hold_requests || return 1
+    FAKE_CODEX_SEAT=99999999 _msg --codex hi > "$TEST_TMPDIR/send" &
+    sending=$!
+    for _ in $(seq 100); do [ ! -e "$TEST_TMPDIR/queued" ] || break; sleep 0.1; done
+    sleep 1
+    echo "$HOLDER" > "$meta/local/codex.lock"
+    echo "$HOLDER $CODEX_TALK" > "$meta/local/codex-conversation"
+    record=$(echo "$meta"/local/codex-requests/*.json)
+    jq -c '.turn = "turn-9"' "$record" > "$TEST_TMPDIR/taken" && mv "$TEST_TMPDIR/taken" "$record"
+    rm "$TEST_TMPDIR/gate"
+    wait "$REQUESTS_HOLDER" "$sending" || return 1
+    assert_output_contains "$(cat "$TEST_TMPDIR/send")" "^0:sent to Codex" "the send" || return 1
+    assert_eq "turn-9 false" "$(jq -r '"\(.turn) \(.closed)"' "$meta"/local/codex-requests/*.json)" "the request" || return 1
     assert_eq "" "$(_answers)" "Claude is told of no ending" || return 1
 }
 
 # An ending reads a request and writes it back: a turn that took it between the
 # two would be forgotten, and its answer with it.
 test_a_turn_takes_no_request_while_another_is_ending_one() {
-    local meta="$CLAUDE_SESSION_META_DIR" gate="$TEST_TMPDIR/gate" ending binding _
+    local record="$CLAUDE_SESSION_META_DIR/local/codex-requests/1-1-1.json" binding turn _
     _codex_request 1-1-1 conv-a ""
-    touch "$gate"
-    (
-        # shellcheck source=../lib/02-shared.sh
-        source "$SCRIPT_DIR/../lib/02-shared.sh"
-        _cs_lock "$meta/local/codex-requests.mutex.lock" || exit 1
-        touch "$gate.held"
-        while [ -e "$gate" ]; do sleep 0.05; done
-    ) &
-    ending=$!
-    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e "$gate.held" ] && break; sleep 0.1; done
+    _hold_requests || return 1
     _requests cs_codex_requests_bind conv-a turn-1 "[cs request 1-1-1]" &
     binding=$!
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-        [ "$(jq -r .turn "$meta/local/codex-requests/1-1-1.json")" = null ] || break
+    for _ in $(seq 10); do
+        turn=$(jq -r .turn "$record")
+        [ "$turn" = null ] || break
         sleep 0.1
     done
-    assert_eq null "$(jq -r .turn "$meta/local/codex-requests/1-1-1.json")" "while the ending has the lock" || { rm "$gate"; wait "$ending" "$binding"; return 1; }
-    rm "$gate"
-    wait "$ending" || return 1
-    wait "$binding" || return 1
-    assert_eq turn-1 "$(jq -r .turn "$meta/local/codex-requests/1-1-1.json")" "and once it let it go" || return 1
+    rm "$TEST_TMPDIR/gate"
+    wait "$REQUESTS_HOLDER" "$binding" || return 1
+    assert_eq null "$turn" "while the ending has the lock" || return 1
+    assert_eq turn-1 "$(jq -r .turn "$record")" "and once it let it go" || return 1
+}
+
+# With --force a second codex takes the seat from one that still runs, and it
+# resumes the same conversation. What the first one ends is not the second's.
+test_a_codex_ends_no_request_of_the_one_that_resumed_its_conversation() {
+    _codex_beside_sender
+    _codex_request 1-1-1 "$CODEX_TALK" turn-1
+    _codex_request 1-1-2 conv-a turn-1
+    CS_LEAD_PID=$$ "$CS_BIN" -msg --codex-answer 1-1-1 --closed || return 1
+    CS_LEAD_PID=$$ "$CS_BIN" -msg --codex-answer 1-1-1 --interrupted || return 1
+    assert_eq "" "$(_answers)" "the codex in the seat answers it" || return 1
+    CS_LEAD_PID=$$ "$CS_BIN" -msg --codex-answer 1-1-2 --closed || return 1
+    assert_eq "1-1-1 " "$(_open_requests)" "one of a conversation left ends" || return 1
+    CS_LEAD_PID="$HOLDER" "$CS_BIN" -msg --codex-answer 1-1-1 --closed || return 1
+    assert_eq "" "$(_open_requests)" "and the codex in the seat ends its own" || return 1
 }
 
 # An answer wakes an idle claude as any mail does, unless the budget is spent.
@@ -2903,6 +2936,7 @@ run_test test_a_message_codex_cannot_take_is_refused_with_the_reason
 run_test test_a_codex_that_closed_during_the_send_is_told
 run_test test_a_request_taken_during_the_send_stays_open
 run_test test_a_turn_takes_no_request_while_another_is_ending_one
+run_test test_a_codex_ends_no_request_of_the_one_that_resumed_its_conversation
 run_test test_the_send_says_when_the_answer_will_not_wake_claude
 run_test test_codex_answers_a_request_once
 run_test test_codex_answers_that_are_empty_or_too_long

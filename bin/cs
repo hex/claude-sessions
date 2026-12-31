@@ -18131,12 +18131,10 @@ _mail_codex_send() {  # thread or "", id of the message it answers or "", body
     _mail_keep_sent "$line" "$(printf '%010d' "$now")-$id.json"
     info "sent to Codex (thread $thread); its answer comes to you as mail when it ends that turn"
     # cs tells Claude of what an ending codex leaves unanswered, and one that
-    # ended just now may have looked before the record was there. The request is
-    # as good as sent when another codex has the seat by now but resumed the
-    # same conversation, and waits when it is in one of its own. One that
-    # resumes it from here on can take the request before the lock is had.
-    [ "$(_mail_codex_conversation "$meta")" = "$conversation" ] \
-        || _cs_with_state_lock "$meta/local/codex-requests" _mail_codex_end "$id" --untaken ""
+    # ended just now may have looked before the record was there. This does
+    # nothing while a codex is in the conversation, be it another one that has
+    # resumed it since, and tells Claude when none is.
+    _mail_codex_answer "$id" --closed
     _mail_codex_wake_note "$mine"
 }
 
@@ -18167,6 +18165,9 @@ _mail_codex_wake_note() {  # maildir
 #   --closed        kind notify: Codex closed before it answered. A request no
 #                   turn had taken still waits in its conversation, so its
 #                   record stays, marked closed, and is told once
+# The last two do nothing while the request's conversation is open in the codex
+# that has the seat, unless that codex is the one that runs them (CS_LEAD_PID):
+# it resumed the conversation and answers what was sent there.
 # Prints nothing. Exit 0, also for an id with no record (answered already) and
 # for a second --closed of one that waits; 1 with a message on stderr for an
 # id that is not digits and dashes, a wrong option, no session, or mail that
@@ -18199,21 +18200,24 @@ _mail_codex_answer() {  # request id, [--interrupted|--closed]
 # _mail_codex_answer's work, under the lock of the requests, so that two
 # endings of one request make one mail. The mail is written before the record
 # goes: a process killed between the two can repeat an answer, and the other
-# order would lose it. Decided; do not re-fix. --untaken is the send's own
-# ending: --closed for a request that no turn has taken, and nothing for one
-# that a turn has, which that turn or its codex's end answers.
-_mail_codex_end() {  # request id, "" or --interrupted or --closed or --untaken, body
+# order would lose it. Decided; do not re-fix. Who is in the conversation is
+# asked in here as well: a turn takes a request under this lock, after its hook
+# has put its conversation on record.
+_mail_codex_end() {  # request id, "" or --interrupted or --closed, body
     local id="$1" body="$3" kind=notify record="$CLAUDE_SESSION_META_DIR/local/codex-requests/$1.json"
-    local thread turn closed maildir me now line answer
+    local thread turn closed conversation maildir me now line answer
     [ -f "$record" ] || return 0
-    IFS=$'\037' read -r thread turn closed <<< "$(jq -r '[.thread // "", .turn // "", .closed // false | tostring] | join("\u001f")' "$record")" || true
+    IFS=$'\037' read -r thread turn closed conversation <<< "$(jq -r '[.thread // "", .turn // "", .closed // false, .conversation // "" | tostring] | join("\u001f")' "$record")" || true
     [ -n "$thread" ] || error "$record names no thread to answer in"
+    if [ -n "$2" ] && [ -n "$conversation" ] && [ "$(_mail_codex_conversation "$CLAUDE_SESSION_META_DIR")" = "$conversation" ] \
+        && [ "$(cs_seat_pid "$CLAUDE_SESSION_META_DIR" codex)" != "${CS_LEAD_PID:-}" ]; then
+        return 0
+    fi
     case "$2:$turn" in
         :*) kind=result ;;
         --interrupted:*) body="Codex was interrupted before it answered this request. What it did until then is in the folder; send the request again if you still need it." ;;
         --closed:?*) body="Codex closed before it answered this request. What it did until then is in the folder; send the request again if you still need it." ;;
-        --untaken:?*) return 0 ;;
-        --closed: | --untaken:)
+        --closed:)
             [ "$closed" != true ] || return 0
             body="Codex closed before it took up this request. The request waits in that conversation: it runs when cs $CLAUDE_SESSION_NAME --codex continues it, and the answer then comes to you."
             ;;
@@ -18226,11 +18230,11 @@ _mail_codex_end() {  # request id, "" or --interrupted or --closed or --untaken,
     line=$(printf '%s' "$body" | _mail_compose "$answer" "$now" "$thread" "$id" "$me" "codex:$me" "$kind") \
         || error "Failed to compose Codex's answer to $id"
     _mail_deliver "$maildir" "$line" "$(printf '%010d' "$now")-$answer.json" || error "Failed to write Codex's answer to $id into this session's mailbox"
-    case "$2:$turn" in
-        --closed: | --untaken:)
-            cs_write_atomic "$record" jq -c '.closed = true' "$record" || error "Could not mark request $id in $record" ;;
-        *) rm -f "$record" || error "Could not remove $record" ;;
-    esac
+    if [ "$2:$turn" = --closed: ]; then
+        cs_write_atomic "$record" jq -c '.closed = true' "$record" || error "Could not mark request $id in $record"
+    else
+        rm -f "$record" || error "Could not remove $record"
+    fi
 }
 
 # Dispatcher. Reserved first words name a command, not a target session —
